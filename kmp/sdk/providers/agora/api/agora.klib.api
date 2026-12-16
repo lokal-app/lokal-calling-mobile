@@ -1,0 +1,20 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <com.lokalapps.sdk.calling:agora>
+final object com.lokalapps.sdk.calling.metadata.m_providers.m_agora/CallingProvidersAgoraSdkInfo { // com.lokalapps.sdk.calling.metadata.m_providers.m_agora/CallingProvidersAgoraSdkInfo|null[0]
+    final val id // com.lokalapps.sdk.calling.metadata.m_providers.m_agora/CallingProvidersAgoraSdkInfo.id|{}id[0]
+        final fun <get-id>(): kotlin/String // com.lokalapps.sdk.calling.metadata.m_providers.m_agora/CallingProvidersAgoraSdkInfo.id.<get-id>|<get-id>(){}[0]
+    final val identity // com.lokalapps.sdk.calling.metadata.m_providers.m_agora/CallingProvidersAgoraSdkInfo.identity|{}identity[0]
+        final fun <get-identity>(): com.lokalapps.sdk.core.identity/SdkIdentity // com.lokalapps.sdk.calling.metadata.m_providers.m_agora/CallingProvidersAgoraSdkInfo.identity.<get-identity>|<get-identity>(){}[0]
+    final val module // com.lokalapps.sdk.calling.metadata.m_providers.m_agora/CallingProvidersAgoraSdkInfo.module|{}module[0]
+        final fun <get-module>(): kotlin/String // com.lokalapps.sdk.calling.metadata.m_providers.m_agora/CallingProvidersAgoraSdkInfo.module.<get-module>|<get-module>(){}[0]
+    final val nickname // com.lokalapps.sdk.calling.metadata.m_providers.m_agora/CallingProvidersAgoraSdkInfo.nickname|{}nickname[0]
+        final fun <get-nickname>(): kotlin/String // com.lokalapps.sdk.calling.metadata.m_providers.m_agora/CallingProvidersAgoraSdkInfo.nickname.<get-nickname>|<get-nickname>(){}[0]
+    final val version // com.lokalapps.sdk.calling.metadata.m_providers.m_agora/CallingProvidersAgoraSdkInfo.version|{}version[0]
+        final fun <get-version>(): kotlin/String // com.lokalapps.sdk.calling.metadata.m_providers.m_agora/CallingProvidersAgoraSdkInfo.version.<get-version>|<get-version>(){}[0]
+}

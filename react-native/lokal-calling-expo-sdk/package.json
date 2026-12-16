@@ -1,0 +1,46 @@
+{
+  "name": "@lokal-dev/react-native-calling",
+  "version": "0.1.0-alpha.5",
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lokal-app/lokal-calling-mobile.git",
+    "directory": "react-native/lokal-calling-expo-sdk"
+  },
+  "main": "build/index.js",
+  "types": "build/index.d.ts",
+  "files": [
+    "README.md",
+    "build",
+    "android/build.gradle",
+    "android/src/main",
+    "ios",
+    "expo-module.config.json",
+    "app.plugin.js",
+    "plugin/build",
+    "kmp"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json && tsc -p plugin",
+    "api:check": "node scripts/js-api.js",
+    "api:update": "node scripts/js-api.js --update",
+    "test": "npm run build && npm run api:check && tsc -p plugin/tsconfig.test.json && node --test 'plugin/test-build/*.test.js'",
+    "prepare": "npm run build",
+    "prepack": "npm run build"
+  },
+  "peerDependencies": {
+    "@lokal-dev/react-native-core": "*",
+    "expo": ">=54.0.0",
+    "react": "*",
+    "react-native": "*"
+  },
+  "devDependencies": {
+    "@types/node": "~22.18.0",
+    "@types/react": "~19.2.4",
+    "typescript": "~5.9.3"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "originHash" : "d48f35607a545cd24de055344312437dab2a021e374101c10a8ffe5a8a4ed8a8",
+  "pins" : [
+    {
+      "identity" : "agoraaudio_ios",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/AgoraIO/AgoraAudio_iOS.git",
+      "state" : {
+        "revision" : "a6bf2f2c1b27287aee5ac5c18c65946c95940496",
+        "version" : "4.6.4"
+      }
+    },
+    {
+      "identity" : "agorainfra_ios",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/AgoraIO/AgoraInfra_iOS.git",
+      "state" : {
+        "revision" : "0c21b485af8e64b2716632f2f7badab8705343b1",
+        "version" : "1.3.5"
+      }
+    },
+    {
+      "identity" : "agorartm_ios",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/AgoraIO/AgoraRtm_iOS.git",
+      "state" : {
+        "revision" : "aa5bdb2de588ddb3538e51fc3f4cab47e16ec433",
+        "version" : "2.3.0"
+      }
+    }
+  ],
+  "version" : 3
+}

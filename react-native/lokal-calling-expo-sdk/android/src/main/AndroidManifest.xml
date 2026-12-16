@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <!-- Calling's app-start hook, after Core's (CallingJsInitializer). -->
+        <provider android:name="androidx.startup.InitializationProvider" android:authorities="${applicationId}.androidx-startup" android:exported="false" tools:node="merge">
+            <meta-data android:name="com.lokalapps.sdk.calling.reactnative.CallingJsInitializer" android:value="androidx.startup" />
+        </provider>
+    </application>
+</manifest>

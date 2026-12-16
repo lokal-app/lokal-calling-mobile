@@ -1,0 +1,9 @@
+public final class com/lokalapps/sdk/calling/metadata/m_providers/m_agora/CallingProvidersAgoraSdkInfo {
+	public static final field INSTANCE Lcom/lokalapps/sdk/calling/metadata/m_providers/m_agora/CallingProvidersAgoraSdkInfo;
+	public final fun getId ()Ljava/lang/String;
+	public final fun getIdentity ()Lcom/lokalapps/sdk/core/identity/SdkIdentity;
+	public final fun getModule ()Ljava/lang/String;
+	public final fun getNickname ()Ljava/lang/String;
+	public final fun getVersion ()Ljava/lang/String;
+}
+

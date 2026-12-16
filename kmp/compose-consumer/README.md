@@ -1,0 +1,114 @@
+# Lokal Calling CMP demo
+
+Independent Android/iOS consumer of the SDK version selected in `gradle/libs.versions.toml` from Maven Local. The published host plugin selects Agora and integrates the `LokalSdkUmbrella` product from `shared/build/lokal/LokalSdkUmbrella`. This package contains the host XCFramework and official Agora SPM products.
+
+Both platforms start at user selection. Choose either user explicitly, review the channel and audio settings, then connect. Navigation separates credentials, connecting, lobby and call screens. The call screen covers the console like a phone's: the other person's photo or letter and name, the call's status and clock, and round Mute, Speaker (or the sound's route), Decline and Accept, or End buttons; the Inspector stays at the bottom. It shows from the moment a call starts or rings until it ends. Back cancels a connection or confirms before disconnecting/ending a call. Android's `DemoApplication` owns the controller for the app's whole life, so it survives rotation and the screen being swiped away; nothing shuts the SDK down when a screen closes. Leaving the app only stops a running device smoke test.
+
+## Connecting with no screen
+
+Who can be called is the backend's business (an expert's on/off switch lives there); the demo has no switch. A connected phone rings while the app runs, with a call notification on Android when the app isn't on screen. A phone whose app isn't running is woken by the backend's push (see "Simulated push").
+
+The controller sets both of the SDK's callbacks once, when it's created: tokens, and connect data for the SDK's own connects (for a push, or to reconnect after the connection drops for good). Both use the last connected user, which Android saves, so a push that starts the app connects as that user. Disconnecting stops the SDK reconnecting by itself until the next connect. The SDK opens `MainActivity` through the deep link `lokaldemo://call?call_id=<id>` (in the manifest). `MainActivity` collects `LokalCallingSdk.openedForCall` and records the call it gives; the call screen follows `currentCall` anyway.
+
+## Simulated push (Android, debug builds)
+
+The demo stands in for a backend that wakes the callee with a push, with adb instead of FCM.
+
+- **Caller side:** once the SDK reports `OutgoingCall`, the demo logs the push the backend would send, in the SDK's format (`push for the backend: {...}` in the timeline). It doesn't push at `call()`, because the microphone prompt may still be open then, or the call may fail. If the call then ends or fails before it's answered, for any reason, it logs a cancel. The connect data sets `push_wakes_callees`, so a call to a phone that can't be reached keeps ringing while the push wakes it. Set it to `false` in Test data to get `UNREACHABLE` at once. The ring push expires with the connected session's `invitation_timeout_millis` (Agora's 30 s by default). To ring longer, raise it in Test data on both phones: the callee caps the ring at its own timeout.
+- **Relay:** `python3 tools/simulate_push.py <serial> <serial>` watches both phones' logs and delivers each push to the other phone. Before each delivery it puts the app on Android's temporary allowlist for 10 s, as a high-priority FCM message does, so a dozing phone can still connect.
+- **Callee side:** the debug-only `SimulatedPushReceiver` hands the push's data to `LokalCallingSdk.handlePush`, as an app's FCM service would.
+
+Limits: it reaches an app that isn't running, as FCM does. It can't reach an app the phone has frozen: Vivo holds the broadcast until the app runs again, while FCM comes from Google Play services, which phone makers usually let through. Like FCM, it can't reach a force-stopped app.
+
+### Real VoIP pushes (iPhone, debug builds)
+
+A real iPhone can be the receiving phone, through Apple's push service. It needs a paid Apple team:
+
+1. Build the app signed with your team and with `iosApp/VoipPushTest.entitlements`, which holds the push entitlement. Normal builds don't use that file. With `xcodebuild`, add `-allowProvisioningUpdates DEVELOPMENT_TEAM=<team ID> CODE_SIGN_ENTITLEMENTS=VoipPushTest.entitlements` to the build command.
+2. Run the debug build on the iPhone. It prints `VoIP token: ...`.
+3. Start the relay with the token as the receiving phone, and an APNs auth key from the same team:
+
+```sh
+APNS_KEY_FILE=~/AuthKey_ABC123.p8 APNS_KEY_ID=ABC123 APNS_TEAM_ID=<team ID> APNS_TOPIC=<bundle ID>.voip \
+    python3 tools/simulate_push.py <serial> apns:<token>
+```
+
+Rings go out as VoIP pushes to Apple's sandbox, which wake a closed app. Cancels aren't sent: every VoIP push must show a call.
+
+An iOS simulator can receive too: name it `sim:<udid>` or `sim:booted`. Its pushes arrive as notifications, which reach the app when it's in front or when the user opens one. A simulator's own pushes aren't relayed.
+
+## Test sound and caller photos
+
+- **Test sound:** `iosApp/Sources/test_ring.caf` is a 3-second tone generated for this project, not a recording or a system sound.
+- **Caller photos:** the demo's push and call documents point at `https://ui-avatars.com`, a third-party service that draws a tile with the test user's initials. The demo sends it the test user's name. It is here only to show the SDK loading a caller's photo.
+
+## Local build credentials
+
+Add your own Agora project's App ID and App Certificate to the workspace-root `local.properties` (`../../local.properties` from this demo):
+
+```properties
+AGORA_APP_ID=your_agora_app_id
+AGORA_APP_CERTIFICATE=your_agora_app_certificate
+```
+
+This shared credential file is ignored by Git and the React Native test app reads it too. Keep Android `sdk.dir` in this demo's own `local.properties`; no Agora entries belong there. Both devices must use the same Agora project, with RTC and Signaling enabled, and select different demo users. No platform chooses a default user.
+
+## Test users
+
+Four users are built in, as two pairs: User A `1001` with User B `1002`, and User C `1003` with User D `1004`, so two calls can be tested at once. **Add a user** on the user screen takes any other ID, with an optional name. Agora needs no setup for a user, in the Console or by API: a token for its ID is enough, and the demo makes it. Each user calls a partner, the other one of its pair by default; choose another in the lobby. Added users and chosen partners are saved on the phone (SharedPreferences, UserDefaults), with the last connected user, so a push restart connects and calls the same way. An incoming call shows its real caller, whoever the partner is.
+
+Gradle generates internal configuration for common Kotlin from these properties. Swift and Android do not load user/token JSON. The shared demo generates a fresh combined RTC + RTM AccessToken2 when connecting, starting a call, reconnecting, and whenever the SDK's credential callback requests tokens. Media requests use the SDK's actual call channel, including incoming calls. Tokens expire after one hour; existing SDK expiry callbacks request fresh credentials and renew the corresponding Agora scope. There is no server to start. On the credentials screen, **Refresh token** generates a new token for the selected user and channel. **Enter tokens manually** exposes App ID, RTM token and RTC token fields; these values are preserved for connections, calls and token requests. Replace expired manual tokens yourself. Refresh token switches back to automatic generation. Editing the channel generates a matching token only in automatic mode.
+
+All demo builds, including Release, deliberately embed the developer's certificate, which can be extracted from the compiled app. Use your own test project and only share binaries whose credential exposure you accept. Keep credentials and generated build output out of Git. Each provider's keys are optional: without Agora's, the demo still builds, and shows a **Set up Agora** card with the steps and the lines to copy into `local.properties`. Malformed values (not 32 hexadecimal characters) still fail the build, without printing them. To check a build without keys, pass another file: `./gradlew :androidApp:assembleDebug -PdemoKeysFile=<path>`.
+
+The Inspector's Test data JSON remains editable for SDK testing. An edited connect/call/token-answer document overrides its generated default until reset, so a manually saved token answer can intentionally prevent successful automatic renewal. Reset it to restore generated answers.
+
+Token serialization, signing-key derivation, and credential-request handling live in common Kotlin, in `shared/.../providers/agora/`. Platform implementations provide HMAC-SHA256 and zlib compression. `LocalTokenSource.kt` retains the upstream token builder license; the deterministic test vector was produced using Agora's official AccessToken2 Python implementation.
+
+## Providers
+
+The demo is written for any calling provider. Everything a provider decides is in one class per provider, under `shared/.../providers/`: its setup fields, how it makes tokens and answers the SDK's token requests, the data `connect()` and `call()` send, the ring push's data, how long a call rings, and how to read a call's partner. The rest of the demo (users, screens, Inspector, timeline, pushes, smoke tests) reaches a provider only through `DemoProvider`. There are two, both on the SDK's Agora provider: **Agora** (`providers/agora/AgoraDemoProvider.kt`) and **Agora · strict backend** (`StrictAgoraProvider.kt`). The strict one behaves like a stricter provider: each user must be created first (on each phone; it keeps them in memory until the app restarts), every backend job takes about a second, each call gets its own room (a fresh channel and token), its only credential is a session token, and nothing can be typed by hand or given a lifetime. The Inspector's State tab has its **Backend switches**, to make user creation, token issuing or room making fail and try Retry. Its **Play game sound** button loops a game's music (on Android with the game usage; on iOS through an `AVAudioEngine` that leaves the audio session alone), to hear how a call meets an app's own sound. The user screen shows a **Provider** picker; both phones must pick the same one, and the choice is saved with the last user.
+
+**The provider's backend.** The demo has no backend; each provider's `DemoBackend` plays it in the app: whether a user exists or needs creating, issuing credentials (and answering the SDK's token requests), and preparing a call, such as making a room. Every job may take time and fail. The credentials screen lists them as **Backend steps** (Retry on a failure, Create for a missing user), each job is in the timeline as a `backend` entry (filter **Backend**), and the provider's capabilities decide which controls show: user creation, token lifetimes, typing tokens by hand, invalid-token answers, and call preparation. Agora's backend needs no user setup and no room, and signs tokens locally, so its steps finish at once.
+
+A user's setup (`DemoSetup`) is the user, their partner, and the provider's field values by key. The credentials screen draws the provider's fields: **settings** (Agora's channel) are always editable, and changing one makes new credentials; **credentials** (Agora's App ID and tokens) are made by the demo, and editable only with **Enter tokens manually** on.
+
+## Opt-in Debug smoke test
+
+Launch hooks require an explicit user; they never select a platform default. For example, use iOS arguments `--calling-smoke --calling-smoke-user 1002`, then Android boolean intent extra `callingSmokeTest=true` and string extra `callingSmokeUser=1001`. These options are ignored in Release.
+
+The runner checks invitation acceptance, both RTC joins, mute/speaker, hangup and disconnect. It does not establish audible voice quality. Normal app launches never start the runner.
+
+## Navigation
+
+Both devices open **User selection → Credentials → Connecting → Lobby → Call**, with no platform default user. The credentials screen has a **Refresh token** button and an **Enter tokens manually** switch with App ID, RTM token and RTC token fields. Automatic generation is the default; manual tokens stay as entered until replaced or automatic generation is restored.
+
+The installed demo is named **CMP Lokal Calling**. Its launcher icon combines a handset, call waves, CMP lettering and Calling SDK text. The first screen restores the CMP badge and provides user cards and a two-device test guide.
+
+Android and iOS use opaque pages with eased horizontal slide transitions for forward and back navigation, without fades. The toolbar keeps a fixed height during route changes. Compose Navigation owns the back stack. Toolbar back, Android system back and iOS back handling share one policy:
+
+- Credentials: return to user selection and invalidate pending permission callbacks.
+- Connecting: cancel connection and return to credentials.
+- Lobby: confirm before disconnecting and returning to credentials.
+- Incoming/active call: confirm before declining/ending that exact call; remain connected in the lobby.
+- Root user selection: allow the platform to leave the app.
+
+Android retains the presenter through rotation; iOS retains it in a StateObject. Leaving the app only stops a running device smoke test. Navigation arguments contain route names only; credential inputs remain in the demo presenter. See [Compose Navigation documentation](https://kotlinlang.org/docs/multiplatform/compose-navigation.html).
+
+## Demo identity
+
+Installed name: **CMP Lokal Calling**. The user-selection screen identifies Compose Multiplatform and Calling SDK. Android and iOS use the same CMP handset icon, kept as `assets/app-icon-cmp.svg`. Its handset glyph is from Phosphor Icons, under the MIT licence in `assets/app-icon-LICENSE.txt`. Android and iOS navigation uses opaque screens and eased horizontal slides without fade transitions.
+
+## Dependency ownership
+
+`gradle/libs.versions.toml` owns demo dependency and plugin versions; `calling-sdk` selects the published SDK/plugin version. The shared Gradle configuration selects typed `AGORA` in the `calling` block; `lokalSdkHost.ios` declares the host XCFramework name, Xcode project, Info.plist and iOS minimum version. Run `:shared:lokalStageKotlinXCFrameworkDebug` once before initial Xcode package resolution. Subsequent Xcode builds stage the matching framework configuration and sync Compose resources through the generated scheme pre-action. Vendor SPM pins belong to the SDK's provider contributor.
+
+The demo selects SDK/plugin `0.1.0-alpha.5`.
+
+The demo uses only `LokalCallingSdk`; it imports nothing from the Agora module. `TestDocument` (in `sdk/TestDocuments.kt`) stands in for the host's backend: the local user configuration becomes the three backend responses an app would receive.
+
+- **Connect data:** the demo's `ConnectRequestProvider` stands in for the backend fetch. The connect action hands it the backend's connect data (the Connect data document: `settings` and `providers`, edits included), read with `ConnectRequest.fromJson`, and calls `LokalCallingSdk.connect()`, which asks for it. The SDK's own connects get the last connected user's data, with fresh tokens. Audio credentials are supplied with a call or through the credential callback.
+- **Call data:** the demo's backend answers with `call_id` (fresh every time), `provider` and the call document (`provider_data`, `push_wakes_callee` and `metadata`); `LokalCallingSdk.call(callData)` reads it and starts the call with `peer_id`, `channel_name` and `rtc_token`. It also sends the caller's name as `metadata`, which the other phone shows while ringing; a real app would confirm that name with its backend instead of trusting it. It returns a `CallHandle` with call-specific commands and a single state flow.
+- **Credentials:** `LokalCallingSdk.setCredentialProvider` answers token requests with a `CredentialAnswer`. The demo generates a fresh combined token for the requested user and channel; the SDK consumes the token for its requested scope.
+
+Screens observe Agora's entry in `LokalCallingSdk.connections` for the connection state. They recover the latest handle through `LokalCallingSdk.currentCall`, observe its data-only `state` for audio settings and the call's start (`connectedAtMillis`, from which the call screen runs its own clock), and switch on the sealed `status` for `Idle`, `Ongoing`, `Ended` and `Failed`. Ongoing controls use the recovered handle, including `PREPARING`; incoming controls use that same handle or the one exposed by the incoming event. The mute button calls the SDK's toggle. The audio button is a speaker on/off button with two outputs and a list with more; both call `audio.select`. While a call rings on the phone's own incoming-call screen (CallKit; `systemIncomingCallVisible`), the demo stays where it is and shows its call screen once that clears. Back confirmation retains the call ID to avoid ending a replacement call. A switch on the connect screen sets `LokalCallingSdk.startOnSpeaker`. The demo asks for the microphone when connecting, through Lokal Core's `Permissions.request(Permission.Microphone)`, but connects whatever the answer; the SDK asks again when calling or answering. Going to the background changes nothing in the SDK; Agora reconnects by itself on return. Screens do not create or own SDK sessions. Terminal call outcomes remain available after provider disconnects.

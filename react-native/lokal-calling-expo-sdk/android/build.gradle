@@ -1,0 +1,27 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+expoModule {
+  canBePublished false
+}
+
+android {
+  namespace 'com.lokalapps.sdk.calling.reactnative'
+
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+
+  kotlinOptions {
+    jvmTarget = '17'
+  }
+}
+
+dependencies {
+  // The app's Kotlin project (Calling included, by @lokal-dev/react-native-calling's config plugin), and Core's JSON and JS helpers.
+  implementation project(':lokal-dev-react-native-core')
+  testImplementation 'junit:junit:4.13.2'
+}

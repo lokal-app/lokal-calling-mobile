@@ -1,0 +1,9 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+native/AgoraRuntime/Vendor/
+work/
+__pycache__/
+# updateKotlinAbi writes these though the module is not published and its API is not checked.
+/test-kit/api/

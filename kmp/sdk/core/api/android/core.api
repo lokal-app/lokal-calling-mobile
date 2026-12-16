@@ -1,0 +1,997 @@
+public final class com/lokalapps/sdk/calling/AudioDevice {
+	public fun <init> (Lcom/lokalapps/sdk/calling/AudioRoute;Ljava/lang/String;)V
+	public synthetic fun <init> (Lcom/lokalapps/sdk/calling/AudioRoute;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/AudioRoute;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Lcom/lokalapps/sdk/calling/AudioRoute;Ljava/lang/String;)Lcom/lokalapps/sdk/calling/AudioDevice;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/AudioDevice;Lcom/lokalapps/sdk/calling/AudioRoute;Ljava/lang/String;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/AudioDevice;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getName ()Ljava/lang/String;
+	public final fun getRoute ()Lcom/lokalapps/sdk/calling/AudioRoute;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/AudioRoute : java/lang/Enum {
+	public static final field BLUETOOTH Lcom/lokalapps/sdk/calling/AudioRoute;
+	public static final field EARPIECE Lcom/lokalapps/sdk/calling/AudioRoute;
+	public static final field OTHER Lcom/lokalapps/sdk/calling/AudioRoute;
+	public static final field SPEAKER Lcom/lokalapps/sdk/calling/AudioRoute;
+	public static final field USB Lcom/lokalapps/sdk/calling/AudioRoute;
+	public static final field WIRED_HEADSET Lcom/lokalapps/sdk/calling/AudioRoute;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/AudioRoute;
+	public static fun values ()[Lcom/lokalapps/sdk/calling/AudioRoute;
+}
+
+public final class com/lokalapps/sdk/calling/AvailableProvider {
+	public static final field Companion Lcom/lokalapps/sdk/calling/AvailableProvider$Companion;
+	public fun <init> (Lcom/lokalapps/sdk/calling/CallingProvider;Lcom/lokalapps/sdk/calling/ProviderMetadata;)V
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/CallingProvider;
+	public final fun component2 ()Lcom/lokalapps/sdk/calling/ProviderMetadata;
+	public final fun copy (Lcom/lokalapps/sdk/calling/CallingProvider;Lcom/lokalapps/sdk/calling/ProviderMetadata;)Lcom/lokalapps/sdk/calling/AvailableProvider;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/AvailableProvider;Lcom/lokalapps/sdk/calling/CallingProvider;Lcom/lokalapps/sdk/calling/ProviderMetadata;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/AvailableProvider;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMetadata ()Lcom/lokalapps/sdk/calling/ProviderMetadata;
+	public final fun getProvider ()Lcom/lokalapps/sdk/calling/CallingProvider;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final synthetic class com/lokalapps/sdk/calling/AvailableProvider$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lcom/lokalapps/sdk/calling/AvailableProvider$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lcom/lokalapps/sdk/calling/AvailableProvider;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lcom/lokalapps/sdk/calling/AvailableProvider;)V
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/lokalapps/sdk/calling/AvailableProvider$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/lokalapps/sdk/calling/BackendMessage {
+	public fun <init> (Lcom/lokalapps/sdk/calling/CallingProvider;Lkotlinx/serialization/json/JsonObject;)V
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/CallingProvider;
+	public final fun component2 ()Lkotlinx/serialization/json/JsonObject;
+	public final fun copy (Lcom/lokalapps/sdk/calling/CallingProvider;Lkotlinx/serialization/json/JsonObject;)Lcom/lokalapps/sdk/calling/BackendMessage;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/BackendMessage;Lcom/lokalapps/sdk/calling/CallingProvider;Lkotlinx/serialization/json/JsonObject;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/BackendMessage;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBody ()Lkotlinx/serialization/json/JsonObject;
+	public final fun getProvider ()Lcom/lokalapps/sdk/calling/CallingProvider;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/Call {
+	public fun <init> (Lcom/lokalapps/sdk/calling/CallingProvider;Lkotlinx/serialization/json/JsonObject;)V
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/CallingProvider;
+	public final fun component2 ()Lkotlinx/serialization/json/JsonObject;
+	public final fun copy (Lcom/lokalapps/sdk/calling/CallingProvider;Lkotlinx/serialization/json/JsonObject;)Lcom/lokalapps/sdk/calling/Call;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/Call;Lcom/lokalapps/sdk/calling/CallingProvider;Lkotlinx/serialization/json/JsonObject;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/Call;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getProvider ()Lcom/lokalapps/sdk/calling/CallingProvider;
+	public final fun getProviderData ()Lkotlinx/serialization/json/JsonObject;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/lokalapps/sdk/calling/CallAudio {
+	public abstract fun select (Lcom/lokalapps/sdk/calling/AudioRoute;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/lokalapps/sdk/calling/CallContext {
+	public fun <init> (Ljava/lang/String;Lcom/lokalapps/sdk/calling/Call;Lcom/lokalapps/sdk/calling/CallDirection;Lkotlinx/serialization/json/JsonObject;Lcom/lokalapps/sdk/calling/CallType;)V
+	public synthetic fun <init> (Ljava/lang/String;Lcom/lokalapps/sdk/calling/Call;Lcom/lokalapps/sdk/calling/CallDirection;Lkotlinx/serialization/json/JsonObject;Lcom/lokalapps/sdk/calling/CallType;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Lcom/lokalapps/sdk/calling/Call;
+	public final fun component3 ()Lcom/lokalapps/sdk/calling/CallDirection;
+	public final fun component4 ()Lkotlinx/serialization/json/JsonObject;
+	public final fun component5 ()Lcom/lokalapps/sdk/calling/CallType;
+	public final fun copy (Ljava/lang/String;Lcom/lokalapps/sdk/calling/Call;Lcom/lokalapps/sdk/calling/CallDirection;Lkotlinx/serialization/json/JsonObject;Lcom/lokalapps/sdk/calling/CallType;)Lcom/lokalapps/sdk/calling/CallContext;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/CallContext;Ljava/lang/String;Lcom/lokalapps/sdk/calling/Call;Lcom/lokalapps/sdk/calling/CallDirection;Lkotlinx/serialization/json/JsonObject;Lcom/lokalapps/sdk/calling/CallType;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/CallContext;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCall ()Lcom/lokalapps/sdk/calling/Call;
+	public final fun getCallId ()Ljava/lang/String;
+	public final fun getCallType ()Lcom/lokalapps/sdk/calling/CallType;
+	public final fun getDirection ()Lcom/lokalapps/sdk/calling/CallDirection;
+	public final fun getMetadata ()Lkotlinx/serialization/json/JsonObject;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/CallDirection : java/lang/Enum {
+	public static final field INCOMING Lcom/lokalapps/sdk/calling/CallDirection;
+	public static final field OUTGOING Lcom/lokalapps/sdk/calling/CallDirection;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/CallDirection;
+	public static fun values ()[Lcom/lokalapps/sdk/calling/CallDirection;
+}
+
+public final class com/lokalapps/sdk/calling/CallEndReason : java/lang/Enum {
+	public static final field ANSWERED_ELSEWHERE Lcom/lokalapps/sdk/calling/CallEndReason;
+	public static final field BUSY Lcom/lokalapps/sdk/calling/CallEndReason;
+	public static final field CANCELLED Lcom/lokalapps/sdk/calling/CallEndReason;
+	public static final field DECLINED Lcom/lokalapps/sdk/calling/CallEndReason;
+	public static final field DISPOSED Lcom/lokalapps/sdk/calling/CallEndReason;
+	public static final field ENDED_BY_SERVER Lcom/lokalapps/sdk/calling/CallEndReason;
+	public static final field LOCAL_HANGUP Lcom/lokalapps/sdk/calling/CallEndReason;
+	public static final field NO_ANSWER Lcom/lokalapps/sdk/calling/CallEndReason;
+	public static final field REFUSED Lcom/lokalapps/sdk/calling/CallEndReason;
+	public static final field REMOTE_HANGUP Lcom/lokalapps/sdk/calling/CallEndReason;
+	public static final field UNKNOWN Lcom/lokalapps/sdk/calling/CallEndReason;
+	public static final field UNREACHABLE Lcom/lokalapps/sdk/calling/CallEndReason;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/CallEndReason;
+	public static fun values ()[Lcom/lokalapps/sdk/calling/CallEndReason;
+}
+
+public abstract interface class com/lokalapps/sdk/calling/CallHandle {
+	public abstract fun accept (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun getAudio ()Lcom/lokalapps/sdk/calling/CallAudio;
+	public abstract fun getCallId ()Ljava/lang/String;
+	public abstract fun getCaller ()Lkotlinx/coroutines/flow/StateFlow;
+	public abstract fun getContext ()Lcom/lokalapps/sdk/calling/CallContext;
+	public abstract fun getMicrophone ()Lcom/lokalapps/sdk/calling/CallMicrophone;
+	public abstract fun getState ()Lkotlinx/coroutines/flow/StateFlow;
+	public abstract fun hangup (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun reject (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/lokalapps/sdk/calling/CallHandle$DefaultImpls {
+	public static fun getCallId (Lcom/lokalapps/sdk/calling/CallHandle;)Ljava/lang/String;
+	public static fun getCaller (Lcom/lokalapps/sdk/calling/CallHandle;)Lkotlinx/coroutines/flow/StateFlow;
+}
+
+public final class com/lokalapps/sdk/calling/CallLinkKt {
+	public static final fun getOpenedForCall (Lcom/lokalapps/sdk/calling/LokalCallingSdk;)Lkotlinx/coroutines/flow/Flow;
+	public static final fun isCallLink (Lcom/lokalapps/sdk/calling/LokalCallingSdk;Landroid/content/Intent;)Z
+}
+
+public abstract interface class com/lokalapps/sdk/calling/CallMicrophone {
+	public abstract fun setMuted (ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun toggle (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/lokalapps/sdk/calling/CallPhase : java/lang/Enum {
+	public static final field CONNECTING Lcom/lokalapps/sdk/calling/CallPhase;
+	public static final field INCOMING Lcom/lokalapps/sdk/calling/CallPhase;
+	public static final field IN_CALL Lcom/lokalapps/sdk/calling/CallPhase;
+	public static final field OUTGOING Lcom/lokalapps/sdk/calling/CallPhase;
+	public static final field PREPARING Lcom/lokalapps/sdk/calling/CallPhase;
+	public static final field RECONNECTING Lcom/lokalapps/sdk/calling/CallPhase;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/CallPhase;
+	public static fun values ()[Lcom/lokalapps/sdk/calling/CallPhase;
+}
+
+public final class com/lokalapps/sdk/calling/CallPush {
+	public static final field Companion Lcom/lokalapps/sdk/calling/CallPush$Companion;
+	public static final field DATA_KEY Ljava/lang/String;
+	public static final field VERSION I
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/CallPushAction;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Lcom/lokalapps/sdk/calling/CallingProvider;
+	public final fun component4 ()Ljava/lang/Long;
+	public final fun component5 ()Lkotlinx/serialization/json/JsonObject;
+	public final fun component6 ()Lkotlinx/serialization/json/JsonObject;
+	public final fun component7 ()I
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAction ()Lcom/lokalapps/sdk/calling/CallPushAction;
+	public final fun getCallId ()Ljava/lang/String;
+	public final fun getCallType ()Lcom/lokalapps/sdk/calling/CallType;
+	public final fun getCancelReason ()Lcom/lokalapps/sdk/calling/CallEndReason;
+	public final fun getExpiresAt ()Ljava/lang/Long;
+	public final fun getMetadata ()Lkotlinx/serialization/json/JsonObject;
+	public final fun getProvider ()Lcom/lokalapps/sdk/calling/CallingProvider;
+	public final fun getProviderData ()Lkotlinx/serialization/json/JsonObject;
+	public final fun getVersion ()I
+	public fun hashCode ()I
+	public final fun toJson ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final synthetic class com/lokalapps/sdk/calling/CallPush$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lcom/lokalapps/sdk/calling/CallPush$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lcom/lokalapps/sdk/calling/CallPush;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lcom/lokalapps/sdk/calling/CallPush;)V
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/lokalapps/sdk/calling/CallPush$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/lokalapps/sdk/calling/CallPushAction : java/lang/Enum {
+	public static final field CANCEL Lcom/lokalapps/sdk/calling/CallPushAction;
+	public static final field Companion Lcom/lokalapps/sdk/calling/CallPushAction$Companion;
+	public static final field RING Lcom/lokalapps/sdk/calling/CallPushAction;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/CallPushAction;
+	public static fun values ()[Lcom/lokalapps/sdk/calling/CallPushAction;
+}
+
+public final class com/lokalapps/sdk/calling/CallPushAction$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/lokalapps/sdk/calling/CallState {
+	public fun <init> ()V
+	public fun <init> (Lcom/lokalapps/sdk/calling/CallStatus;ZLcom/lokalapps/sdk/calling/AudioRoute;Ljava/util/List;Ljava/lang/Long;Lcom/lokalapps/sdk/calling/PeerStatus;ZZ)V
+	public synthetic fun <init> (Lcom/lokalapps/sdk/calling/CallStatus;ZLcom/lokalapps/sdk/calling/AudioRoute;Ljava/util/List;Ljava/lang/Long;Lcom/lokalapps/sdk/calling/PeerStatus;ZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/CallStatus;
+	public final fun component2 ()Z
+	public final fun component3 ()Lcom/lokalapps/sdk/calling/AudioRoute;
+	public final fun component4 ()Ljava/util/List;
+	public final fun component5 ()Ljava/lang/Long;
+	public final fun component6 ()Lcom/lokalapps/sdk/calling/PeerStatus;
+	public final fun component7 ()Z
+	public final fun component8 ()Z
+	public final fun copy (Lcom/lokalapps/sdk/calling/CallStatus;ZLcom/lokalapps/sdk/calling/AudioRoute;Ljava/util/List;Ljava/lang/Long;Lcom/lokalapps/sdk/calling/PeerStatus;ZZ)Lcom/lokalapps/sdk/calling/CallState;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/CallState;Lcom/lokalapps/sdk/calling/CallStatus;ZLcom/lokalapps/sdk/calling/AudioRoute;Ljava/util/List;Ljava/lang/Long;Lcom/lokalapps/sdk/calling/PeerStatus;ZZILjava/lang/Object;)Lcom/lokalapps/sdk/calling/CallState;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAudioDevices ()Ljava/util/List;
+	public final fun getAudioRoute ()Lcom/lokalapps/sdk/calling/AudioRoute;
+	public final fun getConnectedAtMillis ()Ljava/lang/Long;
+	public final fun getMicrophoneMuted ()Z
+	public final fun getOnHold ()Z
+	public final fun getPeer ()Lcom/lokalapps/sdk/calling/PeerStatus;
+	public final fun getStatus ()Lcom/lokalapps/sdk/calling/CallStatus;
+	public final fun getSystemIncomingCallVisible ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/lokalapps/sdk/calling/CallStatus {
+}
+
+public final class com/lokalapps/sdk/calling/CallStatus$Ended : com/lokalapps/sdk/calling/CallStatus {
+	public fun <init> (Lcom/lokalapps/sdk/calling/CallEndReason;)V
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/CallEndReason;
+	public final fun copy (Lcom/lokalapps/sdk/calling/CallEndReason;)Lcom/lokalapps/sdk/calling/CallStatus$Ended;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/CallStatus$Ended;Lcom/lokalapps/sdk/calling/CallEndReason;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/CallStatus$Ended;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReason ()Lcom/lokalapps/sdk/calling/CallEndReason;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/CallStatus$Failed : com/lokalapps/sdk/calling/CallStatus {
+	public fun <init> (Lcom/lokalapps/sdk/calling/CallingError;)V
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/CallingError;
+	public final fun copy (Lcom/lokalapps/sdk/calling/CallingError;)Lcom/lokalapps/sdk/calling/CallStatus$Failed;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/CallStatus$Failed;Lcom/lokalapps/sdk/calling/CallingError;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/CallStatus$Failed;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getError ()Lcom/lokalapps/sdk/calling/CallingError;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/CallStatus$Idle : com/lokalapps/sdk/calling/CallStatus {
+	public static final field INSTANCE Lcom/lokalapps/sdk/calling/CallStatus$Idle;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/CallStatus$Ongoing : com/lokalapps/sdk/calling/CallStatus {
+	public fun <init> (Lcom/lokalapps/sdk/calling/CallPhase;)V
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/CallPhase;
+	public final fun copy (Lcom/lokalapps/sdk/calling/CallPhase;)Lcom/lokalapps/sdk/calling/CallStatus$Ongoing;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/CallStatus$Ongoing;Lcom/lokalapps/sdk/calling/CallPhase;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/CallStatus$Ongoing;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getPhase ()Lcom/lokalapps/sdk/calling/CallPhase;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/CallStep {
+	public fun <init> (Lcom/lokalapps/sdk/calling/CallContext;Lcom/lokalapps/sdk/calling/CallStep$Kind;Lcom/lokalapps/sdk/calling/CallEndReason;Lcom/lokalapps/sdk/calling/CallingError;)V
+	public synthetic fun <init> (Lcom/lokalapps/sdk/calling/CallContext;Lcom/lokalapps/sdk/calling/CallStep$Kind;Lcom/lokalapps/sdk/calling/CallEndReason;Lcom/lokalapps/sdk/calling/CallingError;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/CallContext;
+	public final fun component2 ()Lcom/lokalapps/sdk/calling/CallStep$Kind;
+	public final fun component3 ()Lcom/lokalapps/sdk/calling/CallEndReason;
+	public final fun component4 ()Lcom/lokalapps/sdk/calling/CallingError;
+	public final fun copy (Lcom/lokalapps/sdk/calling/CallContext;Lcom/lokalapps/sdk/calling/CallStep$Kind;Lcom/lokalapps/sdk/calling/CallEndReason;Lcom/lokalapps/sdk/calling/CallingError;)Lcom/lokalapps/sdk/calling/CallStep;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/CallStep;Lcom/lokalapps/sdk/calling/CallContext;Lcom/lokalapps/sdk/calling/CallStep$Kind;Lcom/lokalapps/sdk/calling/CallEndReason;Lcom/lokalapps/sdk/calling/CallingError;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/CallStep;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCall ()Lcom/lokalapps/sdk/calling/CallContext;
+	public final fun getError ()Lcom/lokalapps/sdk/calling/CallingError;
+	public final fun getKind ()Lcom/lokalapps/sdk/calling/CallStep$Kind;
+	public final fun getReason ()Lcom/lokalapps/sdk/calling/CallEndReason;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/CallStep$Kind : java/lang/Enum {
+	public static final field ACCEPT Lcom/lokalapps/sdk/calling/CallStep$Kind;
+	public static final field NOT_CONNECTED Lcom/lokalapps/sdk/calling/CallStep$Kind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/CallStep$Kind;
+	public static fun values ()[Lcom/lokalapps/sdk/calling/CallStep$Kind;
+}
+
+public abstract interface class com/lokalapps/sdk/calling/CallStepHandler {
+	public abstract fun onStep (Lcom/lokalapps/sdk/calling/CallStep;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/lokalapps/sdk/calling/CallStepMode : java/lang/Enum {
+	public static final field Companion Lcom/lokalapps/sdk/calling/CallStepMode$Companion;
+	public static final field PARALLEL Lcom/lokalapps/sdk/calling/CallStepMode;
+	public static final field SEQUENTIAL Lcom/lokalapps/sdk/calling/CallStepMode;
+	public final fun getCode ()Ljava/lang/String;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/CallStepMode;
+	public static fun values ()[Lcom/lokalapps/sdk/calling/CallStepMode;
+}
+
+public final class com/lokalapps/sdk/calling/CallStepMode$Companion {
+	public final fun fromCode (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/CallStepMode;
+}
+
+public final class com/lokalapps/sdk/calling/CallType : java/lang/Enum {
+	public static final field AUDIO Lcom/lokalapps/sdk/calling/CallType;
+	public static final field Companion Lcom/lokalapps/sdk/calling/CallType$Companion;
+	public final fun getCode ()Ljava/lang/String;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/CallType;
+	public static fun values ()[Lcom/lokalapps/sdk/calling/CallType;
+}
+
+public final class com/lokalapps/sdk/calling/CallType$Companion {
+	public final fun fromCode (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/CallType;
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/lokalapps/sdk/calling/Caller {
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lcom/lokalapps/sdk/calling/Caller;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/Caller;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/Caller;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getImageUrl ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/lokalapps/sdk/calling/CallingCredentialProvider {
+	public abstract fun credentials (Lcom/lokalapps/sdk/calling/CredentialRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/lokalapps/sdk/calling/CallingError {
+	public fun <init> (Lcom/lokalapps/sdk/calling/CallingErrorCode;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Lcom/lokalapps/sdk/calling/CallingErrorCode;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/CallingErrorCode;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (Lcom/lokalapps/sdk/calling/CallingErrorCode;Ljava/lang/String;Ljava/lang/String;)Lcom/lokalapps/sdk/calling/CallingError;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/CallingError;Lcom/lokalapps/sdk/calling/CallingErrorCode;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/CallingError;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCode ()Lcom/lokalapps/sdk/calling/CallingErrorCode;
+	public final fun getMessage ()Ljava/lang/String;
+	public final fun getProviderCode ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/CallingErrorCode : java/lang/Enum {
+	public static final field CONNECTION_LOST Lcom/lokalapps/sdk/calling/CallingErrorCode;
+	public static final field CREDENTIAL_FAILURE Lcom/lokalapps/sdk/calling/CallingErrorCode;
+	public static final field DISPOSED Lcom/lokalapps/sdk/calling/CallingErrorCode;
+	public static final field INVALID_CONFIGURATION Lcom/lokalapps/sdk/calling/CallingErrorCode;
+	public static final field INVALID_STATE Lcom/lokalapps/sdk/calling/CallingErrorCode;
+	public static final field PERMISSION_REQUIRED Lcom/lokalapps/sdk/calling/CallingErrorCode;
+	public static final field PROVIDER_BUSY Lcom/lokalapps/sdk/calling/CallingErrorCode;
+	public static final field PROVIDER_FAILURE Lcom/lokalapps/sdk/calling/CallingErrorCode;
+	public static final field PROVIDER_UNAVAILABLE Lcom/lokalapps/sdk/calling/CallingErrorCode;
+	public static final field SIGNED_IN_ELSEWHERE Lcom/lokalapps/sdk/calling/CallingErrorCode;
+	public static final field TIMEOUT Lcom/lokalapps/sdk/calling/CallingErrorCode;
+	public static final field UNSUPPORTED_PROVIDER Lcom/lokalapps/sdk/calling/CallingErrorCode;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/CallingErrorCode;
+	public static fun values ()[Lcom/lokalapps/sdk/calling/CallingErrorCode;
+}
+
+public abstract interface class com/lokalapps/sdk/calling/CallingEvent {
+	public abstract fun getCall ()Lcom/lokalapps/sdk/calling/Call;
+	public abstract fun getCallId ()Ljava/lang/String;
+	public abstract fun getContext ()Lcom/lokalapps/sdk/calling/CallContext;
+	public abstract fun getHandle ()Lcom/lokalapps/sdk/calling/CallHandle;
+	public abstract fun getMetadata ()Lkotlinx/serialization/json/JsonObject;
+}
+
+public final class com/lokalapps/sdk/calling/CallingEvent$CallConnected : com/lokalapps/sdk/calling/CallingEvent {
+	public fun <init> (Lcom/lokalapps/sdk/calling/CallHandle;)V
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/CallHandle;
+	public final fun copy (Lcom/lokalapps/sdk/calling/CallHandle;)Lcom/lokalapps/sdk/calling/CallingEvent$CallConnected;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/CallingEvent$CallConnected;Lcom/lokalapps/sdk/calling/CallHandle;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/CallingEvent$CallConnected;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getCall ()Lcom/lokalapps/sdk/calling/Call;
+	public fun getCallId ()Ljava/lang/String;
+	public fun getContext ()Lcom/lokalapps/sdk/calling/CallContext;
+	public fun getHandle ()Lcom/lokalapps/sdk/calling/CallHandle;
+	public fun getMetadata ()Lkotlinx/serialization/json/JsonObject;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/CallingEvent$CallEnded : com/lokalapps/sdk/calling/CallingEvent {
+	public fun <init> (Lcom/lokalapps/sdk/calling/CallHandle;Lcom/lokalapps/sdk/calling/CallEndReason;I)V
+	public synthetic fun <init> (Lcom/lokalapps/sdk/calling/CallHandle;Lcom/lokalapps/sdk/calling/CallEndReason;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/CallHandle;
+	public final fun component2 ()Lcom/lokalapps/sdk/calling/CallEndReason;
+	public final fun component3 ()I
+	public final fun copy (Lcom/lokalapps/sdk/calling/CallHandle;Lcom/lokalapps/sdk/calling/CallEndReason;I)Lcom/lokalapps/sdk/calling/CallingEvent$CallEnded;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/CallingEvent$CallEnded;Lcom/lokalapps/sdk/calling/CallHandle;Lcom/lokalapps/sdk/calling/CallEndReason;IILjava/lang/Object;)Lcom/lokalapps/sdk/calling/CallingEvent$CallEnded;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getCall ()Lcom/lokalapps/sdk/calling/Call;
+	public fun getCallId ()Ljava/lang/String;
+	public fun getContext ()Lcom/lokalapps/sdk/calling/CallContext;
+	public final fun getDurationSeconds ()I
+	public fun getHandle ()Lcom/lokalapps/sdk/calling/CallHandle;
+	public fun getMetadata ()Lkotlinx/serialization/json/JsonObject;
+	public final fun getReason ()Lcom/lokalapps/sdk/calling/CallEndReason;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/CallingEvent$CallFailed : com/lokalapps/sdk/calling/CallingEvent {
+	public fun <init> (Lcom/lokalapps/sdk/calling/CallHandle;Lcom/lokalapps/sdk/calling/CallingError;I)V
+	public synthetic fun <init> (Lcom/lokalapps/sdk/calling/CallHandle;Lcom/lokalapps/sdk/calling/CallingError;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/CallHandle;
+	public final fun component2 ()Lcom/lokalapps/sdk/calling/CallingError;
+	public final fun component3 ()I
+	public final fun copy (Lcom/lokalapps/sdk/calling/CallHandle;Lcom/lokalapps/sdk/calling/CallingError;I)Lcom/lokalapps/sdk/calling/CallingEvent$CallFailed;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/CallingEvent$CallFailed;Lcom/lokalapps/sdk/calling/CallHandle;Lcom/lokalapps/sdk/calling/CallingError;IILjava/lang/Object;)Lcom/lokalapps/sdk/calling/CallingEvent$CallFailed;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getCall ()Lcom/lokalapps/sdk/calling/Call;
+	public fun getCallId ()Ljava/lang/String;
+	public fun getContext ()Lcom/lokalapps/sdk/calling/CallContext;
+	public final fun getDurationSeconds ()I
+	public final fun getError ()Lcom/lokalapps/sdk/calling/CallingError;
+	public fun getHandle ()Lcom/lokalapps/sdk/calling/CallHandle;
+	public fun getMetadata ()Lkotlinx/serialization/json/JsonObject;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/CallingEvent$DefaultImpls {
+	public static fun getCall (Lcom/lokalapps/sdk/calling/CallingEvent;)Lcom/lokalapps/sdk/calling/Call;
+	public static fun getCallId (Lcom/lokalapps/sdk/calling/CallingEvent;)Ljava/lang/String;
+	public static fun getContext (Lcom/lokalapps/sdk/calling/CallingEvent;)Lcom/lokalapps/sdk/calling/CallContext;
+	public static fun getMetadata (Lcom/lokalapps/sdk/calling/CallingEvent;)Lkotlinx/serialization/json/JsonObject;
+}
+
+public final class com/lokalapps/sdk/calling/CallingEvent$IncomingCall : com/lokalapps/sdk/calling/CallingEvent {
+	public fun <init> (Lcom/lokalapps/sdk/calling/CallHandle;)V
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/CallHandle;
+	public final fun copy (Lcom/lokalapps/sdk/calling/CallHandle;)Lcom/lokalapps/sdk/calling/CallingEvent$IncomingCall;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/CallingEvent$IncomingCall;Lcom/lokalapps/sdk/calling/CallHandle;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/CallingEvent$IncomingCall;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getCall ()Lcom/lokalapps/sdk/calling/Call;
+	public fun getCallId ()Ljava/lang/String;
+	public final fun getCaller ()Lcom/lokalapps/sdk/calling/Caller;
+	public fun getContext ()Lcom/lokalapps/sdk/calling/CallContext;
+	public fun getHandle ()Lcom/lokalapps/sdk/calling/CallHandle;
+	public fun getMetadata ()Lkotlinx/serialization/json/JsonObject;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/CallingEvent$OutgoingCall : com/lokalapps/sdk/calling/CallingEvent {
+	public fun <init> (Lcom/lokalapps/sdk/calling/CallHandle;)V
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/CallHandle;
+	public final fun copy (Lcom/lokalapps/sdk/calling/CallHandle;)Lcom/lokalapps/sdk/calling/CallingEvent$OutgoingCall;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/CallingEvent$OutgoingCall;Lcom/lokalapps/sdk/calling/CallHandle;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/CallingEvent$OutgoingCall;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getCall ()Lcom/lokalapps/sdk/calling/Call;
+	public fun getCallId ()Ljava/lang/String;
+	public fun getContext ()Lcom/lokalapps/sdk/calling/CallContext;
+	public fun getHandle ()Lcom/lokalapps/sdk/calling/CallHandle;
+	public fun getMetadata ()Lkotlinx/serialization/json/JsonObject;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/CallingOptions {
+	public fun <init> ()V
+	public fun <init> (ZZLjava/lang/String;ZZLjava/lang/String;Z)V
+	public synthetic fun <init> (ZZLjava/lang/String;ZZLjava/lang/String;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Z
+	public final fun component2 ()Z
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Z
+	public final fun component5 ()Z
+	public final fun component6 ()Ljava/lang/String;
+	public final fun component7 ()Z
+	public final fun copy (ZZLjava/lang/String;ZZLjava/lang/String;Z)Lcom/lokalapps/sdk/calling/CallingOptions;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/CallingOptions;ZZLjava/lang/String;ZZLjava/lang/String;ZILjava/lang/Object;)Lcom/lokalapps/sdk/calling/CallingOptions;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCallKitIconName ()Ljava/lang/String;
+	public final fun getEndCallWhenAppClosed ()Z
+	public final fun getForegroundRingingEnabled ()Z
+	public final fun getRingtone ()Ljava/lang/String;
+	public final fun getShowCallsInRecents ()Z
+	public final fun getShowHangUpInNotification ()Z
+	public final fun getStartOnSpeaker ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/CallingOptionsBuilder {
+	public final fun getCallKitIconName ()Ljava/lang/String;
+	public final fun getEndCallWhenAppClosed ()Z
+	public final fun getForegroundRingingEnabled ()Z
+	public final fun getRingtone ()Ljava/lang/String;
+	public final fun getShowCallsInRecents ()Z
+	public final fun getShowHangUpInNotification ()Z
+	public final fun getStartOnSpeaker ()Z
+	public final fun setCallKitIconName (Ljava/lang/String;)V
+	public final fun setEndCallWhenAppClosed (Z)V
+	public final fun setForegroundRingingEnabled (Z)V
+	public final fun setRingtone (Ljava/lang/String;)V
+	public final fun setShowCallsInRecents (Z)V
+	public final fun setShowHangUpInNotification (Z)V
+	public final fun setStartOnSpeaker (Z)V
+}
+
+public final class com/lokalapps/sdk/calling/CallingProvider : java/lang/Enum {
+	public static final field AGORA Lcom/lokalapps/sdk/calling/CallingProvider;
+	public static final field Companion Lcom/lokalapps/sdk/calling/CallingProvider$Companion;
+	public final fun getCode ()Ljava/lang/String;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/CallingProvider;
+	public static fun values ()[Lcom/lokalapps/sdk/calling/CallingProvider;
+}
+
+public final class com/lokalapps/sdk/calling/CallingProvider$Companion {
+	public final fun fromCode (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/CallingProvider;
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public abstract interface annotation class com/lokalapps/sdk/calling/CallingProviderApi : java/lang/annotation/Annotation {
+}
+
+public final class com/lokalapps/sdk/calling/CallingSettings {
+	public static final field Companion Lcom/lokalapps/sdk/calling/CallingSettings$Companion;
+	public static final field MAX_RING_TIMEOUT_MILLIS J
+	public fun <init> ()V
+	public fun <init> (JJJJJJJLcom/lokalapps/sdk/calling/CallStepMode;)V
+	public synthetic fun <init> (JJJJJJJLcom/lokalapps/sdk/calling/CallStepMode;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()J
+	public final fun component2 ()J
+	public final fun component3 ()J
+	public final fun component4 ()J
+	public final fun component5 ()J
+	public final fun component6 ()J
+	public final fun component7 ()J
+	public final fun component8 ()Lcom/lokalapps/sdk/calling/CallStepMode;
+	public final fun copy (JJJJJJJLcom/lokalapps/sdk/calling/CallStepMode;)Lcom/lokalapps/sdk/calling/CallingSettings;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/CallingSettings;JJJJJJJLcom/lokalapps/sdk/calling/CallStepMode;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/CallingSettings;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCallMediaConnectionTimeoutMillis ()J
+	public final fun getCallReconnectTimeoutMillis ()J
+	public final fun getCallStepMode ()Lcom/lokalapps/sdk/calling/CallStepMode;
+	public final fun getCallStepTimeoutMillis ()J
+	public final fun getCredentialRequestTimeoutMillis ()J
+	public final fun getDisconnectDetectionTimeoutMillis ()J
+	public final fun getIncomingCallRingTimeoutMillis ()J
+	public final fun getProviderConnectionTimeoutMillis ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/CallingSettings$Companion {
+}
+
+public abstract interface class com/lokalapps/sdk/calling/CommandResult {
+}
+
+public final class com/lokalapps/sdk/calling/CommandResult$Accepted : com/lokalapps/sdk/calling/CommandResult {
+	public static final field INSTANCE Lcom/lokalapps/sdk/calling/CommandResult$Accepted;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/CommandResult$Rejected : com/lokalapps/sdk/calling/CommandResult {
+	public fun <init> (Lcom/lokalapps/sdk/calling/CallingError;)V
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/CallingError;
+	public final fun copy (Lcom/lokalapps/sdk/calling/CallingError;)Lcom/lokalapps/sdk/calling/CommandResult$Rejected;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/CommandResult$Rejected;Lcom/lokalapps/sdk/calling/CallingError;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/CommandResult$Rejected;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getError ()Lcom/lokalapps/sdk/calling/CallingError;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/ConfigurableProvider {
+	public static final field Companion Lcom/lokalapps/sdk/calling/ConfigurableProvider$Companion;
+	public fun <init> (Lcom/lokalapps/sdk/calling/CallingProvider;Lcom/lokalapps/sdk/calling/ProviderMetadata;)V
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/CallingProvider;
+	public final fun component2 ()Lcom/lokalapps/sdk/calling/ProviderMetadata;
+	public final fun copy (Lcom/lokalapps/sdk/calling/CallingProvider;Lcom/lokalapps/sdk/calling/ProviderMetadata;)Lcom/lokalapps/sdk/calling/ConfigurableProvider;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/ConfigurableProvider;Lcom/lokalapps/sdk/calling/CallingProvider;Lcom/lokalapps/sdk/calling/ProviderMetadata;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/ConfigurableProvider;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMetadata ()Lcom/lokalapps/sdk/calling/ProviderMetadata;
+	public final fun getProvider ()Lcom/lokalapps/sdk/calling/CallingProvider;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final synthetic class com/lokalapps/sdk/calling/ConfigurableProvider$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lcom/lokalapps/sdk/calling/ConfigurableProvider$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lcom/lokalapps/sdk/calling/ConfigurableProvider;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lcom/lokalapps/sdk/calling/ConfigurableProvider;)V
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/lokalapps/sdk/calling/ConfigurableProvider$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/lokalapps/sdk/calling/ConfigurableProviders {
+	public static final field Companion Lcom/lokalapps/sdk/calling/ConfigurableProviders$Companion;
+	public fun <init> (Ljava/lang/String;Ljava/util/List;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/util/List;
+	public final fun copy (Ljava/lang/String;Ljava/util/List;)Lcom/lokalapps/sdk/calling/ConfigurableProviders;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/ConfigurableProviders;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/ConfigurableProviders;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCallingSdkVersion ()Ljava/lang/String;
+	public final fun getProviders ()Ljava/util/List;
+	public fun hashCode ()I
+	public final fun toJson ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final synthetic class com/lokalapps/sdk/calling/ConfigurableProviders$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lcom/lokalapps/sdk/calling/ConfigurableProviders$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lcom/lokalapps/sdk/calling/ConfigurableProviders;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lcom/lokalapps/sdk/calling/ConfigurableProviders;)V
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/lokalapps/sdk/calling/ConfigurableProviders$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/lokalapps/sdk/calling/ConnectRequest {
+	public static final field Companion Lcom/lokalapps/sdk/calling/ConnectRequest$Companion;
+	public final fun component1 ()Ljava/util/List;
+	public final fun component2 ()Lcom/lokalapps/sdk/calling/CallingSettings;
+	public final fun component3 ()Ljava/util/List;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getProviders ()Ljava/util/List;
+	public final fun getSettings ()Lcom/lokalapps/sdk/calling/CallingSettings;
+	public final fun getUnknownProviders ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/ConnectRequest$Companion {
+	public final fun fromJson (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/ConnectRequest;
+	public final fun fromJson (Lkotlinx/serialization/json/JsonElement;)Lcom/lokalapps/sdk/calling/ConnectRequest;
+}
+
+public abstract interface class com/lokalapps/sdk/calling/ConnectRequestProvider {
+	public abstract fun connectRequest (Lcom/lokalapps/sdk/calling/ConfigurableProviders;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public abstract interface class com/lokalapps/sdk/calling/ConnectResult {
+}
+
+public final class com/lokalapps/sdk/calling/ConnectResult$Applied : com/lokalapps/sdk/calling/ConnectResult {
+	public fun <init> (Ljava/util/Map;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/util/Map;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/util/Map;
+	public final fun component2 ()Ljava/util/List;
+	public final fun copy (Ljava/util/Map;Ljava/util/List;)Lcom/lokalapps/sdk/calling/ConnectResult$Applied;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/ConnectResult$Applied;Ljava/util/Map;Ljava/util/List;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/ConnectResult$Applied;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getProviders ()Ljava/util/Map;
+	public final fun getUnknownProviders ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/ConnectResult$NoData : com/lokalapps/sdk/calling/ConnectResult {
+	public fun <init> (Lcom/lokalapps/sdk/calling/CallingError;)V
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/CallingError;
+	public final fun copy (Lcom/lokalapps/sdk/calling/CallingError;)Lcom/lokalapps/sdk/calling/ConnectResult$NoData;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/ConnectResult$NoData;Lcom/lokalapps/sdk/calling/CallingError;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/ConnectResult$NoData;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getError ()Lcom/lokalapps/sdk/calling/CallingError;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/ConnectionState : java/lang/Enum {
+	public static final field CLOSED Lcom/lokalapps/sdk/calling/ConnectionState;
+	public static final field CONNECTED Lcom/lokalapps/sdk/calling/ConnectionState;
+	public static final field CONNECTING Lcom/lokalapps/sdk/calling/ConnectionState;
+	public static final field DISCONNECTED Lcom/lokalapps/sdk/calling/ConnectionState;
+	public static final field RECONNECTING Lcom/lokalapps/sdk/calling/ConnectionState;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/ConnectionState;
+	public static fun values ()[Lcom/lokalapps/sdk/calling/ConnectionState;
+}
+
+public final class com/lokalapps/sdk/calling/CredentialAnswer {
+	public static final field Companion Lcom/lokalapps/sdk/calling/CredentialAnswer$Companion;
+	public final fun component1 ()Lkotlinx/serialization/json/JsonObject;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getData ()Lkotlinx/serialization/json/JsonObject;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/CredentialAnswer$Companion {
+	public final fun fromJson (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/CredentialAnswer;
+	public final fun fromJson (Lkotlinx/serialization/json/JsonElement;)Lcom/lokalapps/sdk/calling/CredentialAnswer;
+}
+
+public final class com/lokalapps/sdk/calling/CredentialRequest {
+	public static final field Companion Lcom/lokalapps/sdk/calling/CredentialRequest$Companion;
+	public fun <init> (Lcom/lokalapps/sdk/calling/CallingProvider;Lkotlinx/serialization/json/JsonObject;)V
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/CallingProvider;
+	public final fun component2 ()Lkotlinx/serialization/json/JsonObject;
+	public final fun copy (Lcom/lokalapps/sdk/calling/CallingProvider;Lkotlinx/serialization/json/JsonObject;)Lcom/lokalapps/sdk/calling/CredentialRequest;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/CredentialRequest;Lcom/lokalapps/sdk/calling/CallingProvider;Lkotlinx/serialization/json/JsonObject;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/CredentialRequest;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getData ()Lkotlinx/serialization/json/JsonObject;
+	public final fun getProvider ()Lcom/lokalapps/sdk/calling/CallingProvider;
+	public fun hashCode ()I
+	public final fun toJson ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final synthetic class com/lokalapps/sdk/calling/CredentialRequest$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lcom/lokalapps/sdk/calling/CredentialRequest$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lcom/lokalapps/sdk/calling/CredentialRequest;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lcom/lokalapps/sdk/calling/CredentialRequest;)V
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/lokalapps/sdk/calling/CredentialRequest$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/lokalapps/sdk/calling/InvalidBackendDataException : java/lang/IllegalArgumentException {
+	public fun <init> (Ljava/lang/String;)V
+}
+
+public final class com/lokalapps/sdk/calling/LokalCallingSdk {
+	public static final field INSTANCE Lcom/lokalapps/sdk/calling/LokalCallingSdk;
+	public final fun call (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/CallHandle;
+	public final fun call (Lkotlinx/serialization/json/JsonElement;)Lcom/lokalapps/sdk/calling/CallHandle;
+	public final fun configurableProviders ()Lcom/lokalapps/sdk/calling/ConfigurableProviders;
+	public final fun configure (Lkotlin/jvm/functions/Function1;)V
+	public final fun connect (ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun connect$default (Lcom/lokalapps/sdk/calling/LokalCallingSdk;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun disconnect (Lcom/lokalapps/sdk/calling/CallingProvider;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getBackendMessages ()Lkotlinx/coroutines/flow/SharedFlow;
+	public final fun getCanRingInBackground ()Z
+	public final fun getConnections ()Lkotlinx/coroutines/flow/StateFlow;
+	public final fun getCurrentCall ()Lkotlinx/coroutines/flow/StateFlow;
+	public final fun getEvents ()Lkotlinx/coroutines/flow/SharedFlow;
+	public final fun getOptions ()Lcom/lokalapps/sdk/calling/CallingOptions;
+	public final fun handlePush (Ljava/util/Map;)Z
+	public final fun providerStatus ()Lcom/lokalapps/sdk/calling/ProviderStatusReport;
+	public final fun setCallStepHandler (Lcom/lokalapps/sdk/calling/CallStepHandler;)V
+	public final fun setCallerName (Lkotlin/jvm/functions/Function1;)V
+	public final fun setConnectRequestProvider (Lcom/lokalapps/sdk/calling/ConnectRequestProvider;)V
+	public final fun setCredentialProvider (Lcom/lokalapps/sdk/calling/CallingCredentialProvider;)V
+	public final fun shutdown ()V
+}
+
+public final class com/lokalapps/sdk/calling/PeerStatus : java/lang/Enum {
+	public static final field NONE Lcom/lokalapps/sdk/calling/PeerStatus;
+	public static final field ON_HOLD Lcom/lokalapps/sdk/calling/PeerStatus;
+	public static final field RECONNECTING Lcom/lokalapps/sdk/calling/PeerStatus;
+	public static final field RINGING Lcom/lokalapps/sdk/calling/PeerStatus;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/PeerStatus;
+	public static fun values ()[Lcom/lokalapps/sdk/calling/PeerStatus;
+}
+
+public final class com/lokalapps/sdk/calling/ProviderConnect {
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/CallingProvider;
+	public final fun component2 ()Lkotlinx/serialization/json/JsonObject;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getProvider ()Lcom/lokalapps/sdk/calling/CallingProvider;
+	public final fun getProviderData ()Lkotlinx/serialization/json/JsonObject;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/ProviderConnection {
+	public fun <init> ()V
+	public fun <init> (Lcom/lokalapps/sdk/calling/ConnectionState;Lcom/lokalapps/sdk/calling/CallingError;)V
+	public synthetic fun <init> (Lcom/lokalapps/sdk/calling/ConnectionState;Lcom/lokalapps/sdk/calling/CallingError;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/ConnectionState;
+	public final fun component2 ()Lcom/lokalapps/sdk/calling/CallingError;
+	public final fun copy (Lcom/lokalapps/sdk/calling/ConnectionState;Lcom/lokalapps/sdk/calling/CallingError;)Lcom/lokalapps/sdk/calling/ProviderConnection;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/ProviderConnection;Lcom/lokalapps/sdk/calling/ConnectionState;Lcom/lokalapps/sdk/calling/CallingError;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/ProviderConnection;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getError ()Lcom/lokalapps/sdk/calling/CallingError;
+	public final fun getState ()Lcom/lokalapps/sdk/calling/ConnectionState;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/ProviderMetadata {
+	public static final field Companion Lcom/lokalapps/sdk/calling/ProviderMetadata$Companion;
+	public fun <init> (Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/util/Map;
+	public final fun component3 ()Ljava/util/Map;
+	public final fun copy (Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;)Lcom/lokalapps/sdk/calling/ProviderMetadata;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/ProviderMetadata;Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/ProviderMetadata;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getExtras ()Ljava/util/Map;
+	public final fun getModuleVersion ()Ljava/lang/String;
+	public final fun getVendorSdkVersions ()Ljava/util/Map;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final synthetic class com/lokalapps/sdk/calling/ProviderMetadata$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lcom/lokalapps/sdk/calling/ProviderMetadata$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lcom/lokalapps/sdk/calling/ProviderMetadata;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lcom/lokalapps/sdk/calling/ProviderMetadata;)V
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/lokalapps/sdk/calling/ProviderMetadata$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public abstract interface class com/lokalapps/sdk/calling/ProviderOutcome {
+}
+
+public final class com/lokalapps/sdk/calling/ProviderOutcome$AfterCall : com/lokalapps/sdk/calling/ProviderOutcome {
+	public static final field INSTANCE Lcom/lokalapps/sdk/calling/ProviderOutcome$AfterCall;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/ProviderOutcome$Failed : com/lokalapps/sdk/calling/ProviderOutcome {
+	public fun <init> (Lcom/lokalapps/sdk/calling/CallingError;)V
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/CallingError;
+	public final fun copy (Lcom/lokalapps/sdk/calling/CallingError;)Lcom/lokalapps/sdk/calling/ProviderOutcome$Failed;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/ProviderOutcome$Failed;Lcom/lokalapps/sdk/calling/CallingError;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/ProviderOutcome$Failed;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getError ()Lcom/lokalapps/sdk/calling/CallingError;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/ProviderOutcome$Offline : com/lokalapps/sdk/calling/ProviderOutcome {
+	public static final field INSTANCE Lcom/lokalapps/sdk/calling/ProviderOutcome$Offline;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/ProviderOutcome$Online : com/lokalapps/sdk/calling/ProviderOutcome {
+	public static final field INSTANCE Lcom/lokalapps/sdk/calling/ProviderOutcome$Online;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/ProviderStatusReport {
+	public static final field Companion Lcom/lokalapps/sdk/calling/ProviderStatusReport$Companion;
+	public fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/util/List;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/util/List;
+	public final fun component3 ()Ljava/util/List;
+	public final fun copy (Ljava/lang/String;Ljava/util/List;Ljava/util/List;)Lcom/lokalapps/sdk/calling/ProviderStatusReport;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/ProviderStatusReport;Ljava/lang/String;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/ProviderStatusReport;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAvailable ()Ljava/util/List;
+	public final fun getCallingSdkVersion ()Ljava/lang/String;
+	public final fun getUnavailable ()Ljava/util/List;
+	public fun hashCode ()I
+	public final fun toJson ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final synthetic class com/lokalapps/sdk/calling/ProviderStatusReport$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lcom/lokalapps/sdk/calling/ProviderStatusReport$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lcom/lokalapps/sdk/calling/ProviderStatusReport;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lcom/lokalapps/sdk/calling/ProviderStatusReport;)V
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/lokalapps/sdk/calling/ProviderStatusReport$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/lokalapps/sdk/calling/StepAnswer : java/lang/Enum {
+	public static final field GO Lcom/lokalapps/sdk/calling/StepAnswer;
+	public static final field STOP Lcom/lokalapps/sdk/calling/StepAnswer;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/StepAnswer;
+	public static fun values ()[Lcom/lokalapps/sdk/calling/StepAnswer;
+}
+
+public abstract interface annotation class com/lokalapps/sdk/calling/ThrowsInvalidBackendData : java/lang/annotation/Annotation {
+}
+
+public final class com/lokalapps/sdk/calling/UnavailableProvider {
+	public static final field Companion Lcom/lokalapps/sdk/calling/UnavailableProvider$Companion;
+	public fun <init> (Lcom/lokalapps/sdk/calling/CallingProvider;Ljava/lang/String;Ljava/lang/String;Lcom/lokalapps/sdk/calling/ProviderMetadata;)V
+	public final fun component1 ()Lcom/lokalapps/sdk/calling/CallingProvider;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Lcom/lokalapps/sdk/calling/ProviderMetadata;
+	public final fun copy (Lcom/lokalapps/sdk/calling/CallingProvider;Ljava/lang/String;Ljava/lang/String;Lcom/lokalapps/sdk/calling/ProviderMetadata;)Lcom/lokalapps/sdk/calling/UnavailableProvider;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/UnavailableProvider;Lcom/lokalapps/sdk/calling/CallingProvider;Ljava/lang/String;Ljava/lang/String;Lcom/lokalapps/sdk/calling/ProviderMetadata;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/UnavailableProvider;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMetadata ()Lcom/lokalapps/sdk/calling/ProviderMetadata;
+	public final fun getProvider ()Lcom/lokalapps/sdk/calling/CallingProvider;
+	public final fun getReasonCode ()Ljava/lang/String;
+	public final fun getReasonMessage ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final synthetic class com/lokalapps/sdk/calling/UnavailableProvider$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lcom/lokalapps/sdk/calling/UnavailableProvider$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lcom/lokalapps/sdk/calling/UnavailableProvider;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lcom/lokalapps/sdk/calling/UnavailableProvider;)V
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/lokalapps/sdk/calling/UnavailableProvider$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/lokalapps/sdk/calling/metadata/m_core/CallingCoreSdkInfo {
+	public static final field INSTANCE Lcom/lokalapps/sdk/calling/metadata/m_core/CallingCoreSdkInfo;
+	public final fun getId ()Ljava/lang/String;
+	public final fun getIdentity ()Lcom/lokalapps/sdk/core/identity/SdkIdentity;
+	public final fun getModule ()Ljava/lang/String;
+	public final fun getNickname ()Ljava/lang/String;
+	public final fun getVersion ()Ljava/lang/String;
+}
+

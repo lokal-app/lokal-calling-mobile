@@ -1,0 +1,88 @@
+{
+  "about": "The JSON a backend exchanges with an app that uses the Calling SDK, with made-up values. backend_receives: the Kotlin SDK's BackendJsonFixtureTest (core and Agora) checks the SDK produces exactly this. backend_sends: the same tests check the SDK reads it, with these values. The React Native test app's BackendJsonFixture.test.ts checks its token code reads the credential request, and holds the package's ProviderStatusReportJson and ConfigurableProvidersJson types to backend_receives. The docs' examples are copied from here.",
+  "backend_receives": {
+    "configurable_providers": {
+      "calling_sdk_version": "9.9.9",
+      "providers": [
+        { "provider": "agora", "metadata": { "module_version": "9.9.9", "vendor_sdk_versions": { "rtc": "1.2.3", "rtm": "4.5.6" } } }
+      ]
+    },
+    "provider_status": {
+      "calling_sdk_version": "9.9.9",
+      "available": [
+        {
+          "provider": "agora",
+          "metadata": { "module_version": "9.9.9", "vendor_sdk_versions": { "rtc": "1.2.3", "rtm": "4.5.6" }, "extras": { "region": "demo" } }
+        }
+      ],
+      "unavailable": [
+        {
+          "provider": "agora",
+          "reason_code": "not_connected",
+          "reason_message": "Agora isn't connected.",
+          "metadata": { "module_version": "9.9.9", "vendor_sdk_versions": { "rtc": "1.2.3", "rtm": "4.5.6" } }
+        }
+      ]
+    },
+    "credential_request": {
+      "provider": "agora",
+      "data": {
+        "user_id": 1001,
+        "tokens": [
+          { "scope": "signaling" },
+          { "scope": "media", "channel_name": "call-channel", "call_id": "call-1" }
+        ]
+      }
+    }
+  },
+  "backend_sends": {
+    "connect_data": {
+      "settings": {
+        "incoming_call_ring_timeout_millis": 45000,
+        "call_reconnect_timeout_millis": 25000,
+        "disconnect_detection_timeout_millis": 8000,
+        "provider_connection_timeout_millis": 12000,
+        "call_media_connection_timeout_millis": 18000,
+        "credential_request_timeout_millis": 9000,
+        "call_step_timeout_millis": 7000,
+        "call_step_mode": "sequential"
+      },
+      "providers": [
+        {
+          "provider": "agora",
+          "provider_data": { "app_id": "0123456789abcdef0123456789abcdef", "user_id": 1001, "rtm_token": "made-up-rtm-token", "server_id": "server" }
+        }
+      ]
+    },
+    "call_data": {
+      "call_id": "call-1",
+      "provider": "agora",
+      "call_type": "audio",
+      "push_wakes_callee": false,
+      "title": "Asha",
+      "image_url": "https://example.com/asha.png",
+      "provider_data": { "peer_id": 1002, "channel_name": "call-channel", "rtc_token": "made-up-rtc-token" },
+      "metadata": { "caller_name": "Asha" }
+    },
+    "credential_answer": { "rtm_token": "made-up-rtm-token", "rtc_token": "made-up-rtc-token" },
+    "ring_push": {
+      "action": "ring",
+      "call_id": "call-1",
+      "provider": "agora",
+      "call_type": "audio",
+      "expires_at": 1791980934426,
+      "provider_data": { "caller_id": 1001, "channel_name": "call-channel", "rtc_token": "made-up-rtc-token" },
+      "metadata": { "caller_name": "Asha" },
+      "title": "Asha",
+      "image_url": "https://example.com/asha.png",
+      "version": 1
+    },
+    "cancel_push": {
+      "action": "cancel",
+      "call_id": "call-1",
+      "provider": "agora",
+      "reason": "answered_elsewhere",
+      "version": 1
+    }
+  }
+}

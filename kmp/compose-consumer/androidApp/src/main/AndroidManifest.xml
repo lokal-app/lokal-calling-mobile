@@ -1,0 +1,20 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Android 13+: lets the SDK's "Call in progress" notification show while a call runs in the background. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <application android:name=".DemoApplication" android:label="CMP Lokal Calling" android:icon="@mipmap/ic_launcher" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:supportsRtl="true">
+        <!-- The SDK opens this deep link, with the call's ID, from the call notification and the full-screen alert. -->
+        <meta-data android:name="com.lokalapps.sdk.calling.CALL_URL" android:value="lokaldemo://call" />
+        <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden|uiMode">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="lokaldemo" android:host="call" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -1,0 +1,517 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, ExperimentalStdlibApi::class)
+package com.lokalapps.sdk.calling.internal.ringing
+
+import com.lokalapps.sdk.calling.Call
+import com.lokalapps.sdk.calling.CallContext
+import com.lokalapps.sdk.calling.CallDirection
+import com.lokalapps.sdk.calling.CallEndReason
+import com.lokalapps.sdk.calling.CallHandle
+import com.lokalapps.sdk.calling.CallPhase
+import com.lokalapps.sdk.calling.CallPush
+import com.lokalapps.sdk.calling.CallStatus
+import com.lokalapps.sdk.calling.CallingOptions
+import com.lokalapps.sdk.calling.CommandResult
+import com.lokalapps.sdk.calling.LokalCallingSdk
+import com.lokalapps.sdk.calling.internal.runtime.RuntimeCall
+import com.lokalapps.sdk.core.logging.Log
+import kotlin.native.EagerInitialization
+import kotlinx.cinterop.ObjCSignatureOverride
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import objcnames.classes.AVAudioSession
+import platform.CallKit.*
+import platform.Foundation.NSBundle
+import platform.Foundation.NSDate
+import platform.Foundation.NSError
+import platform.Foundation.NSProcessInfo
+import platform.Foundation.NSThread
+import platform.Foundation.NSUUID
+import platform.Foundation.timeIntervalSince1970
+import platform.UIKit.UIApplication
+import platform.UIKit.UIImage
+import platform.UIKit.UIImagePNGRepresentation
+import platform.UIKit.UIApplicationState
+import platform.darwin.NSObject
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
+import platform.darwin.dispatch_sync
+
+/** Plugged in when the app loads, as Android's startup hook does. Creates nothing until a call rings. */
+@Suppress("DEPRECATION", "unused")
+@EagerInitialization
+private val plugIn = run { PlatformIncomingCallAlerts.current = IosIncomingCallAlerts }
+
+/**
+ * Rings for an incoming call through CallKit, including in front when foreground ringing is enabled: iOS's own call screen, also over
+ * the lock screen, with the caller's name, Answer and Decline. CallKit's Answer, Decline, End, Mute and Hold drive the
+ * call; when the call ends any other way, CallKit is told. Answered in the app instead, CallKit lets it go. CallKit
+ * rings with the app's ringtone ([CallingOptions.ringtone]), else the phone's.
+ *
+ * A ring push shows its call at once, even in front, as iOS requires for a VoIP push; the call joins it when it
+ * rings. Answer or Decline tapped before then waits for the call. A cancel push, a busy rejection, or no call by
+ * the push's `expiresAt` ends it.
+ *
+ * Not on the simulator, which has no CallKit call screen. Main thread only, except the push calls.
+ */
+internal object IosIncomingCallAlerts : IncomingCallAlerts {
+    private val alerts by lazy { IosCallAlerts() }
+    override fun ringing(call: CallHandle) = alerts.ringing(call)
+    override fun ringPushed(push: CallPush, expired: Boolean) = alerts.ringPushed(push, expired)
+    override fun unreadablePushed() = alerts.unreadablePushed()
+    override fun cancelPushed(callId: String, reason: CallEndReason) = alerts.cancelPushed(callId, reason)
+    override fun notRinging(callId: String) = alerts.notRinging(callId)
+    fun owns(uuid: NSUUID): Boolean = alerts.owns(uuid)
+}
+
+internal class IosCallAlerts(
+    private val scope: CoroutineScope = MainScope(),
+    suppliedPresentation: CallKitPresentation? = null,
+    private val onSimulator: Boolean = NSProcessInfo.processInfo.environment["SIMULATOR_UDID"] != null,
+    private val inForeground: () -> Boolean = { UIApplication.sharedApplication.applicationState == UIApplicationState.UIApplicationStateActive },
+    private val options: () -> CallingOptions = { LokalCallingSdk.options },
+) : IncomingCallAlerts {
+    /** The calls CallKit shows now, by their CallKit ID. */
+    private val shown = mutableMapOf<String, Shown>()
+    private val ownership = CallKitOwnership()
+    /** Incoming calls ringing now, by call ID, so a ring push that comes after its call finds it. */
+    private val ringingCalls = mutableMapOf<String, CallHandle>()
+    private val ringingJobs = mutableMapOf<String, Job>()
+    /**
+     * Calls declined in CallKit, or dropped by a CallKit reset, before they rang, by call ID: each is rejected when it
+     * rings. Each is kept for as long as its push could still ring.
+     */
+    private val declinedEarly = mutableMapOf<String, Job>()
+
+    private class Shown(val callId: String) {
+        /** Null while a pushed call waits for its call to ring. */
+        var call: CallHandle? = null
+        /** CallKit's Answer took the call, so CallKit keeps it until it ends. */
+        var answeredHere = false
+        /** CallKit's Answer, tapped before the call rang. Fulfilled once the call is answered. */
+        var earlyAnswer: CXAnswerCallAction? = null
+        /** Ends a pushed call that never rings. */
+        var deadline: Job? = null
+        /** Follows the call for CallKit; stopped when CallKit resets. */
+        var tracking: Job? = null
+    }
+
+    private val presentation by lazy { suppliedPresentation ?: NativeCallKitPresentation(CallKitDelegate(this)) }
+
+    /** What CallKit shows now: as it starts, the phone's ringtone, no icon, and no Recents. */
+    private var callKitLook = CallKitLook(ringtone = null, icon = null, inRecents = false)
+
+    /**
+     * Gives CallKit the app's choices ([CallingOptions.ringtone], [CallingOptions.callKitIconName] and
+     * [CallingOptions.showCallsInRecents]) if they changed since the last call. A ringtone that isn't in the app's
+     * bundle rings with the phone's, and an icon that isn't shows none. CallKit also plays its default for a file it
+     * can't play, which can't be checked here.
+     */
+    private fun useLook(callId: String) {
+        val chosen = options()
+        val sound = chosen.ringtone?.takeIf { NSBundle.mainBundle.pathForResource(it, ofType = null) != null }
+        if (chosen.ringtone != null && sound == null) {
+            Log.unexpected("ringtone_failed", mapOf("call_id" to callId, "ringtone" to chosen.ringtone, "step" to "bundle")) {
+                "The ringtone ${chosen.ringtone} isn't in the app's bundle: ringing with the phone's instead. callId=$callId"
+            }
+        }
+        val icon = chosen.callKitIconName?.takeIf { UIImage.imageNamed(it) != null }
+        if (chosen.callKitIconName != null && icon == null) {
+            Log.unexpected("callkit_icon_failed", mapOf("call_id" to callId, "icon" to chosen.callKitIconName)) {
+                "The CallKit icon ${chosen.callKitIconName} isn't in the app's bundle: CallKit shows none. callId=$callId"
+            }
+        }
+        val look = CallKitLook(sound, icon, chosen.showCallsInRecents)
+        if (look == callKitLook) return
+        presentation.configure(look)
+        callKitLook = look
+        Log.i { "CallKit look: ringtone=${sound ?: "the phone's"}, icon=$icon, inRecents=${look.inRecents}" }
+    }
+
+    /** Calls shown and ended at once for unreadable pushes, by their CallKit ID, until CallKit has ended them. */
+    private val placeholders = mutableSetOf<String>()
+
+    /** Whether CallKit shows this call: the phone-call check skips the SDK's own calls. */
+    fun owns(uuid: NSUUID): Boolean = ownership.owns(uuid.UUIDString)
+
+    private fun shownFor(callId: String) = shown.entries.firstOrNull { it.value.callId == callId }
+
+    override fun ringing(call: CallHandle) {
+        declinedEarly.remove(call.callId)?.let { forgetting ->
+            forgetting.cancel()
+            Log.i { "Declining the call declined in CallKit before it rang: callId=${call.callId}" }
+            scope.launch {
+                val result = call.reject()
+                Log.d { "Early CallKit decline: callId=${call.callId}, result=$result" }
+            }
+            return
+        }
+        shownFor(call.callId)?.let { (uuid, entry) -> return attach(NSUUID(uuid), entry, call) }
+        ringingCalls[call.callId] = call
+        ringingJobs.remove(call.callId)?.cancel()
+        ringingJobs[call.callId] = scope.launch {
+            call.state.first { (it.status as? CallStatus.Ongoing)?.phase != CallPhase.INCOMING }
+            if (ringingCalls[call.callId] === call) {
+                ringingCalls.remove(call.callId)
+                ringingJobs.remove(call.callId)
+            }
+        }
+        val inForeground = inForeground()
+        if (!incomingCallRingingAllowed(inForeground, LokalCallingSdk.options.foregroundRingingEnabled)) return
+        if (onSimulator) return Log.i { "The simulator has no CallKit call screen; the call rings in the app only: callId=${call.callId}" }
+        val uuid = NSUUID()
+        val entry = Shown(call.callId).also { it.call = call }
+        report(uuid, entry, call.caller.value.name)
+        track(uuid, call)
+    }
+
+    override fun ringPushed(push: CallPush, expired: Boolean) = onMain { showPushed(push, expired) }
+
+    private fun showPushed(push: CallPush, expired: Boolean) {
+        if (onSimulator) return Log.i { "The simulator has no CallKit call screen; the push isn't shown: callId=${push.callId}" }
+        // iOS still requires a call for the push: shown and ended at once, so the user can't answer it.
+        if (push.callId in declinedEarly) return placeholder("a push for a call already declined or dropped, callId=${push.callId}")
+        // iOS requires a call for every VoIP push, even a second one for a call CallKit already shows. Reporting
+        // its ID again counts; CallKit refuses the duplicate, and the call it shows carries on.
+        shownFor(push.callId)?.let { (uuid, _) ->
+            return presentation.incoming(NSUUID(uuid), CXCallUpdate()) { error ->
+                Log.i { "CallKit already shows the pushed call; reported it again: callId=${push.callId}, error=${error?.localizedDescription}" }
+            }
+        }
+        val uuid = NSUUID()
+        val entry = Shown(push.callId)
+        report(uuid, entry, callerOf(CallContext(push.callId, Call(push.provider, push.providerData), CallDirection.INCOMING, push.metadata), push).name) {
+            // iOS still requires the call to be shown; it goes again at once.
+            if (expired) endPushed(uuid, CXCallEndedReasonUnanswered, "the call already stopped ringing")
+        }
+        if (expired) return
+        val call = ringingCalls[push.callId]
+        if (call != null) return attach(uuid, entry, call)
+        val waitMillis = ((push.expiresAt ?: 0) - (NSDate().timeIntervalSince1970 * 1000).toLong()).coerceIn(0, MAX_PUSH_WAIT_MILLIS)
+        entry.deadline = scope.launch {
+            delay(waitMillis)
+            endPushed(uuid, CXCallEndedReasonUnanswered, "the call didn't ring before it expired")
+        }
+    }
+
+    /** There's no call to ring, but iOS requires one for a VoIP push: show a plain call and end it at once. */
+    override fun unreadablePushed() = onMain { placeholder("an unreadable push") }
+
+    /** Shows a plain call and ends it at once, for a VoIP push that mustn't ring: iOS requires a call for each one. */
+    private fun placeholder(why: String) {
+        if (onSimulator) return
+        val uuid = NSUUID()
+        placeholders += uuid.UUIDString
+        ownership.reported(uuid.UUIDString)
+        val update = CXCallUpdate().apply { remoteHandle = CXHandle(type = CXHandleTypeGeneric, value = "unknown"); hasVideo = false }
+        presentation.incoming(uuid, update) { error ->
+            if (error == null) presentation.ended(uuid, CXCallEndedReasonFailed)
+            if (error != null) ownership.ended(uuid.UUIDString)
+            placeholders -= uuid.UUIDString
+            Log.i { "Showed and ended a call for $why, as iOS requires: uuid=${uuid.UUIDString}, error=${error?.localizedDescription}" }
+        }
+    }
+
+    override fun cancelPushed(callId: String, reason: CallEndReason) = onMain {
+        shownFor(callId)?.let { (uuid, entry) ->
+            // A call that rang is ended through its own state, which follow() reports.
+            if (entry.call == null) endPushed(NSUUID(uuid), endedReason(CallStatus.Ended(reason)), "a cancel push came, $reason")
+        }
+    }
+
+    override fun notRinging(callId: String) {
+        shownFor(callId)?.let { (uuid, entry) ->
+            if (entry.call == null) endPushed(NSUUID(uuid), CXCallEndedReasonFailed, "the SDK turned it down")
+        }
+    }
+
+    /** Ends a pushed call that hasn't rung, and tells CallKit. */
+    private fun endPushed(uuid: NSUUID, reason: CXCallEndedReason, why: String) {
+        val entry = shown[uuid.UUIDString]?.takeIf { it.call == null } ?: return
+        shown.remove(uuid.UUIDString)
+        entry.deadline?.cancel()
+        entry.earlyAnswer?.fail()
+        presentation.ended(uuid, reason)
+        Log.i { "Told CallKit the pushed call ended, $why: callId=${entry.callId}" }
+    }
+
+    /** The pushed call rang: CallKit's call now follows it, and an early Answer answers it. */
+    private fun attach(uuid: NSUUID, entry: Shown, call: CallHandle) {
+        entry.call = call
+        (call as? RuntimeCall)?.setSystemIncomingCallVisible(true)
+        entry.deadline?.cancel()
+        Log.i { "The pushed call rang; CallKit shows it: callId=${call.callId}" }
+        entry.earlyAnswer?.let { action ->
+            entry.earlyAnswer = null
+            accept(call, action)
+        }
+        track(uuid, call)
+    }
+
+    private fun report(uuid: NSUUID, entry: Shown, name: String?, then: () -> Unit = {}) {
+        val update = CXCallUpdate().apply {
+            remoteHandle = CXHandle(type = CXHandleTypeGeneric, value = name ?: entry.callId)
+            localizedCallerName = name
+            hasVideo = false
+            // So iOS offers "Hold & Accept" for a phone call, not "End & Accept".
+            supportsHolding = true
+            supportsGrouping = false
+            supportsUngrouping = false
+            supportsDTMF = false
+        }
+        shown[uuid.UUIDString] = entry
+        ownership.reported(uuid.UUIDString)
+        (entry.call as? RuntimeCall)?.setSystemIncomingCallVisible(true)
+        useLook(entry.callId)
+        presentation.incoming(uuid, update) { error ->
+            // A CallKit reset or an end may have dropped the call while CallKit took it.
+            if (shown[uuid.UUIDString] !== entry) return@incoming
+            if (error == null) {
+                Log.i { "Ringing through CallKit: callId=${entry.callId}, uuid=${uuid.UUIDString}, ringtone=${callKitLook.ringtone ?: "the phone's"}, icon=${callKitLook.icon}" }
+                then()
+            } else {
+                // For example Do Not Disturb, or a blocked caller: the call rings in the app only.
+                ownership.ended(uuid.UUIDString)
+                (entry.call as? RuntimeCall)?.setSystemIncomingCallVisible(false)
+                shown.remove(uuid.UUIDString)?.deadline?.cancel()
+                val message = "CallKit didn't take the call: callId=${entry.callId}, error=${error.localizedDescription}"
+                // The user's own settings are expected; anything else shouldn't happen.
+                if (error.code in USER_FILTERS) Log.w { message }
+                else Log.unexpected("callkit_report_failed", mapOf("call_id" to entry.callId, "error_domain" to error.domain.orEmpty(),
+                    "error_code" to error.code.toString())) { message }
+            }
+        }
+    }
+
+    /** Follows [call] in CallKit until it ends, and shows the caller's new name when a late ring push brings one. */
+    private fun track(uuid: NSUUID, call: CallHandle) {
+        val entry = shown[uuid.UUIDString] ?: return
+        entry.tracking?.cancel()
+        entry.tracking = scope.launch {
+            val names = launch {
+                call.caller.map { it.name }.distinctUntilChanged().drop(1).collect { name ->
+                    if (uuid.UUIDString !in shown) return@collect
+                    val update = CXCallUpdate().apply {
+                        remoteHandle = CXHandle(type = CXHandleTypeGeneric, value = name ?: call.callId)
+                        localizedCallerName = name
+                    }
+                    presentation.update(uuid, update)
+                    Log.i { "Told CallKit the caller's new name: callId=${call.callId}, name=$name" }
+                }
+            }
+            try { follow(uuid, call) } finally { names.cancel() }
+        }
+    }
+
+    /** Tells CallKit when the call is answered in the app, or ends without a CallKit action. */
+    private suspend fun follow(uuid: NSUUID, call: CallHandle) {
+        val status = call.state.first { (it.status as? CallStatus.Ongoing)?.phase != CallPhase.INCOMING }.status
+        val entry = shown[uuid.UUIDString] ?: return
+        if (status is CallStatus.Ongoing && !entry.answeredHere) {
+            shown.remove(uuid.UUIDString)
+            presentation.ended(uuid, CXCallEndedReasonAnsweredElsewhere)
+            return Log.i { "Answered in the app; CallKit lets the call go: callId=${call.callId}" }
+        }
+        val end = call.state.first { it.status !is CallStatus.Ongoing }.status
+        if (shown.remove(uuid.UUIDString) == null) return
+        presentation.ended(uuid, endedReason(end))
+        Log.i { "Told CallKit the call ended: callId=${call.callId}, status=$end" }
+    }
+
+    private fun endedReason(status: CallStatus) = when ((status as? CallStatus.Ended)?.reason) {
+        CallEndReason.REMOTE_HANGUP, CallEndReason.CANCELLED, CallEndReason.ENDED_BY_SERVER -> CXCallEndedReasonRemoteEnded
+        CallEndReason.ANSWERED_ELSEWHERE -> CXCallEndedReasonAnsweredElsewhere
+        CallEndReason.NO_ANSWER -> CXCallEndedReasonUnanswered
+        CallEndReason.DECLINED, CallEndReason.LOCAL_HANGUP -> CXCallEndedReasonDeclinedElsewhere
+        else -> CXCallEndedReasonFailed
+    }
+
+    /**
+     * CallKit restarted and dropped every call it showed. As Apple asks, each of them ends: a call that rang is
+     * declined or hung up, and one that hasn't rung yet is declined when it rings. Actions CallKit sent before are
+     * void, so an early Answer is dropped. Calls already handed back to the app aren't in [shown] and carry on.
+     */
+    fun reset() {
+        val dropped = shown.values.toList()
+        val callIds = dropped.joinToString { it.callId }
+        Log.unexpected("callkit_reset", mapOf("dropped_calls" to callIds)) { "CallKit reset: it dropped ${dropped.size} call(s): $callIds" }
+        shown.clear()
+        ownership.reset()
+        placeholders.clear()
+        dropped.forEach { entry ->
+            entry.deadline?.cancel()
+            entry.tracking?.cancel()
+            entry.earlyAnswer = null
+            val call = entry.call ?: return@forEach remember(entry.callId)
+            ringingCalls.remove(call.callId)
+            ringingJobs.remove(call.callId)?.cancel()
+            (call as? RuntimeCall)?.setSystemIncomingCallVisible(false)
+            scope.launch {
+                // Hanging up a ringing call declines it. An Answer in progress can connect the call meanwhile; then
+                // the call is hung up again.
+                var result = call.hangup()
+                if (result !is CommandResult.Accepted && call.state.value.status is CallStatus.Ongoing) result = call.hangup()
+                Log.i { "Ended the call CallKit dropped: callId=${call.callId}, result=$result" }
+            }
+        }
+    }
+
+    fun answer(action: CXAnswerCallAction) {
+        val entry = shown[action.callUUID.UUIDString] ?: return action.fail()
+        entry.answeredHere = true
+        val call = entry.call
+        if (call == null) {
+            entry.earlyAnswer = action
+            return Log.i { "Answer from CallKit before the call rang; it's answered once it rings: callId=${entry.callId}" }
+        }
+        Log.i { "Answer from CallKit: callId=${call.callId}" }
+        accept(call, action)
+    }
+
+    private fun accept(call: CallHandle, action: CXAnswerCallAction) = scope.launch {
+        val result = call.accept()
+        Log.d { "CallKit answer: callId=${call.callId}, result=$result" }
+        if (result is CommandResult.Accepted) action.fulfill() else action.fail()
+    }
+
+    fun end(action: CXEndCallAction) {
+        // Removed first, so following the call doesn't report this end back to CallKit.
+        val entry = shown.remove(action.callUUID.UUIDString) ?: return action.fulfill()
+        val call = entry.call
+        if (call == null) {
+            entry.deadline?.cancel()
+            entry.earlyAnswer?.fail()
+            remember(entry.callId)
+            Log.i { "Decline from CallKit before the call rang; it's declined once it rings: callId=${entry.callId}" }
+            return action.fulfill()
+        }
+        val ringing = (call.state.value.status as? CallStatus.Ongoing)?.phase == CallPhase.INCOMING
+        Log.i { "${if (ringing) "Decline" else "End"} from CallKit: callId=${call.callId}" }
+        scope.launch {
+            val result = if (ringing) call.reject() else call.hangup()
+            Log.d { "CallKit ${if (ringing) "decline" else "end"}: callId=${call.callId}, result=$result" }
+        }
+        action.fulfill()
+    }
+
+    /**
+     * CallKit gave up waiting for [action] and shows it failed, for example an answer still waiting for its call to
+     * ring. Each action is fulfilled or failed in time, so this shouldn't happen.
+     */
+    fun timedOut(action: CXAction) {
+        val uuid = (action as? CXCallAction)?.callUUID?.UUIDString
+        val callId = uuid?.let { shown[it]?.callId }
+        val name = action::class.simpleName ?: "unknown"
+        Log.unexpected("callkit_action_timed_out", mapOf("action" to name, "call_id" to callId.orEmpty(), "uuid" to uuid.orEmpty())) {
+            "CallKit gave up waiting for an action: action=$name, callId=$callId, uuid=$uuid"
+        }
+    }
+
+    /** Remembers a call declined or dropped before it rang, for as long as its push could still ring. */
+    private fun remember(callId: String) {
+        declinedEarly.remove(callId)?.cancel()
+        declinedEarly[callId] = scope.launch {
+            delay(MAX_PUSH_WAIT_MILLIS)
+            declinedEarly.remove(callId)
+        }
+    }
+
+    /** CallKit holds the call for another call, or resumes it: the same hold a phone call gives, so the other phone is told. */
+    fun hold(action: CXSetHeldCallAction) {
+        val entry = shown[action.callUUID.UUIDString] ?: return action.fail()
+        val call = entry.call as? RuntimeCall ?: return action.fail()
+        Log.i { "${if (action.onHold) "Hold" else "Resume"} from CallKit: callId=${call.callId}" }
+        scope.launch {
+            val result = call.hold(action.onHold)
+            Log.d { "CallKit hold: callId=${call.callId}, onHold=${action.onHold}, result=$result" }
+            if (result is CommandResult.Accepted) action.fulfill() else action.fail()
+        }
+    }
+
+    fun mute(action: CXSetMutedCallAction) {
+        val entry = shown[action.callUUID.UUIDString] ?: return action.fail()
+        val call = entry.call ?: return action.fail()
+        Log.i { "Mute from CallKit: callId=${call.callId}, muted=${action.muted}" }
+        scope.launch {
+            val result = call.microphone.setMuted(action.muted)
+            Log.d { "CallKit mute: callId=${call.callId}, result=$result" }
+            if (result is CommandResult.Accepted) action.fulfill() else action.fail()
+        }
+    }
+
+    private companion object {
+        /** The longest a pushed call waits for its call to ring: the SDK's longest invitation timeout. */
+        const val MAX_PUSH_WAIT_MILLIS = 60_000L
+    }
+}
+
+/** Runs [block] on the main thread before returning: a push may come on any queue, and CallKit must hear of it at once. */
+private inline fun onMain(crossinline block: () -> Unit) {
+    if (NSThread.isMainThread) block() else dispatch_sync(dispatch_get_main_queue()) { block() }
+}
+
+/** CallKit's callbacks, on the main queue. Each hands over to [IosIncomingCallAlerts]. */
+private class CallKitDelegate(private val alerts: IosCallAlerts) : NSObject(), CXProviderDelegateProtocol {
+    override fun providerDidReset(provider: CXProvider) = alerts.reset()
+    override fun provider(provider: CXProvider, performAnswerCallAction: CXAnswerCallAction) = alerts.answer(performAnswerCallAction)
+    override fun provider(provider: CXProvider, performEndCallAction: CXEndCallAction) = alerts.end(performEndCallAction)
+    override fun provider(provider: CXProvider, performSetMutedCallAction: CXSetMutedCallAction) = alerts.mute(performSetMutedCallAction)
+    override fun provider(provider: CXProvider, performSetHeldCallAction: CXSetHeldCallAction) = alerts.hold(performSetHeldCallAction)
+    override fun provider(provider: CXProvider, timedOutPerformingAction: CXAction) = alerts.timedOut(timedOutPerformingAction)
+
+    // The SDK leaves the audio session to Agora; these only show when CallKit hands it over.
+    @ObjCSignatureOverride
+    override fun provider(provider: CXProvider, didActivateAudioSession: AVAudioSession) {
+        Log.i { "CallKit activated the audio session" }
+    }
+
+    @ObjCSignatureOverride
+    override fun provider(provider: CXProvider, didDeactivateAudioSession: AVAudioSession) {
+        Log.i { "CallKit deactivated the audio session" }
+    }
+}
+
+/** CallKit rings with notifications off too, so iOS always can. */
+internal actual fun platformCanRingInBackground(): Boolean = true
+
+/** CallKit refusals caused by the user's own settings: Do Not Disturb, or a blocked caller. Expected, so not reported. */
+private val USER_FILTERS = setOf(CXErrorCodeIncomingCallErrorFilteredByDoNotDisturb, CXErrorCodeIncomingCallErrorFilteredByBlockList)
+
+/** What CallKit shows of the app: its ringtone (a file in the bundle; null, the phone's), its icon (an image's name), and Recents. */
+internal data class CallKitLook(val ringtone: String?, val icon: String?, val inRecents: Boolean)
+
+/** What [IosCallAlerts] tells CallKit. Tests put a fake in its place, since the simulator has no CallKit call screen. */
+internal interface CallKitPresentation {
+    fun configure(look: CallKitLook)
+    fun incoming(uuid: NSUUID, update: CXCallUpdate, completion: (NSError?) -> Unit)
+    fun ended(uuid: NSUUID, reason: CXCallEndedReason)
+    fun update(uuid: NSUUID, update: CXCallUpdate)
+}
+
+private class NativeCallKitPresentation(private val delegate: CXProviderDelegateProtocol) : CallKitPresentation {
+    private val provider = CXProvider(configuration(CallKitLook(ringtone = null, icon = null, inRecents = false)))
+        .also { it.setDelegate(delegate, queue = dispatch_get_main_queue()) }
+    override fun configure(look: CallKitLook) { provider.configuration = configuration(look) }
+    // Apple doesn't say which queue the reply comes on, and it changes what the main thread uses: run it there.
+    override fun incoming(uuid: NSUUID, update: CXCallUpdate, completion: (NSError?) -> Unit) =
+        provider.reportNewIncomingCallWithUUID(uuid, update) { error ->
+            if (NSThread.isMainThread) completion(error) else dispatch_async(dispatch_get_main_queue()) { completion(error) }
+        }
+    override fun ended(uuid: NSUUID, reason: CXCallEndedReason) = provider.reportCallWithUUID(uuid, endedAtDate = null, reason = reason)
+    override fun update(uuid: NSUUID, update: CXCallUpdate) = provider.reportCallWithUUID(uuid, updated = update)
+    private fun configuration(look: CallKitLook) = CXProviderConfiguration().apply {
+        maximumCallGroups = 1u
+        maximumCallsPerCallGroup = 1u
+        supportsVideo = false
+        supportedHandleTypes = setOf(CXHandleTypeGeneric)
+        includesCallsInRecents = look.inRecents
+        ringtoneSound = look.ringtone
+        iconTemplateImageData = look.icon?.let(UIImage::imageNamed)?.let(::UIImagePNGRepresentation)
+    }
+}

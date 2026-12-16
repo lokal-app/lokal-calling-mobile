@@ -1,0 +1,34 @@
+[versions]
+kotlin = "2.4.10"
+agp = "8.13.2"
+compose = "1.10.0"
+calling-sdk = "0.1.0-alpha.5"
+lokal-core-sdk = "1.0.0-rc.6"
+coroutines = "1.10.2"
+serialization = "1.9.0"
+activity-compose = "1.12.2"
+lifecycle = "2.9.3"
+navigation = "2.9.2"
+navigation-event = "1.0.1"
+android-compileSdk = "36"
+android-targetSdk = "36"
+android-minSdk = "26"
+
+[libraries]
+coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
+serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity-compose" }
+lifecycle-process = { module = "androidx.lifecycle:lifecycle-process", version.ref = "lifecycle" }
+navigation-compose = { module = "org.jetbrains.androidx.navigation:navigation-compose", version.ref = "navigation" }
+navigation-event = { module = "org.jetbrains.androidx.navigationevent:navigationevent-compose", version.ref = "navigation-event" }
+
+[plugins]
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+compose = { id = "org.jetbrains.compose", version.ref = "compose" }
+android-library = { id = "com.android.library", version.ref = "agp" }
+android-application = { id = "com.android.application", version.ref = "agp" }
+lokal-core-host = { id = "com.lokalapps.sdk.core.host", version.ref = "lokal-core-sdk" }

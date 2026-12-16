@@ -1,0 +1,37 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <!-- Keeps a call's microphone and audio working while the app is in the background. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Shows a ringing call over the lock screen. Google Play allows it for calling apps. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- Calls need the microphone. The SDK asks for it when the user calls or answers. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- A call rings in the background as a notification (Android 13 and newer). The app asks, through Lokal Core. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- A ringing call vibrates, following the phone's ring mode. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <application>
+        <service
+            android:name="com.lokalapps.sdk.calling.internal.audio.CallInProgressService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+        <!-- The incoming-call notification's Answer button: answers, opens the app, closes. No window. -->
+        <activity
+            android:name="com.lokalapps.sdk.calling.internal.ringing.IncomingCallAnswerActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+        <!-- The ongoing-call notification's Hang up button. -->
+        <receiver
+            android:name="com.lokalapps.sdk.calling.internal.audio.OngoingCallHangUpReceiver"
+            android:exported="false" />
+        <!-- The incoming-call notification's Decline button. -->
+        <receiver
+            android:name="com.lokalapps.sdk.calling.internal.ringing.IncomingCallDeclineReceiver"
+            android:exported="false" />
+        <provider android:name="androidx.startup.InitializationProvider" android:authorities="${applicationId}.androidx-startup" android:exported="false" tools:node="merge">
+            <meta-data android:name="com.lokalapps.sdk.calling.internal.CallingCoreInitializer" android:value="androidx.startup" />
+        </provider>
+    </application>
+</manifest>

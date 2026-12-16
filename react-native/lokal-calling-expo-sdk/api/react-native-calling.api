@@ -1,0 +1,226 @@
+// @lokal-dev/react-native-calling's JS API. `calling` is the package itself, `plugin` is the options its
+// config plugin takes in app.json.
+// Written by `npm run api:update`. Within a release line a line here is only ever added.
+calling class CallHandle
+calling const LokalCalling
+calling field AudioDevice.name: string | null
+calling field AudioDevice.route: AudioRoute
+calling field AvailableProvider.metadata: ProviderMetadata
+calling field AvailableProvider.provider: CallingProvider
+calling field BackendMessage.body: Record<string, unknown>
+calling field BackendMessage.provider: CallingProvider
+calling field CallContext.call: { provider: CallingProvider; providerData: Record<string, unknown>; }
+calling field CallContext.callId: string
+calling field CallContext.callType: CallType
+calling field CallContext.direction: CallDirection
+calling field CallContext.metadata: Record<string, unknown> | null
+calling field CallState.audioDevices: AudioDevice[]
+calling field CallState.audioRoute: AudioRoute
+calling field CallState.connectedAtMillis: number | null
+calling field CallState.microphoneMuted: boolean
+calling field CallState.onHold: boolean
+calling field CallState.peer: PeerStatus
+calling field CallState.status: CallStatus
+calling field CallState.systemIncomingCallVisible: boolean
+calling field CallStep.call: CallContext
+calling field CallStep.error: CallingError | null
+calling field CallStep.kind: 'ACCEPT' | 'NOT_CONNECTED'
+calling field CallStep.reason: CallEndReason | null
+calling field Caller.imageUrl: string | null
+calling field Caller.name: string | null
+calling field CallingError.code: CallingErrorCode
+calling field CallingError.message: string
+calling field CallingError.providerCode: string | null
+calling field CallingOptions.callKitIconName: string | null
+calling field CallingOptions.endCallWhenAppClosed: boolean
+calling field CallingOptions.foregroundRingingEnabled: boolean
+calling field CallingOptions.ringtone: string | null
+calling field CallingOptions.showCallsInRecents: boolean
+calling field CallingOptions.showHangUpInNotification: boolean
+calling field CallingOptions.startOnSpeaker: boolean
+calling field CallingSettings.call_media_connection_timeout_millis?: number
+calling field CallingSettings.call_reconnect_timeout_millis?: number
+calling field CallingSettings.call_step_mode?: CallStepMode
+calling field CallingSettings.call_step_timeout_millis?: number
+calling field CallingSettings.credential_request_timeout_millis?: number
+calling field CallingSettings.disconnect_detection_timeout_millis?: number
+calling field CallingSettings.incoming_call_ring_timeout_millis?: number
+calling field CallingSettings.provider_connection_timeout_millis?: number
+calling field ConfigurableProvider.metadata: ProviderMetadata
+calling field ConfigurableProvider.provider: CallingProvider
+calling field ConfigurableProviders.callingSdkVersion: string
+calling field ConfigurableProviders.providers: ConfigurableProvider[]
+calling field ConfigurableProvidersJson.calling_sdk_version: string
+calling field ConfigurableProvidersJson.providers: { provider: CallingProvider; metadata: ProviderMetadataJson; }[]
+calling field CredentialRequest.data: Record<string, unknown>
+calling field CredentialRequest.provider: CallingProvider
+calling field ProviderConnection.error: CallingError | null
+calling field ProviderConnection.state: ConnectionState
+calling field ProviderMetadata.extras: Record<string, string>
+calling field ProviderMetadata.moduleVersion: string
+calling field ProviderMetadata.vendorSdkVersions: Record<string, string>
+calling field ProviderMetadataJson.extras?: Record<string, string>
+calling field ProviderMetadataJson.module_version: string
+calling field ProviderMetadataJson.vendor_sdk_versions: Record<string, string>
+calling field ProviderStatusReport.available: AvailableProvider[]
+calling field ProviderStatusReport.callingSdkVersion: string
+calling field ProviderStatusReport.unavailable: UnavailableProvider[]
+calling field ProviderStatusReportJson.available: { provider: CallingProvider; metadata: ProviderMetadataJson; }[]
+calling field ProviderStatusReportJson.calling_sdk_version: string
+calling field ProviderStatusReportJson.unavailable: { provider: CallingProvider; reason_code: string; reason_message: string; metadata: ProviderMetadataJson; }[]
+calling field UnavailableProvider.metadata: ProviderMetadata
+calling field UnavailableProvider.provider: CallingProvider
+calling field UnavailableProvider.reasonCode: string
+calling field UnavailableProvider.reasonMessage: string
+calling function useCallState(call: CallHandle | null): CallState | null
+calling function useCaller(call: CallHandle | null): Caller | null
+calling function useCallingEvents(listener: (event: CallingEvent) => void): void
+calling function useConnections(): Record<CallingProvider, ProviderConnection>
+calling function useCurrentCall(): CallHandle | null
+calling function useOpenedForCall(listener: (call: CallHandle) => void): void
+calling member CallHandle.accept(): Promise<CommandResult>
+calling member CallHandle.addCallerListener(listener: (caller: Caller) => void): LokalSubscription
+calling member CallHandle.addStateListener(listener: (state: CallState) => void): LokalSubscription
+calling member CallHandle.caller(): Caller
+calling member CallHandle.get callId: string
+calling member CallHandle.hangup(): Promise<CommandResult>
+calling member CallHandle.readonly audio: { select(route: AudioRoute): Promise<CommandResult>; }
+calling member CallHandle.readonly context: CallContext
+calling member CallHandle.readonly microphone: { setMuted(muted: boolean): Promise<CommandResult>; toggle(): Promise<CommandResult>; }
+calling member CallHandle.reject(): Promise<CommandResult>
+calling member CallHandle.state(): CallState
+calling member LokalCalling.addBackendMessageListener(listener: (message: BackendMessage) => void): LokalSubscription
+calling member LokalCalling.addConnectionsListener(listener: (connections: Record<CallingProvider, ProviderConnection>) => void): LokalSubscription
+calling member LokalCalling.addCurrentCallListener(listener: (call: CallHandle | null) => void): LokalSubscription
+calling member LokalCalling.addEventListener(listener: (event: CallingEvent) => void): LokalSubscription
+calling member LokalCalling.addOpenedForCallListener(listener: (call: CallHandle) => void): LokalSubscription
+calling member LokalCalling.call(callData: Record<string, unknown>): CallHandle
+calling member LokalCalling.configurableProviders(): ConfigurableProviders
+calling member LokalCalling.configurableProvidersJson(): ConfigurableProvidersJson
+calling member LokalCalling.configure(changes: Partial<CallingOptions>): void
+calling member LokalCalling.connect(options?: { forceFetchConfig?: boolean; }): Promise<ConnectResult>
+calling member LokalCalling.connections(): Record<CallingProvider, ProviderConnection>
+calling member LokalCalling.currentCall(): CallHandle | null
+calling member LokalCalling.disconnect(provider: CallingProvider): Promise<CommandResult>
+calling member LokalCalling.handlePush(data: Record<string, string>): boolean
+calling member LokalCalling.providerStatus(): ProviderStatusReport
+calling member LokalCalling.providerStatusJson(): ProviderStatusReportJson
+calling member LokalCalling.readonly canRingInBackground: boolean
+calling member LokalCalling.readonly options: CallingOptions
+calling member LokalCalling.sdkVersion(): string
+calling member LokalCalling.setCallStepHandler(handler: CallStepHandler | null): void
+calling member LokalCalling.setConnectRequestProvider(provider: ConnectRequestProvider | null): void
+calling member LokalCalling.setCredentialProvider(provider: CredentialProvider | null): void
+calling member LokalCalling.shutdown(): void
+calling type AudioDevice
+calling type AudioRoute
+calling type AvailableProvider
+calling type BackendMessage
+calling type CallContext
+calling type CallDirection
+calling type CallEndReason
+calling type CallPhase
+calling type CallState
+calling type CallStatus
+calling type CallStep
+calling type CallStepHandler = (step: CallStep) => Promise<StepAnswer>
+calling type CallStepMode
+calling type CallType = 'audio'
+calling type Caller
+calling type CallingConnectData = Record<string, unknown> & { settings?: CallingSettings; }
+calling type CallingError
+calling type CallingErrorCode
+calling type CallingEvent
+calling type CallingOptions
+calling type CallingProvider = string
+calling type CallingSettings
+calling type CommandResult
+calling type ConfigurableProvider
+calling type ConfigurableProviders
+calling type ConfigurableProvidersJson
+calling type ConnectRequestProvider = (providers: ConfigurableProviders) => Promise<CallingConnectData | null>
+calling type ConnectResult
+calling type ConnectionState
+calling type CredentialProvider = (request: CredentialRequest) => Promise<Record<string, unknown>>
+calling type CredentialRequest
+calling type PeerStatus
+calling type ProviderConnection
+calling type ProviderMetadata
+calling type ProviderMetadataJson
+calling type ProviderOutcome
+calling type ProviderStatusReport
+calling type ProviderStatusReportJson
+calling type StepAnswer
+calling type UnavailableProvider
+calling variant AudioRoute = 'BLUETOOTH'
+calling variant AudioRoute = 'EARPIECE'
+calling variant AudioRoute = 'OTHER'
+calling variant AudioRoute = 'SPEAKER'
+calling variant AudioRoute = 'USB'
+calling variant AudioRoute = 'WIRED_HEADSET'
+calling variant CallDirection = 'INCOMING'
+calling variant CallDirection = 'OUTGOING'
+calling variant CallEndReason = 'ANSWERED_ELSEWHERE'
+calling variant CallEndReason = 'BUSY'
+calling variant CallEndReason = 'CANCELLED'
+calling variant CallEndReason = 'DECLINED'
+calling variant CallEndReason = 'DISPOSED'
+calling variant CallEndReason = 'ENDED_BY_SERVER'
+calling variant CallEndReason = 'LOCAL_HANGUP'
+calling variant CallEndReason = 'NO_ANSWER'
+calling variant CallEndReason = 'REFUSED'
+calling variant CallEndReason = 'REMOTE_HANGUP'
+calling variant CallEndReason = 'UNKNOWN'
+calling variant CallEndReason = 'UNREACHABLE'
+calling variant CallPhase = 'CONNECTING'
+calling variant CallPhase = 'INCOMING'
+calling variant CallPhase = 'IN_CALL'
+calling variant CallPhase = 'OUTGOING'
+calling variant CallPhase = 'PREPARING'
+calling variant CallPhase = 'RECONNECTING'
+calling variant CallStatus = { type: 'ended'; reason: CallEndReason; }
+calling variant CallStatus = { type: 'failed'; error: CallingError; }
+calling variant CallStatus = { type: 'idle'; }
+calling variant CallStatus = { type: 'ongoing'; phase: CallPhase; }
+calling variant CallStepMode = 'parallel'
+calling variant CallStepMode = 'sequential'
+calling variant CallingErrorCode = 'CONNECTION_LOST'
+calling variant CallingErrorCode = 'CREDENTIAL_FAILURE'
+calling variant CallingErrorCode = 'DISPOSED'
+calling variant CallingErrorCode = 'INVALID_CONFIGURATION'
+calling variant CallingErrorCode = 'INVALID_STATE'
+calling variant CallingErrorCode = 'PERMISSION_REQUIRED'
+calling variant CallingErrorCode = 'PROVIDER_BUSY'
+calling variant CallingErrorCode = 'PROVIDER_FAILURE'
+calling variant CallingErrorCode = 'PROVIDER_UNAVAILABLE'
+calling variant CallingErrorCode = 'SIGNED_IN_ELSEWHERE'
+calling variant CallingErrorCode = 'TIMEOUT'
+calling variant CallingErrorCode = 'UNSUPPORTED_PROVIDER'
+calling variant CallingEvent = { type: 'call_connected'; handle: CallHandle; }
+calling variant CallingEvent = { type: 'call_ended'; handle: CallHandle; reason: CallEndReason; durationSeconds: number; }
+calling variant CallingEvent = { type: 'call_failed'; handle: CallHandle; error: CallingError; durationSeconds: number; }
+calling variant CallingEvent = { type: 'incoming_call'; handle: CallHandle; caller: Caller; }
+calling variant CallingEvent = { type: 'outgoing_call'; handle: CallHandle; }
+calling variant CommandResult = { type: 'accepted'; }
+calling variant CommandResult = { type: 'rejected'; error: CallingError; }
+calling variant ConnectResult = { type: 'applied'; providers: Record<CallingProvider, ProviderOutcome>; unknownProviders: string[]; }
+calling variant ConnectResult = { type: 'no_data'; error: CallingError; }
+calling variant ConnectionState = 'CLOSED'
+calling variant ConnectionState = 'CONNECTED'
+calling variant ConnectionState = 'CONNECTING'
+calling variant ConnectionState = 'DISCONNECTED'
+calling variant ConnectionState = 'RECONNECTING'
+calling variant PeerStatus = 'NONE'
+calling variant PeerStatus = 'ON_HOLD'
+calling variant PeerStatus = 'RECONNECTING'
+calling variant PeerStatus = 'RINGING'
+calling variant ProviderOutcome = { type: 'after_call'; }
+calling variant ProviderOutcome = { type: 'failed'; error: CallingError; }
+calling variant ProviderOutcome = { type: 'offline'; }
+calling variant ProviderOutcome = { type: 'online'; }
+calling variant StepAnswer = 'go'
+calling variant StepAnswer = 'stop'
+plugin field LokalCallingPluginProps.callUrl?: unknown
+plugin field LokalCallingPluginProps.notification?: unknown
+plugin field LokalCallingPluginProps.providers: unknown
+plugin type LokalCallingPluginProps

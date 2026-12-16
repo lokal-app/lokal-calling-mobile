@@ -1,0 +1,17 @@
+node_modules/
+
+# The test app's native projects and the KMP host's iOS state: prebuild makes them.
+expo-consumer/android/
+expo-consumer/ios/
+expo-consumer/.lokal-kmp/
+
+# Expo and Metro state
+.expo/
+.metro-health-check*
+
+# The config plugin tests, compiled
+lokal-calling-expo-sdk/plugin/test-build/
+
+# Test credentials generated from workspace local.properties; bundled only in the demo.
+expo-consumer/src/providers/agora/LocalAgoraConfig.generated.ts
+expo-consumer/dist/

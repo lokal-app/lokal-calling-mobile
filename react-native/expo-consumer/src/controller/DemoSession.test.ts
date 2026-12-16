@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { DemoSession } from './DemoSession.ts';
+
+test('switching users clears user-specific test data and chooses their partner', () => {
+  const session = new DemoSession('1001');
+  session.documents.save('tokens', '{"rtm_token":"other-user-token"}');
+  session.selectUser('1003');
+  assert.equal(session.getSnapshot().userId, '1003');
+  assert.equal(session.getSnapshot().partnerId, '1004');
+  assert.deepEqual(session.documents.edits(), {});
+});
+
+test('changing the form cannot change the identity used by automatic reconnects', () => {
+  const session = new DemoSession('1001');
+  session.connected(session.getSnapshot());
+  session.selectUser('1003');
+  assert.equal(session.connectionSetup().userId, '1001');
+  assert.equal(session.getSnapshot().userId, '1003');
+});
+
+test('persisted users and connected identity are restored before a headless request', () => {
+  const session = new DemoSession('1001');
+  session.addUser('2001', 'Asha');
+  session.selectUser('2001');
+  session.setLifetime(120);
+  session.connected(session.getSnapshot());
+  const restored = new DemoSession('1002', session.saved());
+  assert.equal(restored.connectionSetup().userId, '2001');
+  assert.equal(restored.connectionSetup().lifetime, 120);
+  assert.equal(restored.users.nameOf('2001'), 'Asha');
+  assert.equal(restored.getSnapshot().partnerId, '1001');
+});
+
+test('the accept check switches are kept, and invalid saved ones are ignored', () => {
+  const session = new DemoSession('1001');
+  session.update({ stepHandler: true, stepMode: 'sequential', stepReply: 'never', stepDelaySeconds: 15 });
+  const restored = new DemoSession('1001', session.saved()).getSnapshot();
+  assert.deepEqual([restored.stepHandler, restored.stepMode, restored.stepReply, restored.stepDelaySeconds], [true, 'sequential', 'never', 15]);
+  const invalid = new DemoSession('1001', { stepHandler: 'yes', stepMode: 'serial', stepReply: 'maybe', stepDelaySeconds: 4 }).getSnapshot();
+  assert.deepEqual([invalid.stepHandler, invalid.stepMode, invalid.stepReply, invalid.stepDelaySeconds], [false, 'parallel', 'go', 3]);
+});
+
+test('invalid saved data and unsupported lifetimes do not corrupt the session', () => {
+  const session = new DemoSession('1002', { userId: null, lifetime: 'wrong' });
+  assert.equal(session.getSnapshot().userId, '1002');
+  assert.throws(() => session.setLifetime(Number.NaN));
+  assert.throws(() => session.setLifetime(59));
+  assert.throws(() => session.setLifetime(86401));
+});
+
+test('a refused lifetime leaves the token edits alone', () => {
+  const session = new DemoSession('1001');
+  session.saveDocument('tokens', '{"edited":true}');
+  assert.throws(() => session.setLifetime(59));
+  assert.ok('tokens' in session.documents.edits());
+  session.setLifetime(120);
+  assert.ok(!('tokens' in session.documents.edits()));
+});
+
+test('the user this phone last connected as cannot be removed', () => {
+  const session = new DemoSession('1001');
+  session.addUser('2001', 'Asha');
+  session.selectUser('2001');
+  session.connected(session.getSnapshot());
+  session.selectUser('1003');
+  assert.throws(() => session.removeUser('2001'), /Connect as another user/);
+  assert.ok(session.users.has('2001'));
+});

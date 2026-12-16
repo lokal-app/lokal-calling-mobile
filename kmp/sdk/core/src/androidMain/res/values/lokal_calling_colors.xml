@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The call notifications' accent color. Define the same name in your app to replace it. Transparent: Android's default. -->
+<resources>
+    <color name="lokal_calling_notification_color">#00000000</color>
+</resources>

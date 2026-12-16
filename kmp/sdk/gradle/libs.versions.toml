@@ -1,0 +1,51 @@
+[versions]
+lokal-core-sdk = "1.0.0-rc.6"
+kotlin = "2.4.10"
+# Published API/metadata baseline is independent of the producer toolchain.
+published-kotlin-baseline = "2.1.20"
+agp = "9.2.1"
+coroutines = "1.10.2"
+serialization = "1.9.0"
+androidx-startup = "1.2.0"
+androidx-lifecycle = "2.9.4"
+androidx-core = "1.16.0"
+androidx-media = "1.7.0"
+androidx-activity = "1.10.1"
+android-compileSdk = "36"
+android-minSdk = "24"
+agora-rtc-android = "4.6.4"
+agora-rtm-android = "2.3.0"
+# These pins drive both producer cinterop downloads and the host SPM contributor.
+agora-rtc-ios = "4.6.4"
+agora-rtm-ios = "2.3.0"
+
+[libraries]
+kotlin-stdlib = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "published-kotlin-baseline" }
+lokal-sdk-producer-tools = { module = "com.lokalapps.sdk.core:producer-tools", version.ref = "lokal-core-sdk" }
+lokal-sdk-host-spi = { module = "com.lokalapps.sdk.core:host-spi", version.ref = "lokal-core-sdk" }
+lokal-core-test-kit = { module = "com.lokalapps.sdk.core:core-test-kit", version.ref = "lokal-core-sdk" }
+lokal-core-permissions-microphone = { module = "com.lokalapps.sdk.core:core-permissions-microphone", version.ref = "lokal-core-sdk" }
+coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
+serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+androidx-startup = { module = "androidx.startup:startup-runtime", version.ref = "androidx-startup" }
+# Compat helpers: notifications (CallStyle on every version), services, receivers.
+androidx-core = { module = "androidx.core:core", version.ref = "androidx-core" }
+# The activity-result API, for the full-screen permission setting.
+androidx-activity = { module = "androidx.activity:activity", version.ref = "androidx-activity" }
+# Audio focus on every version, Android 7 included.
+androidx-media = { module = "androidx.media:media", version.ref = "androidx-media" }
+# The app's foreground state (ProcessLifecycleOwner).
+androidx-lifecycle-process = { module = "androidx.lifecycle:lifecycle-process", version.ref = "androidx-lifecycle" }
+# Agora's voice-only build: same RtcEngine API as the full build, without video. Video would switch back here.
+agora-rtc = { module = "io.agora.rtc:voice-rtc-basic", version.ref = "agora-rtc-android" }
+agora-rtm = { module = "io.agora.rtm:rtm-sdk-lite", version.ref = "agora-rtm-android" }
+
+[plugins]
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+android-kotlin-multiplatform-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
+
+lokal-producer = { id = "com.lokalapps.sdk.core.producer", version.ref = "lokal-core-sdk" }

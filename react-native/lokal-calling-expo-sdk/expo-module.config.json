@@ -1,0 +1,10 @@
+{
+  "platforms": ["android", "apple"],
+  "android": {
+    "modules": ["com.lokalapps.sdk.calling.reactnative.LokalCallingModule"]
+  },
+  "apple": {
+    "modules": ["LokalCallingModule"],
+    "appDelegateSubscribers": ["LokalCallingAppDelegateSubscriber"]
+  }
+}

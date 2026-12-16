@@ -1,0 +1,63 @@
+export type BackendMode = 'agora' | 'agora-strict';
+export type TokenAnswer = 'fresh' | 'nothing' | 'invalid' | 'error';
+export type CancelReason = 'cancelled' | 'answered_elsewhere' | 'no_answer' | null;
+/** The backend's `call_step_mode`. */
+export type StepMode = 'parallel' | 'sequential';
+/** How the demo's step handler answers an accept: never answering lets the SDK's timeout fail it. */
+export type StepReply = 'go' | 'stop' | 'never' | 'throw';
+export const STEP_MODES: readonly StepMode[] = ['parallel', 'sequential'];
+export const STEP_REPLIES: readonly StepReply[] = ['go', 'stop', 'never', 'throw'];
+/** Seconds the step handler waits before answering. 15 s is past the SDK's 10 s default timeout. */
+export const STEP_DELAYS = [0, 3, 8, 15] as const;
+
+export type DemoSettings = {
+  userId: string;
+  userName: string;
+  partnerId: string;
+  backendMode: BackendMode;
+  lifetime: number;
+  tokenAnswer: TokenAnswer;
+  renewalLifetime: number | null;
+  manualCredentials: boolean;
+  appId: string;
+  rtmToken: string;
+  rtcToken: string;
+  /** The channel for calls made with manual tokens. Empty: a new room for each call. */
+  channel: string;
+  failUsers: boolean;
+  failTokens: boolean;
+  failRooms: boolean;
+  pushName: boolean;
+  pushPhoto: boolean;
+  cancelReason: CancelReason;
+  /** The app sets a call step handler. */
+  stepHandler: boolean;
+  stepMode: StepMode;
+  stepReply: StepReply;
+  stepDelaySeconds: number;
+};
+
+export const LIFETIMES = [3600, 300, 120, 60] as const;
+
+export function checkLifetime(seconds: number): number {
+  if (!Number.isInteger(seconds) || seconds < 60 || seconds > 86_400) throw new Error('A token lasts 1–1440 whole minutes.');
+  return seconds;
+}
+
+export function defaultSettings(userId: string): DemoSettings {
+  return {
+    userId, userName: `User ${userId}`, partnerId: '', backendMode: 'agora', lifetime: 3600,
+    tokenAnswer: 'fresh', renewalLifetime: null, manualCredentials: false,
+    appId: '', rtmToken: '', rtcToken: '', channel: '', failUsers: false, failTokens: false, failRooms: false,
+    pushName: true, pushPhoto: true, cancelReason: 'cancelled',
+    stepHandler: false, stepMode: 'parallel', stepReply: 'go', stepDelaySeconds: 3,
+  };
+}
+
+/** The connect data's `settings`: the SDK's defaults, and the step mode the switches chose. */
+export function callingSettings(setup: Pick<DemoSettings, 'stepMode'>) {
+  return { incoming_call_ring_timeout_millis: 30_000, call_reconnect_timeout_millis: 30_000,
+    disconnect_detection_timeout_millis: 10_000, provider_connection_timeout_millis: 15_000,
+    call_media_connection_timeout_millis: 20_000, credential_request_timeout_millis: 10_000,
+    call_step_timeout_millis: 10_000, call_step_mode: setup.stepMode };
+}

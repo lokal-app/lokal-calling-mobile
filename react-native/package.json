@@ -1,0 +1,12 @@
+{
+  "name": "lokal-calling-react-native",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "lokal-calling-expo-sdk",
+    "expo-consumer"
+  ],
+  "scripts": {
+    "prebuild": "npm --workspace lokal-calling-expo-consumer run prebuild"
+  }
+}

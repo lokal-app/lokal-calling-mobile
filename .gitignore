@@ -1,0 +1,31 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+Pods/
+xcuserdata/
+*.xcworkspace/
+# Except the workspace inside each Xcode project: it holds the pinned Swift package versions.
+!**/*.xcodeproj/project.xcworkspace/
+work/
+Vendor/
+Packages/
+__pycache__/
+.idea/
+*.iml
+.DS_Store
+
+# Local helpers and notes, kept out of the repository.
+/tools/
+/build-local.sh
+/tracking/
+/.local-notes/
+code review
+
+# Assistant and code-graph files, local to each machine. CLAUDE.md is the shared one.
+CLAUDE.local.md
+/AGENTS.md
+/.claude/
+/.mcp.json
+/.code-review-graphignore
+.code-review-graph/

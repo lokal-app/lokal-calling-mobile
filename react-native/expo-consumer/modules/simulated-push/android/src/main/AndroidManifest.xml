@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- React Native's HeadlessJsTaskService holds a wake lock while the JS task runs. Push libraries declare it too. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <application>
+        <!-- Test app only: the token server delivers the backend's call push with adb, in place of FCM.
+             Exported so adb's shell can reach it. -->
+        <receiver android:name=".SimulatedPushReceiver" android:exported="true" />
+        <!-- Test app only: runs the push through JS, as a push library's background handler does. -->
+        <service android:name=".SimulatedPushJsService" android:exported="false" />
+        <service android:name=".SimulatedRingService" android:exported="false" />
+    </application>
+</manifest>

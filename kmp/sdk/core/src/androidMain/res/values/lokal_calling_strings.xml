@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Defaults for the call in progress notification: its channel, and its texts before the caller is known and while the call
+         connects. Define the same names in your app to replace them. -->
+<resources>
+    <string name="lokal_calling_channel_name">Calls</string>
+    <string name="lokal_calling_notification_title">Call in progress</string>
+    <string name="lokal_calling_notification_text">Tap to return to the call</string>
+    <!-- The notification that rings for an incoming call while the app isn't on screen. -->
+    <string name="lokal_calling_incoming_channel_name">Incoming calls</string>
+    <string name="lokal_calling_incoming_title">Incoming call</string>
+    <string name="lokal_calling_incoming_unknown_caller">Incoming call</string>
+    <string name="lokal_calling_incoming_answer">Answer</string>
+    <string name="lokal_calling_incoming_decline">Decline</string>
+</resources>

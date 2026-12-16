@@ -1,0 +1,328 @@
+name: CI
+
+# All of Calling's tests with the API checks, a build of the Compose demo, and the React Native package's tests. They
+# run when a pull request is merged: main's merge queue runs them on main with the change applied, and merges only if
+# they pass. They can also be started by hand on any branch, to get an answer before merging. A push to main doesn't
+# start them: every change reaches main through the queue, which has just run them on that same tree.
+#
+# A push to a pull request starts this workflow too, but every job skips itself. main's rules require the kotlin and
+# react-native jobs, and a skipped job counts as passed, which is what lets a pull request enter the queue.
+#
+# The changes job runs first, on Linux. It checks the version and the API, which takes seconds, and works out from
+# the paths a change touches which checks it needs (scripts/ci-changes.sh says how): a change to the docs needs none,
+# one to the React Native package doesn't need the SDK's tests, and one to the demo doesn't need the Expo checks.
+# What isn't needed is skipped. Run by hand, everything runs.
+#
+# kotlin and react-native are each the job main's rules know for one side, and look at the jobs behind them: the
+# SDK's tests and the Compose demo, side by side, for kotlin; the package's tests and its check on the lowest and on
+# the newest Expo SDK, three at once, for react-native. So a merge waits for the slowest of a side, not for its sum.
+# Each passes when its jobs passed, or were skipped because the change didn't need them.
+#
+# The SDK's tests, the demo and the two Expo checks run on a Mac: Xcode is needed for the iOS targets, their simulator
+# tests, the iOS half of the API check, the demo's iOS framework and the iOS half of a prebuild. The package's tests
+# don't: they are Node's, and it has no Swift tests.
+on:
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      kmp: ${{ steps.paths.outputs.kmp }}
+      react-native: ${{ steps.paths.outputs.react-native }}
+    steps:
+      # With the whole history and its tags: the step below finds the last final release by its tag.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # Two rules, checked first because they take a second and say plainly what to do:
+      # - Calling's version changes only by a release, in a pull request that changes nothing else, or to the next
+      #   line's placeholder (2.0.0-dev), by a change that means to break the API.
+      # - Within a line (0.<minor> before 1.0, the major version after) Calling's API only grows, and apps are built
+      #   on that. checkKotlinAbi, in sdk-tests, and the React Native package's tests check the API files match the code,
+      #   so a change that takes API away and updates its file passes them. This compares the files with the last
+      #   final release's, and fails such a change here, where it's one pull request to put right, unless it set
+      #   the placeholder. It holds the lowest Expo SDK the package supports the same way. Until 1.0.0 is out
+      #   there's no final release, and the API may change.
+      - name: Check the version and the API
+        env:
+          # The commit main was at before this change, in the merge queue.
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          # What a check says goes on the run's summary page too, where it's read without opening the log.
+          report() {
+            local said
+            if said="$("$@" 2>&1)"; then
+              echo "$said"
+            else
+              echo "$said"
+              { echo '```'; echo "$said"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+              return 1
+            fi
+          }
+          # A checkout without its tags would pass for want of a release to compare with, and say nothing. Before
+          # Calling's first release there's no tag to have, so the repository is asked whether it has one.
+          no_tags() {
+            echo "The repository has release tags, and none is in this checkout before this commit, so the last"
+            echo "final release can't be found."
+            echo
+            echo "On a branch cut before Calling's first release, merge main into it. Anywhere else this is a problem"
+            echo "with the CI run, not with the change. Run the job again. If it fails the same way, the Checkout step"
+            echo "of .github/workflows/ci.yml has lost its \"fetch-depth: 0\"."
+            return 1
+          }
+          cant_ask() {
+            echo "Couldn't ask the repository for its release tags."
+            echo
+            echo "This is a problem with the CI run, not with the change. Run the job again."
+            return 1
+          }
+          if ! git describe --tags --abbrev=0 --match 'calling-v*' HEAD > /dev/null 2>&1; then
+            released="$(git ls-remote --tags origin 'calling-v*')" || report cant_ask
+            [ -z "$released" ] || report no_tags
+          fi
+
+          # The queue's branch can hold several pull requests, one commit each as they're squashed: each is taken
+          # by itself. Run by hand on a branch, the change is everything the branch has that main doesn't.
+          case "$GITHUB_EVENT_NAME" in
+            merge_group) base="$QUEUE_BASE" ;;
+            *) base="$(git merge-base origin/main HEAD)" ;;
+          esac
+
+          # A release is tagged a moment after its pull request merges. Until then the code this change lands on has
+          # a final version with no tag, and the API would be compared with the release before it: a change could
+          # take away what this release added. So a change waits for the tag. In the queue, what a change lands on
+          # is main and every commit queued ahead of it: a release may be anywhere among those, not yet on main,
+          # with a later commit's version over it.
+          case "$GITHUB_EVENT_NAME" in
+            merge_group) ahead="$(echo "$base"; git rev-list "$base..HEAD^")" ;;
+            *) ahead="$base" ;;
+          esac
+          no_tag_yet() {
+            echo "This change lands on Calling $untagged, a final version, and its tag calling-v$untagged isn't in this"
+            echo "checkout: the release is on main or ahead in the queue, and isn't tagged yet."
+            echo
+            echo "The release is tagged a moment after it merges, and the API is compared with the last tagged release."
+            echo "Send this to the merge queue again once the tag is there. If the release stopped before tagging, run"
+            echo "scripts/release-calling.sh $untagged again first."
+            return 1
+          }
+          for commit in $ahead; do
+            untagged="$({ git show "$commit:kmp/sdk/gradle.properties" 2> /dev/null || true; } | sed -n 's/^sdkVersion=//p')"
+            case "$untagged" in
+              '' | *-*) ;;
+              *) git rev-parse -q --verify "refs/tags/calling-v$untagged^{commit}" > /dev/null || report no_tag_yet ;;
+            esac
+          done
+
+          case "$GITHUB_EVENT_NAME" in
+            merge_group) report scripts/check-version-change.sh "$base" --each-commit ;;
+            *) report scripts/check-version-change.sh "$base" ;;
+          esac
+          report scripts/check-api-since-release.sh "$(sed -n 's/^sdkVersion=//p' kmp/sdk/gradle.properties)" --merging
+
+      - name: Work out what the change needs
+        id: paths
+        env:
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            # --no-renames lists a moved file's old path too: a move out of the SDK into docs/ isn't a docs-only change.
+            merge_group) needs="$(git diff --name-only --no-renames "$QUEUE_BASE" HEAD | scripts/ci-changes.sh)" ;;
+            *) needs="$(printf 'kmp=true\nreact-native=true\n')" ;;
+          esac
+          echo "$needs"
+          echo "$needs" >> "$GITHUB_OUTPUT"
+          { echo '```'; echo "$needs"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  sdk-tests:
+    needs: changes
+    if: needs.changes.outputs.kmp == 'true'
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: kmp/sdk
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Java 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      # Every module's tests, on the Android host and on the iOS simulator. A multiplatform module has no test task,
+      # so allTests is named for those; test is for the Gradle plugins' modules, once they have tests.
+      # validateLokalProducer is Core's check of an SDK's build: among other things, it fails a module left with no
+      # test at all.
+      # --parallel is a trial: modules that don't depend on each other build at once. The runner has 3 cores and 7 GB,
+      # so it may not pay; it's kept only if this step is clearly faster and nothing fails. It's here and not in
+      # gradle.properties, so a build on a developer's machine is as it was.
+      - name: Test and check the API
+        run: ./gradlew test allTests checkKotlinAbi validateLokalProducer --parallel
+
+  # Beside the tests, not after them: it takes as long, and needs only the SDK published, which it does itself.
+  demo:
+    needs: changes
+    if: needs.changes.outputs.kmp == 'true'
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Java 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      # The demo is a Gradle build of its own, beside the SDK's. It takes the SDK as an app does, from a Maven
+      # repository, at the version main has: here Maven Local, which this fills.
+      - name: Publish the SDK to Maven Local
+        working-directory: kmp/sdk
+        run: ./gradlew publishToMavenLocal
+
+      # Shows that an app can build on what was just published: the Android app, and for iOS the demo's Kotlin as the
+      # framework its Swift package links. That's the debug framework, where the demo's README builds the release
+      # one: the same compile, and a link that takes seconds, not minutes. The iOS app itself isn't built. With no
+      # Agora keys, which is how anyone outside builds it: the demo then shows Agora as not set up.
+      - name: Build the Compose demo
+        working-directory: kmp/compose-consumer
+        run: ./gradlew :androidApp:assembleDebug :shared:lokalStageKotlinXCFrameworkDebug
+
+  # The job main's rules require for the SDK. It runs whatever the jobs above came to, and looks: left to itself it
+  # would be skipped when one of them fails, and a skipped job counts as passed. Cancelled with the run, it's
+  # cancelled, which doesn't.
+  kotlin:
+    needs: [changes, sdk-tests, demo]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the SDK's jobs passed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          NEEDED: ${{ needs.changes.outputs.kmp }}
+          TESTS: ${{ needs.sdk-tests.result }}
+          DEMO: ${{ needs.demo.result }}
+        run: |
+          echo "changes: $CHANGES (the SDK's checks needed: $NEEDED)"
+          echo "sdk-tests: $TESTS"
+          echo "demo: $DEMO"
+          [ "$CHANGES" = success ] || exit 1
+          if [ "$NEEDED" = true ]; then
+            [ "$TESTS" = success ] && [ "$DEMO" = success ]
+          else
+            [ "$TESTS" = skipped ] && [ "$DEMO" = skipped ]
+          fi
+
+  # On Linux: nothing here needs a Mac. The tests build the config plugin, check the JS API file matches index.d.ts,
+  # and run in Node.
+  package-tests:
+    needs: changes
+    if: needs.changes.outputs.react-native == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: react-native
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: react-native/package-lock.json
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Test
+        run: npm --workspace @lokal-dev/react-native-calling test
+
+  # The package as npm would publish it, installed with Core's in a new app on the lowest Expo SDK it supports (its
+  # peerDependencies) and on the newest (the test app's), and prebuilt there. The script says what that shows. Each
+  # has a Mac of its own. Until a version is released its Kotlin libraries aren't in Lokal's Maven repository, and
+  # the script then checks Android only, and says so.
+  expo:
+    needs: changes
+    if: needs.changes.outputs.react-native == 'true'
+    runs-on: macos-15
+    strategy:
+      # One SDK failing says nothing of the other: both finish.
+      fail-fast: false
+      matrix:
+        sdk: [lowest, newest]
+    defaults:
+      run:
+        working-directory: react-native
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: react-native/package-lock.json
+
+      # The script packs the package, which builds its config plugin first.
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      # For the Kotlin framework an iOS prebuild builds.
+      - name: Set up Java 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Check the ${{ matrix.sdk }} Expo SDK
+        run: lokal-calling-expo-sdk/scripts/check-expo-sdks.sh --${{ matrix.sdk }}
+
+  # The job main's rules require for the React Native package, and it looks at its jobs the same way kotlin does.
+  react-native:
+    needs: [changes, package-tests, expo]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the package's jobs passed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          NEEDED: ${{ needs.changes.outputs.react-native }}
+          TESTS: ${{ needs.package-tests.result }}
+          EXPO: ${{ needs.expo.result }}
+        run: |
+          echo "changes: $CHANGES (the package's checks needed: $NEEDED)"
+          echo "package-tests: $TESTS"
+          echo "expo: $EXPO"
+          [ "$CHANGES" = success ] || exit 1
+          if [ "$NEEDED" = true ]; then
+            [ "$TESTS" = success ] && [ "$EXPO" = success ]
+          else
+            [ "$TESTS" = skipped ] && [ "$EXPO" = skipped ]
+          fi

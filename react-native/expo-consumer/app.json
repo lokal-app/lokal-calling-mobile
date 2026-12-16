@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "RN Lokal Calling",
+    "slug": "lokal-react-native-calling",
+    "version": "0.1.0",
+    "icon": "./assets/app-icon-rn.png",
+    "ios": {
+      "bundleIdentifier": "com.lokalapps.sdk.calling.reactnative.expo"
+    },
+    "android": {
+      "package": "com.lokalapps.sdk.calling.reactnative.expo",
+      "adaptiveIcon": { "foregroundImage": "./assets/app-icon-rn-adaptive.png", "backgroundColor": "#102346" },
+      "permissions": ["android.permission.POST_NOTIFICATIONS"]
+    },
+    "plugins": [
+      ["@lokal-dev/react-native-core", { "useMavenLocal": true }],
+      ["@lokal-dev/react-native-calling", { "providers": ["agora"], "callUrl": "rnlokalcalling://call", "notification": { "color": "#1E88E5", "icon": "./assets/call-notification.xml", "incoming": { "title": "Incoming test call" } } }],
+      "./plugins/withTestRingtone.ts",
+      "./plugins/withPodTests.ts",
+      "./plugins/withSceneLifecycle.ts"
+    ]
+  }
+}

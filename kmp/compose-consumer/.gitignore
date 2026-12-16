@@ -1,0 +1,9 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+iosApp/Packages/
+iosApp/Pods/
+iosApp/*.xcworkspace/
+work/
+__pycache__/

@@ -1,0 +1,64 @@
+{
+  "note": "Written by Lokal Core's build plugin. Do not edit; commit it with the project.",
+  "format": 1,
+  "platform": "ios",
+  "writtenBy": "0.1.0-alpha.4",
+  "host": ":shared",
+  "infoPlists": [
+    {
+      "path": "Info.plist",
+      "keys": [
+        {
+          "key": "UIBackgroundModes",
+          "type": "array",
+          "createdKey": true,
+          "items": [
+            {
+              "value": "audio",
+              "from": "calling/core",
+              "addedBy": "0.1.0-alpha.4"
+            },
+            {
+              "value": "voip",
+              "from": "calling/core",
+              "addedBy": "0.1.0-alpha.4"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "xcodeProjects": [
+    {
+      "path": "LokalCalling.xcodeproj",
+      "packages": [
+        {
+          "target": "LokalCalling",
+          "relativePath": "../shared/build/lokal/LokalSdkUmbrella",
+          "product": "LokalSdkUmbrella",
+          "from": "core",
+          "addedBy": "0.1.0-alpha.4",
+          "buildFile": "AA537EE0166F32F986B24D4E",
+          "packageReference": "0F5BA9911D865D297464ECAB",
+          "productDependency": "119E5BC9AA57176A894DF68C",
+          "createdArrays": []
+        }
+      ]
+    }
+  ],
+  "schemes": [
+    {
+      "path": "LokalCalling.xcodeproj/xcshareddata/xcschemes/LokalCalling.xcscheme",
+      "createdPreActions": true,
+      "preActions": [
+        {
+          "title": "Lokal SDK build tools prebuild",
+          "script": "\"$SRCROOT/../shared/build/lokal/LokalSdkUmbrella/lokal-prebuild.sh\"",
+          "from": "core",
+          "addedBy": "0.1.0-alpha.4"
+        }
+      ]
+    }
+  ],
+  "resources": []
+}
