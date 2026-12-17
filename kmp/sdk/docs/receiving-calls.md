@@ -55,7 +55,7 @@ Who can be called is your backend's decision: for example, an expert's on-duty s
     ```
 
     `LokalCallingSdk.isCallLink(intent)` still tells the call link apart from your other links (`ACTION_VIEW` with your call link's scheme and host, and a path that starts with its path), if your own link handling needs to skip it.
-  - **Over the lock screen:** from the ring until the call ends, the SDK lets your app's activities show over the lock screen and turn the screen on. When the call ends, it takes this back. An activity whose manifest sets `showWhenLocked` or `turnScreenOn` itself is left alone. **So while a call rings or is going on, your app can be seen and used without unlocking the phone.** Show the call screen first. If the user can leave it, ask Android to unlock before showing anything private (`KeyguardManager.isKeyguardLocked`, then `requestDismissKeyguard`). In an app with one activity, that activity is the whole app. In an app with a separate call activity, limit it to that one: mark it in your manifest, and only marked activities show over the lock screen.
+  - **Over the lock screen:** from the ring until the call ends, the SDK lets your app's activities show over the lock screen and turn the screen on. When the call ends, it takes this back. An activity whose manifest sets `showWhenLocked` or `turnScreenOn` itself is left alone. **So while a call rings or is going on, your app can be seen and used without unlocking the phone.** Show the call screen first. If the user can leave it, ask Android to unlock before showing anything private (Core's `DeviceLock.requestUnlock()`, below). In an app with one activity, that activity is the whole app. In an app with a separate call activity, limit it to that one: mark it in your manifest, and only marked activities show over the lock screen.
 
     ```xml
     <activity android:name=".CallActivity">
@@ -66,22 +66,13 @@ Who can be called is your backend's decision: for example, an expert's on-duty s
     In an app with one activity there is nothing to mark, so check before a private screen. `openWallet` stands for whatever leads away from the call screen:
 
     ```kotlin
-    fun Activity.unlockThen(action: () -> Unit) {
-        val keyguard = getSystemService(KeyguardManager::class.java)
-        if (!keyguard.isKeyguardLocked) return action()
-        // Android 7.0 and 7.1 can't ask for an unlock: the action doesn't run while the phone is locked.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        // Android shows its unlock screen. The action runs only if the user unlocks.
-        keyguard.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
-            override fun onDismissSucceeded() = action()
-        })
-    }
-
     // In the call screen's "open wallet" handler:
-    activity.unlockThen { openWallet() }
+    lifecycleScope.launch {
+        if (DeviceLock.requestUnlock()) openWallet()
+    }
     ```
 
-    Guard every way out of the call screen like this: buttons, the back gesture, a tapped notification, a deep link. A phone with no screen lock is never locked, so the action runs at once. `requestDismissKeyguard` needs Android 8.0 (API 26). On Android 7.0 and 7.1 the sample does nothing while the phone is locked; tell the user to unlock the phone first.
+    `DeviceLock` is Core's (`com.lokalapps.sdk.core.app.DeviceLock`), and common code can call it. Android shows its unlock screen, and `requestUnlock()` gives true once the user unlocks, or false if they back out. A phone that isn't locked gives true at once, and so does iOS. Guard every way out of the call screen like this: buttons, the back gesture, a tapped notification, a deep link. Android 7.0 and 7.1 can't ask for an unlock, so there `requestUnlock()` gives false while the phone is locked; tell the user to unlock the phone first.
 
     Mark every activity a ringing or ongoing call opens, such as the one your call deep link starts: an activity left unmarked stays behind the lock screen. With no activity marked, every activity shows, as described above. The SDK reports both mistakes as non-fatals. `call_screen_not_marked`: the call link opened an unmarked activity twice within 5 s, with no marked activity alive; once a call. `lock_screen_not_limited`: no activity is marked, and a second activity showed over the lock screen; once per app run.
   - **The caller's name** comes first from the ring push's `title`, then the invitation's (the caller's call data `title`), both from your backend. Without either, it's your app's `LokalCallingSdk.setCallerName { context -> ... }` if set, else the string `caller_name` in the call's metadata, which the caller sent and nobody verified. Your function replaces the metadata entirely: return null for a plain "Incoming call". iOS's CallKit screen uses the same name.

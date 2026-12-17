@@ -1,6 +1,6 @@
 # Lokal Calling CMP demo
 
-Independent Android/iOS consumer of the SDK version selected in `gradle/libs.versions.toml` from Maven Local. The published host plugin selects Agora and integrates the `LokalSdkUmbrella` product from `shared/build/lokal/LokalSdkUmbrella`. This package contains the host XCFramework and official Agora SPM products.
+Independent Android/iOS consumer of the SDK version selected in `gradle/libs.versions.toml`, from Lokal's Maven repository, or from Maven Local when that version was built on this computer. The published host plugin selects Agora and integrates the `LokalSdkUmbrella` product from `shared/build/lokal/LokalSdkUmbrella`. This package contains the host XCFramework and official Agora SPM products.
 
 Both platforms start at user selection. Choose either user explicitly, review the channel and audio settings, then connect. Navigation separates credentials, connecting, lobby and call screens. The call screen covers the console like a phone's: the other person's photo or letter and name, the call's status and clock, and round Mute, Speaker (or the sound's route), Decline and Accept, or End buttons; the Inspector stays at the bottom. It shows from the moment a call starts or rings until it ends. Back cancels a connection or confirms before disconnecting/ending a call. Android's `DemoApplication` owns the controller for the app's whole life, so it survives rotation and the screen being swiped away; nothing shuts the SDK down when a screen closes. Leaving the app only stops a running device smoke test.
 

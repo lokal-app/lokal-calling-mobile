@@ -16,7 +16,7 @@ Versions follow [Semantic Versioning](https://semver.org). Within a major versio
 - The backend can check each accept before the call connects, and can end a call.
 - `providerStatus()` says which providers the app's build has and which can't take a call, with the reason.
 - What goes to the backend has the same keys from Kotlin and from React Native: the configurable providers, the provider status and a credential request. Kotlin makes all three, for the package too.
-- On Android, an app can limit which activities show over the lock screen during a call, with the manifest meta-data `com.lokalapps.sdk.calling.SHOW_OVER_LOCK_SCREEN`.
+- On Android, an app can limit which activities show over the lock screen during a call, with the manifest meta-data `com.lokalapps.sdk.calling.SHOW_OVER_LOCK_SCREEN`. Before leaving the call screen for something private, it asks for an unlock with Core's `DeviceLock.requestUnlock()`, or `LokalCore.requestUnlock()` in JS.
 - For Kotlin Multiplatform apps on Android and iOS, and for Expo apps through the React Native package.
 - Built on Lokal Core 1.0: Calling logs through Core's logger, asks for permissions through Core and reads the current screen from it, so an app sets those up once for every Lokal SDK.
 

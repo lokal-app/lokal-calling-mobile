@@ -1,5 +1,5 @@
 [versions]
-lokal-core-sdk = "1.0.0-rc.6"
+lokal-core-sdk = "1.0.0-rc.7"
 kotlin = "2.4.10"
 # Published API/metadata baseline is independent of the producer toolchain.
 published-kotlin-baseline = "2.1.20"
