@@ -103,7 +103,7 @@ Installed name: **CMP Lokal Calling**. The user-selection screen identifies Comp
 
 `gradle/libs.versions.toml` owns demo dependency and plugin versions; `calling-sdk` selects the published SDK/plugin version. The shared Gradle configuration selects typed `AGORA` in the `calling` block; `lokalSdkHost.ios` declares the host XCFramework name, Xcode project, Info.plist and iOS minimum version. Run `:shared:lokalStageKotlinXCFrameworkDebug` once before initial Xcode package resolution. Subsequent Xcode builds stage the matching framework configuration and sync Compose resources through the generated scheme pre-action. Vendor SPM pins belong to the SDK's provider contributor.
 
-The demo selects SDK/plugin `1.0.0-rc.1`.
+The demo selects SDK/plugin `1.0.0-rc.2`.
 
 The demo uses only `LokalCallingSdk`; it imports nothing from the Agora module. `TestDocument` (in `sdk/TestDocuments.kt`) stands in for the host's backend: the local user configuration becomes the three backend responses an app would receive.
 

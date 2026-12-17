@@ -18,7 +18,7 @@ pluginManagement {
 }
 plugins {
     id("com.lokalapps.sdk.core.settings") version "1.0.0-rc.7"
-    id("com.lokalapps.sdk.calling.settings") version "1.0.0-rc.1"
+    id("com.lokalapps.sdk.calling.settings") version "1.0.0-rc.2"
 }
 dependencyResolutionManagement {
     repositories {
