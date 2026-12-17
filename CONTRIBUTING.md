@@ -115,7 +115,7 @@ What an app has to have to use Calling is part of what it depends on, like the A
 
 The version is `sdkVersion` in `kmp/sdk/gradle.properties`, and the React Native package, the test app, the demo and four lines of the docs carry the same number. `scripts/set-version.sh` writes them all.
 
-Outside a release, the placeholder is the only way the version changes (`scripts/check-version-change.sh`). A release sets the version, in a pull request that changes nothing else, which `scripts/release-calling.sh` opens. What it may be follows from what merged since the last final release:
+Outside a release, the placeholder is the only way the version changes (`scripts/check-version-change.sh`). A release sets the version, in a pull request that changes nothing else, which `scripts/release-calling.sh` opens. It's always later than the one `main` has. What it may be follows from what merged since the last final release:
 
 | Since the last final release | The next release is | After 1.0.0 |
 |---|---|---|

@@ -54,6 +54,7 @@
 set -euo pipefail
 
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
+. "$repo_dir/scripts/versions.sh"
 
 # Where Lokal's libraries are published. MAVEN_REPOSITORY is the address builds read. MAVEN_REPOSITORY_SOURCE is the
 # GitHub repository behind it, whose "Add a release" workflow takes a release from a library and checks it before
@@ -382,9 +383,15 @@ if [ -z "${pull_request:-}" ]; then
     # main at a placeholder has had its API broken since the line before: what's released from it is on the new
     # line. For a release that's starting: one whose pull request is open or merged was held to this when it started,
     # and main may have gone on to the next placeholder since.
-    on_main="$(sed -n 's/^sdkVersion=//p' kmp/sdk/gradle.properties)"
+    # As committed: a dry run leaves its version in the working tree.
+    on_main="$(git show HEAD:kmp/sdk/gradle.properties | sed -n 's/^sdkVersion=//p')"
     if [[ $on_main == *-dev ]] && [ "$(line_of "$version")" != "$(line_of "$on_main")" ]; then
         fail "main is at $on_main, so its API may have broken since the line before, and $version can't be released from it. Release a version of the $(line_of "$on_main").x line, for example: scripts/release-calling.sh ${on_main%-dev}-rc.1"
+    fi
+
+    # The same rule scripts/check-version-change.sh holds the release's pull request to, before anything slow runs.
+    if [[ $on_main != *-dev ]] && [ "$version" != "$on_main" ] && ! later_version "$on_main" "$version"; then
+        fail "main is at $on_main, and $version doesn't come after it. Release a later version."
     fi
 
     # Assigned first: a failure to read the Maven repository stops the release here.
@@ -403,12 +410,12 @@ if [ -z "${pull_request:-}" ]; then
     "$repo_dir/scripts/check-api-since-release.sh" "$version" || fail "Calling's API lost lines since the last final release; see above"
 
     step "Setting the version to $version"
-    "$repo_dir/scripts/set-version.sh" "$version"
+    "$repo_dir/scripts/set-version.sh" "$version" || fail "couldn't set the version everywhere; see above. Fix the cause, discard what was set (git checkout -- .), then run this again."
     # A final release takes what the changelog has under "Unreleased" as its own: its heading goes in below that
     # one, which stays for what comes next. A pre-release leaves the changelog as it is. No date, so that a run
     # on another day writes the same commit.
     if [[ $version != *-* ]] && ! grep -qxF "## $version" CHANGELOG.md; then
-        grep -qxF '## Unreleased' CHANGELOG.md || fail "CHANGELOG.md has no \"## Unreleased\" heading for $version to go under. Put it back through a pull request first."
+        grep -qxF '## Unreleased' CHANGELOG.md || fail "CHANGELOG.md has no \"## Unreleased\" heading for $version to go under. Discard the version this run set (git checkout -- .), and put the heading back through a pull request first."
         awk -v heading="## $version" '{ print } $0 == "## Unreleased" && !done { print ""; print heading; done = 1 }' CHANGELOG.md > CHANGELOG.md.new
         mv CHANGELOG.md.new CHANGELOG.md
     fi
@@ -428,7 +435,7 @@ if [ -z "${pull_request:-}" ]; then
     fi
 
     step "Opening the release's pull request"
-    [ -n "$(git status --porcelain)" ] || fail "main already has version $version, with no release of it, so there's nothing for a release to set. A version is set by releasing it: scripts/check-version-change.sh keeps a pull request from setting one. Release another version, or put main's back through a pull request first."
+    [ -n "$(git status --porcelain)" ] || fail "main already has version $version, with no release of it, so there's nothing for a release to set. A version is set by releasing it: scripts/check-version-change.sh keeps a pull request from setting one. Release the next version."
     # A branch of this name, here or on GitHub, is this script's to use only at the commit an earlier run wrote down.
     made="$(made_commit)"
     here="$(git rev-parse -q --verify "refs/heads/$release_branch" || true)"

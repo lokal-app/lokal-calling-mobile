@@ -2,9 +2,9 @@
 
 The React Native (Expo) package for the Lokal Calling SDK. Its version is the Calling SDK version it builds on.
 
-It gives JS the SDK's API: connecting, calls, permissions and pushes. The SDK does the calling natively, and has no UI of its own beyond Android's call notifications and iOS's CallKit. Behaviour is the native SDK's, so its guides have the details: [connecting](../../kmp/sdk/docs/integrating-the-sdk.md), [calls](../../kmp/sdk/docs/calls.md), [the push format and ringing in the background](../../kmp/sdk/docs/receiving-calls.md), and [what the backend sends](../../kmp/sdk/docs/backend-contract.md). This README covers what is different in JS.
+It gives JS the SDK's API: connecting, calls, permissions and pushes. The SDK does the calling natively, and has no UI of its own beyond Android's call notifications and iOS's CallKit. Behaviour is the native SDK's, so its guides have the details: [connecting](https://github.com/lokal-app/lokal-calling-mobile/blob/main/kmp/sdk/docs/integrating-the-sdk.md), [calls](https://github.com/lokal-app/lokal-calling-mobile/blob/main/kmp/sdk/docs/calls.md), [the push format and ringing in the background](https://github.com/lokal-app/lokal-calling-mobile/blob/main/kmp/sdk/docs/receiving-calls.md), and [what the backend sends](https://github.com/lokal-app/lokal-calling-mobile/blob/main/kmp/sdk/docs/backend-contract.md). This README covers what is different in JS.
 
-It builds on `@lokal-dev/react-native-core`, which holds the app's one Kotlin project and the logger. Set a Core logger to see the SDK's logs. Its non-fatals are the native SDK's (see [Logging and Core runtime](../../kmp/sdk/docs/integrating-the-sdk.md#logging-and-core-runtime)), plus `bridge_record_failed` on iOS: a call or backend message that couldn't be turned into JS data, so JS didn't get it (a backend message still comes, with an empty body).
+It builds on `@lokal-dev/react-native-core`, which holds the app's one Kotlin project and the logger. Set a Core logger to see the SDK's logs. Its non-fatals are the native SDK's (see [Logging and Core runtime](https://github.com/lokal-app/lokal-calling-mobile/blob/main/kmp/sdk/docs/integrating-the-sdk.md#logging-and-core-runtime)), plus `bridge_record_failed` on iOS: a call or backend message that couldn't be turned into JS data, so JS didn't get it (a backend message still comes, with an empty body).
 
 ## Setup
 
@@ -43,8 +43,8 @@ The package holds no Kotlin libraries. The app's build takes the Calling SDK fro
   }
   ```
 
-  `color` is the accent (`#RRGGBB` or `#AARRGGBB`). `icon` is the small icon: a white shape on a transparent background, as `.png`, `.webp` or a vector `.xml`, relative to the project. `ongoing.title` shows only when the caller has no name, as on a call the app placed. Answer, Decline and Hang up aren't here: Android's call style shows its own, in the phone's language. Android 12 also shows its own second line ("Incoming call", "Ongoing call") instead of `incoming.title` and `ongoing.text`; Android 16 shows yours. The plugin writes them as the app's Android resources (`strings.xml`, `colors.xml`, `res/drawable`), which replace the SDK's, so they apply before any JS runs, as when a push wakes the app. For other languages, add `values-<lang>/strings.xml` with the same names (`lokal_calling_notification_title` and so on; see [Receiving calls](../../kmp/sdk/docs/receiving-calls.md#receiving-calls)). Changing or removing them needs a new prebuild and build; a removed one goes back to the SDK's. iOS has no notifications of the SDK's own: CallKit shows the call; its icon and Recents are the options `callKitIconName` and `showCallsInRecents`.
-- **Android, over the lock screen:** the SDK lets the app's screens show over the lock screen and turn the screen on, from the ring until the call ends, then takes it back. The plugin changes no lock-screen attribute. **So while a call rings or is going on, your app can be seen and used without unlocking the phone:** a React Native app is one activity, so that means every screen. Show the call screen first. Before any way out of it leads to something private (a button, the back gesture, a tapped notification, a deep link), check whether the phone is locked and ask Android to unlock. JS can't ask Android this today, so the check needs a few lines of native code: `KeyguardManager.isKeyguardLocked`, then `requestDismissKeyguard`. [Receiving calls](../../kmp/sdk/docs/receiving-calls.md#receiving-calls) has the Kotlin for it. A later release of Lokal Core's React Native package will offer this check to JS.
+  `color` is the accent (`#RRGGBB` or `#AARRGGBB`). `icon` is the small icon: a white shape on a transparent background, as `.png`, `.webp` or a vector `.xml`, relative to the project. `ongoing.title` shows only when the caller has no name, as on a call the app placed. Answer, Decline and Hang up aren't here: Android's call style shows its own, in the phone's language. Android 12 also shows its own second line ("Incoming call", "Ongoing call") instead of `incoming.title` and `ongoing.text`; Android 16 shows yours. The plugin writes them as the app's Android resources (`strings.xml`, `colors.xml`, `res/drawable`), which replace the SDK's, so they apply before any JS runs, as when a push wakes the app. For other languages, add `values-<lang>/strings.xml` with the same names (`lokal_calling_notification_title` and so on; see [Receiving calls](https://github.com/lokal-app/lokal-calling-mobile/blob/main/kmp/sdk/docs/receiving-calls.md#receiving-calls)). Changing or removing them needs a new prebuild and build; a removed one goes back to the SDK's. iOS has no notifications of the SDK's own: CallKit shows the call; its icon and Recents are the options `callKitIconName` and `showCallsInRecents`.
+- **Android, over the lock screen:** the SDK lets the app's screens show over the lock screen and turn the screen on, from the ring until the call ends, then takes it back. The plugin changes no lock-screen attribute. **So while a call rings or is going on, your app can be seen and used without unlocking the phone:** a React Native app is one activity, so that means every screen. Show the call screen first. Before any way out of it leads to something private (a button, the back gesture, a tapped notification, a deep link), check whether the phone is locked and ask Android to unlock. JS can't ask Android this today, so the check needs a few lines of native code: `KeyguardManager.isKeyguardLocked`, then `requestDismissKeyguard`. [Receiving calls](https://github.com/lokal-app/lokal-calling-mobile/blob/main/kmp/sdk/docs/receiving-calls.md#receiving-calls) has the Kotlin for it. A later release of Lokal Core's React Native package will offer this check to JS.
 - **iOS:** Calling's Gradle plugin adds `audio` and `voip` to `UIBackgroundModes`, and a default `NSMicrophoneUsageDescription` if the app has none. It never changes the app's own values.
 
 Then run `npx expo prebuild`.
@@ -103,7 +103,7 @@ LokalCalling.setCallStepHandler(async (step) => {
 
 ## Messages from your backend
 
-Your backend can send the app its own messages, such as "game switched", over the provider's connection (see [Messages from your backend](../../kmp/sdk/docs/backend-contract.md#messages-from-your-backend)). Each message's `app` part comes to this listener, unread, as an object:
+Your backend can send the app its own messages, such as "game switched", over the provider's connection (see [Messages from your backend](https://github.com/lokal-app/lokal-calling-mobile/blob/main/kmp/sdk/docs/backend-contract.md#messages-from-your-backend)). Each message's `app` part comes to this listener, unread, as an object:
 
 ```ts
 // index.ts, at the top level. Messages that come before this runs, as when a push started the app, are kept for
@@ -153,7 +153,7 @@ const settings: CallingSettings = {
   call_media_connection_timeout_millis: 20_000,
   credential_request_timeout_millis: 10_000,
   call_step_timeout_millis: 10_000,
-  call_step_mode: 'parallel', // or 'sequential': see [Checking the accept with your backend](../../kmp/sdk/docs/backend-contract.md#checking-the-accept-with-your-backend)
+  call_step_mode: 'parallel', // or 'sequential': see [Checking the accept with your backend](https://github.com/lokal-app/lokal-calling-mobile/blob/main/kmp/sdk/docs/backend-contract.md#checking-the-accept-with-your-backend)
 };
 
 LokalCalling.setConnectRequestProvider(async () => {
@@ -357,7 +357,7 @@ On iOS, Expo starts React Native at launch, also for a push, so your functions a
 
 **From JS.** `LokalCalling.handlePush(data)` takes a push's data as string entries, and returns true for a calling push. Use it when your push library hands pushes to JS, for example `@react-native-firebase/messaging`'s background handler, set at the top level of `index.ts`. That library runs it as a headless JS task, which starts React Native in a closed app. The test app checks the same mechanism (see [The test app](#the-test-app)); a real push library hasn't been tried yet. It's slower than native: the call rings only once JS has started. It can't replace PushKit on iOS: the call must reach CallKit before PushKit's callback returns.
 
-**The push's data** is one entry: the key `lokal_calling`, and the value the push's JSON as a string. See [Waking the app with a push](../../kmp/sdk/docs/receiving-calls.md#waking-the-app-with-a-push) for its fields and when to send each push.
+**The push's data** is one entry: the key `lokal_calling`, and the value the push's JSON as a string. See [Waking the app with a push](https://github.com/lokal-app/lokal-calling-mobile/blob/main/kmp/sdk/docs/receiving-calls.md#waking-the-app-with-a-push) for its fields and when to send each push.
 
 ### Native code in your app
 

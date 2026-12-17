@@ -20,8 +20,11 @@
 #
 # CI runs it on every change to main (.github/workflows/ci.yml).
 set -euo pipefail
+# Files are read as bytes: one that isn't valid text in this machine's language must not stop a check, or hide a line.
+export LC_ALL=C
 
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
+. "$repo_dir/scripts/versions.sh"
 cd "$repo_dir"
 
 # Where the version is kept: what scripts/set-version.sh writes, and the changelog, where scripts/release-calling.sh
@@ -57,9 +60,11 @@ version_at() {
     { git show "$1:kmp/sdk/gradle.properties" 2> /dev/null || true; } | sed -n 's/^sdkVersion=//p'
 }
 # The version lines a commit has, as they are, in every form a properties file takes a key in: "sdkVersion=", and
-# also "sdkVersion = ", "sdkVersion:" and "sdkVersion " with a space. An empty one counts: it's the last that the build takes.
+# also "sdkVersion = ", "sdkVersion:" and "sdkVersion " with a space. A carriage return alone ends a line there too,
+# and a NUL byte doesn't make the file anything but text. An empty one counts: it's the last that the build takes.
 entries_at() {
-    { git show "$1:kmp/sdk/gradle.properties" 2> /dev/null || true; } | grep -E '^[[:space:]]*sdkVersion([[:space:]=:]|$)' || true
+    { git show "$1:kmp/sdk/gradle.properties" 2> /dev/null || true; } | tr '\r' '\n' \
+        | grep -aE '^[[:space:]]*sdkVersion([[:space:]=:]|$)' || true
 }
 # The other files that keep the version, with the line each has for it. A JSON file is read as JSON
 # (json_has_version), and its line here is only what a message shows: the lock file is held by the package's own
@@ -76,6 +81,13 @@ kmp/sdk/docs/integrating-the-sdk.md|id("com.lokalapps.sdk.calling.settings") ver
 kmp/compose-consumer/README.md|SDK/plugin \`$1\`.
 react-native/lokal-calling-expo-sdk/README.md|@lokal-dev/react-native-calling@$1
 PINS
+}
+# pin_in <file> <version>: the line one of them has for the version.
+pin_in() {
+    local file line
+    while IFS='|' read -r file line; do
+        [ "$file" != "$1" ] || echo "$line"
+    done < <(pins "$2")
 }
 # json_without_version <commit> <file>: a JSON file as that commit has it, without the fields the version is kept in
 # there, each by its place in the file: a field of the same name anywhere else stays. Nothing, for a file the commit
@@ -138,7 +150,11 @@ pins_missing() {
                 { git show "$1:$file" 2> /dev/null || true; } \
                     | awk -v want="$line" '{ sub(/^[[:space:]]+/, "") } index($0, want) == 1 { found = 1 } END { exit !found }' \
                     || echo "$file, which has no $line" ;;
-            *) { git show "$1:$file" 2> /dev/null || true; } | grep -F -- "$line" > /dev/null || echo "$file, which has no $line" ;;
+            # A doc's can be anywhere on its line. One that goes on is another version: 1.0.0 isn't in 1.0.0-rc.1.
+            *)
+                { git show "$1:$file" 2> /dev/null || true; } \
+                    | WANT="$line" awk '{ while ((i = index($0, ENVIRON["WANT"])) > 0) { $0 = substr($0, i + length(ENVIRON["WANT"])); if (ENVIRON["WANT"] !~ /[0-9A-Za-z]$/ || $0 !~ /^(-|[.]?[0-9A-Za-z])/) found = 1 } } END { exit !found }' \
+                    || echo "$file, which has no $line" ;;
         esac
     done < <(pins "$2")
 }
@@ -186,38 +202,6 @@ line_of() {
 is_version() {
     [ "$(grep -c . <<< "$1")" = 1 ] && [[ $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
 }
-# later_version <old> <new>: whether <new> comes after <old>, as versions are ordered: 2.1.0 after 2.0.9, 2.2.0 after
-# 2.2.0-rc.1, and rc.10 after rc.2.
-later_version() {
-    node -e '
-        const parse = (version) => {
-            const dash = version.indexOf("-");
-            // As whole numbers of any length: a Number rounds one past 16 digits.
-            const core = (dash < 0 ? version : version.slice(0, dash)).split(".").map(BigInt);
-            return [core, dash < 0 ? null : version.slice(dash + 1).split(".")];
-        };
-        const compare = (a, b) => {
-            const [coreA, preA] = parse(a);
-            const [coreB, preB] = parse(b);
-            for (let i = 0; i < 3; i++) if (coreA[i] !== coreB[i]) return coreA[i] < coreB[i] ? -1 : 1;
-            if (!preA || !preB) return preA ? -1 : preB ? 1 : 0;
-            for (let i = 0; i < Math.max(preA.length, preB.length); i++) {
-                if (preA[i] === undefined) return -1;
-                if (preB[i] === undefined) return 1;
-                const numberA = /^[0-9]+$/.test(preA[i]);
-                const numberB = /^[0-9]+$/.test(preB[i]);
-                if (numberA && numberB) {
-                    if (BigInt(preA[i]) !== BigInt(preB[i])) return BigInt(preA[i]) < BigInt(preB[i]) ? -1 : 1;
-                } else if (numberA !== numberB) {
-                    return numberA ? -1 : 1;
-                } else if (preA[i] !== preB[i]) {
-                    return preA[i] < preB[i] ? -1 : 1;
-                }
-            }
-            return 0;
-        };
-        process.exit(compare(process.argv[1], process.argv[2]) < 0 ? 0 : 1);' "$1" "$2"
-}
 next_line_version() {
     [[ $1 =~ ^([0-9]+)\.([0-9]+)\. ]]
     if [ "${BASH_REMATCH[1]}" = 0 ]; then echo "0.$((BASH_REMATCH[2] + 1)).0"; else echo "$((BASH_REMATCH[1] + 1)).0.0"; fi
@@ -247,11 +231,11 @@ MESSAGE
     # A backslash writes a key another way ("sdkVersio\u006e") or joins a line to the one before it, and the build
     # would then read a version these checks don't see.
     # Not "grep -q", here or below: it stops reading at the first match, and git, cut off, would fail the pipeline.
-    if git show "$to:kmp/sdk/gradle.properties" | grep -F '\' > /dev/null; then
+    if git show "$to:kmp/sdk/gradle.properties" | grep -aF '\' > /dev/null; then
         cat <<MESSAGE
 This change leaves a backslash in kmp/sdk/gradle.properties:
 
-$(git show "$to:kmp/sdk/gradle.properties" | grep -nF '\' | sed 's/^/  /')
+$(git show "$to:kmp/sdk/gradle.properties" | grep -anF '\' | sed 's/^/  /')
 
 Why this fails
   In a properties file a backslash can write a key in another form, or join a line to the one before it. The build
@@ -407,6 +391,13 @@ MESSAGE
             # heading, once, straight below "Unreleased". Without it, or with it anywhere else, the release's lines
             # would stay under "Unreleased". A pre-release leaves the changelog as it was.
             if [[ $new != *-* ]]; then
+                # One that had the heading already is left as it was: the release script doesn't write it twice.
+                if git show "$from:$file" 2> /dev/null | grep -xF "## $new" > /dev/null; then
+                    git diff --quiet "$from" "$to" -- "$file" && continue
+                    others="${others:+$others
+}$file, which had the heading \"## $new\" already and should stay as it was"
+                    continue
+                fi
                 if ! git show "$from:$file" 2> /dev/null | grep -xF '## Unreleased' > /dev/null; then
                     others="${others:+$others
 }$file, which has no \"## Unreleased\" heading for \"## $new\" to go below"
@@ -436,8 +427,9 @@ MESSAGE
             continue ;;
         esac
         # A doc changes in its version alone: each line that went comes back with the new version where the old was.
+        # Only in the text that holds Calling's: Core's version, on the same line of a README, can be the same number.
         case "$file" in *.md)
-            if ! diff -q <(git diff --unified=0 "$from" "$to" -- "$file" | awk '/^(---|\+\+\+) / { next } /^-/ { print substr($0, 2) }' | OLD="$old" NEW="$new" awk '
+            if ! diff -q <(git diff --unified=0 "$from" "$to" -- "$file" | awk '/^(---|\+\+\+) / { next } /^-/ { print substr($0, 2) }' | OLD="$(pin_in "$file" "$old")" NEW="$(pin_in "$file" "$new")" awk '
                     { out = ""; while ((i = index($0, ENVIRON["OLD"])) > 0) { out = out substr($0, 1, i - 1) ENVIRON["NEW"]; $0 = substr($0, i + length(ENVIRON["OLD"])) } print out $0 }') \
                 <(git diff --unified=0 "$from" "$to" -- "$file" | awk '/^(---|\+\+\+) / { next } /^\+/ { print substr($0, 2) }') > /dev/null; then
                 others="${others:+$others

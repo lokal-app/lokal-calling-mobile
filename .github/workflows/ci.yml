@@ -101,30 +101,24 @@ jobs:
             *) base="$(git merge-base origin/main HEAD)" ;;
           esac
 
-          # A release is tagged a moment after its pull request merges. Until then the code this change lands on has
-          # a final version with no tag, and the API would be compared with the release before it: a change could
-          # take away what this release added. So a change waits for the tag. In the queue, what a change lands on
-          # is main and every commit queued ahead of it: a release may be anywhere among those, not yet on main,
-          # with a later commit's version over it.
+          # A release is tagged a moment after its pull request merges. Until then both checks below would read the
+          # release before it as the last: a change could take away what the new one added, and the placeholder
+          # for a break could be refused. So a final version with no tag, on main or queued ahead of this change,
+          # gets its tag in this checkout alone, at the commit that set it, before either check runs. A change
+          # isn't made to wait for the real tag: a release that merged and couldn't go out never gets one, and what
+          # puts that right has to merge.
           case "$GITHUB_EVENT_NAME" in
-            merge_group) ahead="$(echo "$base"; git rev-list "$base..HEAD^")" ;;
+            merge_group) ahead="$(git rev-parse HEAD^)" ;;
             *) ahead="$base" ;;
           esac
-          no_tag_yet() {
-            echo "This change lands on Calling $untagged, a final version, and its tag calling-v$untagged isn't in this"
-            echo "checkout: the release is on main or ahead in the queue, and isn't tagged yet."
-            echo
-            echo "The release is tagged a moment after it merges, and the API is compared with the last tagged release."
-            echo "Send this to the merge queue again once the tag is there. If the release stopped before tagging, run"
-            echo "scripts/release-calling.sh $untagged again first."
-            return 1
-          }
-          for commit in $ahead; do
-            untagged="$({ git show "$commit:kmp/sdk/gradle.properties" 2> /dev/null || true; } | sed -n 's/^sdkVersion=//p')"
-            case "$untagged" in
-              '' | *-*) ;;
-              *) git rev-parse -q --verify "refs/tags/calling-v$untagged^{commit}" > /dev/null || report no_tag_yet ;;
-            esac
+          # Every commit that changed the file, oldest first: the first with a version is the one that set it.
+          commits="$(git log --reverse --first-parent --format=%H "$ahead" -- kmp/sdk/gradle.properties)"
+          for commit in $commits; do
+            final="$({ git show "$commit:kmp/sdk/gradle.properties" 2> /dev/null || true; } | sed -n 's/^sdkVersion=//p')"
+            [[ $final =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+            git rev-parse -q --verify "refs/tags/calling-v$final" > /dev/null && continue
+            echo "Calling $final has no tag yet: taking ${commit:0:7}, which set that version, as its release."
+            git tag "calling-v$final" "$commit"
           done
 
           case "$GITHUB_EVENT_NAME" in
