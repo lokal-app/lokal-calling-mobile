@@ -10,10 +10,10 @@ It builds on `@lokal-dev/react-native-core`, which holds the app's one Kotlin pr
 
 Both packages are on npm. It needs Expo SDK 54 or later and iOS 15.1 or later, as Core does.
 
-Install Calling with Core, then list both plugins in `app.json`, **Core first**. This release is built on Core `1.0.0-rc.6`; a newer Core of the same major version works too. With an older Core, or one on another major version, the build stops and names the version to use:
+Install Calling with Core, then list both plugins in `app.json`, **Core first**. This release is built on Core `1.0.0-rc.7`; a newer Core of the same major version works too. With an older Core, or one on another major version, the build stops and names the version to use:
 
 ```bash
-npm install @lokal-dev/react-native-core@1.0.0-rc.6 @lokal-dev/react-native-calling@1.0.0-rc.1
+npm install @lokal-dev/react-native-core@1.0.0-rc.7 @lokal-dev/react-native-calling@1.0.0-rc.1
 ```
 
 The package holds no Kotlin libraries. The app's build takes the Calling SDK from Lokal's Maven repository, `https://maven.getlokalapp.com`, at this package's version. Core's plugin adds that repository to the app's Gradle files.
@@ -44,7 +44,15 @@ The package holds no Kotlin libraries. The app's build takes the Calling SDK fro
   ```
 
   `color` is the accent (`#RRGGBB` or `#AARRGGBB`). `icon` is the small icon: a white shape on a transparent background, as `.png`, `.webp` or a vector `.xml`, relative to the project. `ongoing.title` shows only when the caller has no name, as on a call the app placed. Answer, Decline and Hang up aren't here: Android's call style shows its own, in the phone's language. Android 12 also shows its own second line ("Incoming call", "Ongoing call") instead of `incoming.title` and `ongoing.text`; Android 16 shows yours. The plugin writes them as the app's Android resources (`strings.xml`, `colors.xml`, `res/drawable`), which replace the SDK's, so they apply before any JS runs, as when a push wakes the app. For other languages, add `values-<lang>/strings.xml` with the same names (`lokal_calling_notification_title` and so on; see [Receiving calls](https://github.com/lokal-app/lokal-calling-mobile/blob/main/kmp/sdk/docs/receiving-calls.md#receiving-calls)). Changing or removing them needs a new prebuild and build; a removed one goes back to the SDK's. iOS has no notifications of the SDK's own: CallKit shows the call; its icon and Recents are the options `callKitIconName` and `showCallsInRecents`.
-- **Android, over the lock screen:** the SDK lets the app's screens show over the lock screen and turn the screen on, from the ring until the call ends, then takes it back. The plugin changes no lock-screen attribute. **So while a call rings or is going on, your app can be seen and used without unlocking the phone:** a React Native app is one activity, so that means every screen. Show the call screen first. Before any way out of it leads to something private (a button, the back gesture, a tapped notification, a deep link), check whether the phone is locked and ask Android to unlock. JS can't ask Android this today, so the check needs a few lines of native code: `KeyguardManager.isKeyguardLocked`, then `requestDismissKeyguard`. [Receiving calls](https://github.com/lokal-app/lokal-calling-mobile/blob/main/kmp/sdk/docs/receiving-calls.md#receiving-calls) has the Kotlin for it. A later release of Lokal Core's React Native package will offer this check to JS.
+- **Android, over the lock screen:** the SDK lets the app's screens show over the lock screen and turn the screen on, from the ring until the call ends, then takes it back. The plugin changes no lock-screen attribute. **So while a call rings or is going on, your app can be seen and used without unlocking the phone:** a React Native app is one activity, so that means every screen. Show the call screen first. Before any way out of it leads to something private (a button, the back gesture, a tapped notification, a deep link), ask Android to unlock with Core's `LokalCore.requestUnlock()`:
+
+  ```ts
+  import { LokalCore } from '@lokal-dev/react-native-core';
+
+  if (await LokalCore.requestUnlock()) navigation.navigate('Wallet');
+  ```
+
+  Android shows its unlock screen, and the answer is true once the user unlocks, or false if they back out. A phone that isn't locked gives true at once, and so does iOS. Android 7 can't ask for an unlock, so there it gives false while the phone is locked; tell the user to unlock the phone first.
 - **iOS:** Calling's Gradle plugin adds `audio` and `voip` to `UIBackgroundModes`, and a default `NSMicrophoneUsageDescription` if the app has none. It never changes the app's own values.
 
 Then run `npx expo prebuild`.

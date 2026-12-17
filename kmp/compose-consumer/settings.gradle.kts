@@ -20,7 +20,7 @@ dependencyResolutionManagement {
 plugins {
     // Core's settings plugin runs every Lokal SDK's settings-phase setup; naming Calling here puts its jar
     // on the settings classpath, where Core's plugins find it from any module.
-    id("com.lokalapps.sdk.core.settings") version "1.0.0-rc.6"
+    id("com.lokalapps.sdk.core.settings") version "1.0.0-rc.7"
     id("com.lokalapps.sdk.calling.settings") version "1.0.0-rc.1"
 }
 rootProject.name = "LokalCallingSDKDemo"
