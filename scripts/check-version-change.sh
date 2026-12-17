@@ -77,6 +77,13 @@ kmp/compose-consumer/README.md|SDK/plugin \`$1\`.
 react-native/lokal-calling-expo-sdk/README.md|@lokal-dev/react-native-calling@$1
 PINS
 }
+# pin_in <file> <version>: the line one of them has for the version.
+pin_in() {
+    local file line
+    while IFS='|' read -r file line; do
+        [ "$file" != "$1" ] || echo "$line"
+    done < <(pins "$2")
+}
 # json_without_version <commit> <file>: a JSON file as that commit has it, without the fields the version is kept in
 # there, each by its place in the file: a field of the same name anywhere else stays. Nothing, for a file the commit
 # doesn't have or that isn't JSON.
@@ -138,7 +145,11 @@ pins_missing() {
                 { git show "$1:$file" 2> /dev/null || true; } \
                     | awk -v want="$line" '{ sub(/^[[:space:]]+/, "") } index($0, want) == 1 { found = 1 } END { exit !found }' \
                     || echo "$file, which has no $line" ;;
-            *) { git show "$1:$file" 2> /dev/null || true; } | grep -F -- "$line" > /dev/null || echo "$file, which has no $line" ;;
+            # A doc's can be anywhere on its line. One that goes on is another version: 1.0.0 isn't in 1.0.0-rc.1.
+            *)
+                { git show "$1:$file" 2> /dev/null || true; } \
+                    | WANT="$line" awk '{ while ((i = index($0, ENVIRON["WANT"])) > 0) { $0 = substr($0, i + length(ENVIRON["WANT"])); if (ENVIRON["WANT"] !~ /[0-9A-Za-z]$/ || $0 !~ /^(-|[.]?[0-9A-Za-z])/) found = 1 } } END { exit !found }' \
+                    || echo "$file, which has no $line" ;;
         esac
     done < <(pins "$2")
 }
@@ -436,8 +447,9 @@ MESSAGE
             continue ;;
         esac
         # A doc changes in its version alone: each line that went comes back with the new version where the old was.
+        # Only in the text that holds Calling's: Core's version, on the same line of a README, can be the same number.
         case "$file" in *.md)
-            if ! diff -q <(git diff --unified=0 "$from" "$to" -- "$file" | awk '/^(---|\+\+\+) / { next } /^-/ { print substr($0, 2) }' | OLD="$old" NEW="$new" awk '
+            if ! diff -q <(git diff --unified=0 "$from" "$to" -- "$file" | awk '/^(---|\+\+\+) / { next } /^-/ { print substr($0, 2) }' | OLD="$(pin_in "$file" "$old")" NEW="$(pin_in "$file" "$new")" awk '
                     { out = ""; while ((i = index($0, ENVIRON["OLD"])) > 0) { out = out substr($0, 1, i - 1) ENVIRON["NEW"]; $0 = substr($0, i + length(ENVIRON["OLD"])) } print out $0 }') \
                 <(git diff --unified=0 "$from" "$to" -- "$file" | awk '/^(---|\+\+\+) / { next } /^\+/ { print substr($0, 2) }') > /dev/null; then
                 others="${others:+$others
