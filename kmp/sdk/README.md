@@ -1,6 +1,6 @@
 # The Calling SDK
 
-The Kotlin Multiplatform SDK, for Android and iOS, version `1.0.0-rc.1`. Its entry point is `LokalCallingSdk`, in the package `com.lokalapps.sdk.calling`. It has no UI of its own. Your backend decides which provider a call uses and returns that provider's JSON; the app passes the JSON to the SDK without reading it.
+The Kotlin Multiplatform SDK, for Android and iOS, version `1.0.0-rc.2`. Its entry point is `LokalCallingSdk`, in the package `com.lokalapps.sdk.calling`. It has no UI of its own. Your backend decides which provider a call uses and returns that provider's JSON; the app passes the JSON to the SDK without reading it.
 
 To use it in an app, start with [`docs/integrating-the-sdk.md`](docs/integrating-the-sdk.md). This page is for working on the SDK itself.
 
