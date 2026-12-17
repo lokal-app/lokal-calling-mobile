@@ -56,7 +56,7 @@ The build-time provider selection includes the required artifacts; it is separat
 ./gradlew publishToMavenLocal
 ```
 
-An app needs Maven Local in its repositories only to try a build of the SDK that isn't released. Published Kotlin metadata uses baseline 2.1 (`published-kotlin-baseline`, also the `kotlin-stdlib` the artifacts request) with producer Kotlin 2.4.10, so Expo/React Native apps on Kotlin 2.1.20 can read the Android classes. The SDK builds for Android and iOS only, and runs on Android 7.0 (API 24) and later. Shared tests run on the computer as Android unit tests. Tests cover core routing, connecting and credentials, the shared provider contract, Agora backend decoding, cancellation, protocol and native lifecycle behavior. Logging is supplied by Lokal Core SDK; Payment uses the same implementation through its compatibility adapter.
+An app needs Maven Local in its repositories only to try a build of the SDK that isn't released. Put it before Lokal's repository: Gradle uses the first one that has the version. Published Kotlin metadata uses baseline 2.1 (`published-kotlin-baseline`, also the `kotlin-stdlib` the artifacts request) with producer Kotlin 2.4.10, so Expo/React Native apps on Kotlin 2.1.20 can read the Android classes. The SDK builds for Android and iOS only, and runs on Android 7.0 (API 24) and later. Shared tests run on the computer as Android unit tests. Tests cover core routing, connecting and credentials, the shared provider contract, Agora backend decoding, cancellation, protocol and native lifecycle behavior. Logging is supplied by Lokal Core SDK; Payment uses the same implementation through its compatibility adapter.
 
 ## How the app uses the SDK
 
