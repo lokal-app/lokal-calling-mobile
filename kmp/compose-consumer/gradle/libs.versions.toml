@@ -2,7 +2,7 @@
 kotlin = "2.4.10"
 agp = "8.13.2"
 compose = "1.10.0"
-calling-sdk = "0.1.0-alpha.5"
+calling-sdk = "1.0.0-rc.1"
 lokal-core-sdk = "1.0.0-rc.6"
 coroutines = "1.10.2"
 serialization = "1.9.0"

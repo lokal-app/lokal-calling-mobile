@@ -10,7 +10,7 @@ Name Calling once, in `settings.gradle.kts`, next to Core's settings plugin. Mod
 // settings.gradle.kts
 plugins {
     id("com.lokalapps.sdk.core.settings") version "1.0.0-rc.6"
-    id("com.lokalapps.sdk.calling.settings") version "0.1.0-alpha.5"
+    id("com.lokalapps.sdk.calling.settings") version "1.0.0-rc.1"
 }
 
 // the shared KMP module
