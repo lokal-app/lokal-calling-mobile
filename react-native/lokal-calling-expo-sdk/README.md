@@ -10,10 +10,10 @@ It builds on `@lokal-dev/react-native-core`, which holds the app's one Kotlin pr
 
 Both packages are on npm. It needs Expo SDK 54 or later and iOS 15.1 or later, as Core does.
 
-Install Calling with Core, then list both plugins in `app.json`, **Core first**. This release is built on Core `1.0.0-rc.7`; a newer Core of the same major version works too. With an older Core, or one on another major version, the build stops and names the version to use:
+Install Calling with Core, then list both plugins in `app.json`, **Core first**. This release is built on Core `1.0.0-rc.8`; a newer Core of the same major version works too. With an older Core, or one on another major version, the build stops and names the version to use:
 
 ```bash
-npm install @lokal-dev/react-native-core@1.0.0-rc.7 @lokal-dev/react-native-calling@1.0.0-rc.2
+npm install @lokal-dev/react-native-core@1.0.0-rc.8 @lokal-dev/react-native-calling@1.0.0-rc.2
 ```
 
 The package holds no Kotlin libraries. The app's build takes the Calling SDK from Lokal's Maven repository, `https://maven.getlokalapp.com`, at this package's version. Core's plugin adds that repository to the app's Gradle files.
