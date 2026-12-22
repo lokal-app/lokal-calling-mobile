@@ -1,0 +1,3 @@
+language = Objective-C
+headers = LokalStreamShim.h
+package = com.lokalapps.sdk.calling.stream.shim

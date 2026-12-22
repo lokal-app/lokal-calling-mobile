@@ -54,6 +54,8 @@ class CallController {
         cancelReason = { backendSettings.cancelReason.value.code },
         caller = { callerId -> backendSettings.pushCaller.value.forCaller(userName(callerId)) })
     init { session.scope.launch { LokalCallingSdk.events.collect { pushes.onEvent(it) } } }
+    // What the backend sent the app over the provider's connection, shown as it came.
+    init { session.scope.launch { LokalCallingSdk.backendMessages.collect { DemoTimeline.answer("backend message", it.body, good = true) } } }
 
     // The provider to test.
 
@@ -262,6 +264,14 @@ class CallController {
     fun accept() = onCall("accept()") { it.accept() }
     fun reject() = onCall("reject()") { it.reject() }
     fun hangup() = onCall("hangup()") { it.hangup() }
+    /** Plays the backend ending the call: the SDK should end it with ENDED_BY_SERVER on both phones. */
+    fun endAsBackend() {
+        val call = ongoingCall() ?: return
+        session.scope.launch {
+            session.backendSteps.run("end call", JsonPrimitive(call.callId), { why -> message.value = "The backend couldn't end the call: $why" },
+                job = { session.backend.endCall(call.callId, call.context.call.providerData) }, output = { it })
+        }
+    }
     fun mute() = onCall("microphone.toggle()") { it.microphone.toggle() }
     /** The speaker button: the speaker, or back to the other choice. Only shown when there are two. */
     fun speaker() {

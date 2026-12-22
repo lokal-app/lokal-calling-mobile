@@ -49,7 +49,7 @@ class BackendDataTest {
         fun problem(text: String) = assertFailsWith<InvalidBackendDataException> { CallRequest.fromJson(text) }.message
         assertEquals("call_id must be text", problem("""{"provider":"agora","provider_data":{}}"""))
         assertEquals("provider must be a provider code", problem("""{"call_id":"c","provider_data":{}}"""))
-        assertEquals("provider \"newcomer\" isn't known to this SDK (it knows agora)", problem("""{"call_id":"c","provider":"newcomer","provider_data":{}}"""))
+        assertEquals("provider \"newcomer\" isn't known to this SDK (it knows agora, stream)", problem("""{"call_id":"c","provider":"newcomer","provider_data":{}}"""))
         assertEquals("provider_data must be an object", problem("""{"call_id":"c","provider":"agora"}"""))
         assertEquals("metadata must be an object", problem("""{"call_id":"c","provider":"agora","provider_data":{},"metadata":"x"}"""))
     }

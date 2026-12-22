@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { demoSession } from '../../sdk/CallingSetup';
-import { defaultDocument } from '../../providers/agora/AgoraDocuments';
+import { defaultDocument } from '../../providers/DemoDocuments';
 import { readObject, type TestDocument } from '../../sdk/TestDocuments';
 import { displayJson } from '../../presentation/CallPresentation';
 import { useDemo } from '../CallingDemoContext';

@@ -17,6 +17,7 @@ Each provider is a module of its own. An app includes the ones it uses, and the 
 | Provider | The backend's `provider` | Android | iOS |
 |---|---|---|---|
 | Agora (RTC for audio, Signaling for call messages) | `agora` | Yes | Yes |
+| Stream (Stream Video, for audio and call messages) | `stream` | Yes | Yes |
 
 `providerStatus()` says which of the app's providers can take a call now, and lists one that can't with the reason. [Adding a provider](kmp/sdk/docs/adding-a-provider.md) has the contract a new one implements.
 
@@ -75,7 +76,7 @@ The SDK's tests and API check. The iOS simulator tests need Xcode:
 
 ```sh
 cd kmp/sdk
-./gradlew :core:testAndroidHostTest :test-kit:testAndroidHostTest :providers:agora:testAndroidHostTest :core:iosSimulatorArm64Test :test-kit:iosSimulatorArm64Test :providers:agora:iosSimulatorArm64Test :core:checkKotlinAbi :providers:agora:checkKotlinAbi
+./gradlew :core:testAndroidHostTest :test-kit:testAndroidHostTest :providers:agora:testAndroidHostTest :providers:stream:testAndroidHostTest :core:iosSimulatorArm64Test :test-kit:iosSimulatorArm64Test :providers:agora:iosSimulatorArm64Test :providers:stream:iosSimulatorArm64Test :core:checkKotlinAbi :providers:agora:checkKotlinAbi :providers:stream:checkKotlinAbi
 ```
 
 The React Native package's tests:
@@ -97,7 +98,7 @@ cd kmp/compose-consumer
 ./gradlew :androidApp:assembleDebug
 ```
 
-Both apps make real calls, so they need an Agora project of your own: its App ID and App Certificate go in a `local.properties` at the repository root, which Git ignores. [`kmp/compose-consumer/README.md`](kmp/compose-consumer/README.md) has the details and the iOS steps, and [`react-native/expo-consumer/README.md`](react-native/expo-consumer/README.md) the test app's.
+Both apps make real calls, so they need a project of your own with the provider you try: an Agora App ID and App Certificate, or a Stream API key and secret. They go in a `local.properties` at the repository root, which Git ignores. [`kmp/compose-consumer/README.md`](kmp/compose-consumer/README.md) has the details and the iOS steps, and [`react-native/expo-consumer/README.md`](react-native/expo-consumer/README.md) the test app's.
 
 ## Contributing
 
@@ -105,4 +106,4 @@ Both apps make real calls, so they need an Agora project of your own: its App ID
 
 ## Licence
 
-[Apache License 2.0](LICENSE). Agora's SDKs are not part of this repository: an app's build takes them from where Agora publishes them, under Agora's terms. The Agora provider's iOS libraries carry Kotlin bindings generated from Agora's headers: the names and shapes of Agora's API, with none of its code.
+[Apache License 2.0](LICENSE). Agora's and Stream's SDKs are not part of this repository: an app's build takes them from where each vendor publishes them, under that vendor's terms. The Agora provider's iOS libraries carry Kotlin bindings generated from Agora's headers: the names and shapes of Agora's API, with none of its code.

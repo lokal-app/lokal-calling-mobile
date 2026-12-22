@@ -10,10 +10,10 @@ It builds on `@lokal-dev/react-native-core`, which holds the app's one Kotlin pr
 
 Both packages are on npm. It needs Expo SDK 54 or later and iOS 15.1 or later, as Core does.
 
-Install Calling with Core, then list both plugins in `app.json`, **Core first**. This release is built on Core `1.0.0-rc.7`; a newer Core of the same major version works too. With an older Core, or one on another major version, the build stops and names the version to use:
+Install Calling with Core, then list both plugins in `app.json`, **Core first**. This release is built on Core `1.0.0-rc.8`; a newer Core of the same major version works too. With an older Core, or one on another major version, the build stops and names the version to use:
 
 ```bash
-npm install @lokal-dev/react-native-core@1.0.0-rc.7 @lokal-dev/react-native-calling@1.0.0-rc.2
+npm install @lokal-dev/react-native-core@1.0.0-rc.8 @lokal-dev/react-native-calling@1.0.0-rc.2
 ```
 
 The package holds no Kotlin libraries. The app's build takes the Calling SDK from Lokal's Maven repository, `https://maven.getlokalapp.com`, at this package's version. Core's plugin adds that repository to the app's Gradle files.
@@ -29,7 +29,8 @@ The package holds no Kotlin libraries. The app's build takes the Calling SDK fro
 }
 ```
 
-- `providers` (required): the provider modules the app includes, by code. Today only `agora`. As in Calling's Gradle DSL, the app names them; prebuild fails without them. Prebuild writes them to the Gradle property `lokalCallingProviders`. This package's `kmp/lokal-sdk.gradle.kts` reads it and sets Calling's Gradle DSL, `configure<LokalCallingSdkExtension> { providers = … }`, the same DSL a Gradle app sets. An unknown code fails the build and names the known ones.
+- `providers` (required): the provider modules the app includes, by code: `agora`, `stream`, or both, as in `["agora", "stream"]`. An app with both takes each call on the provider its call data names. As in Calling's Gradle DSL, the app names them; prebuild fails without them. Prebuild writes them to the Gradle property `lokalCallingProviders`. This package's `kmp/lokal-sdk.gradle.kts` reads it and sets Calling's Gradle DSL, `configure<LokalCallingSdkExtension> { providers = … }`, the same DSL a Gradle app sets. An unknown code fails the build and names the known ones.
+- **Stream** needs nothing more in `app.json`. On Android the build adds Stream's Maven repository. On iOS it adds Stream's Swift package. The data your backend sends for Stream passes through this package unread, as Agora's does. Stream's user IDs are strings, such as `"1001"`, where Agora's are numbers. The [Stream guide](https://github.com/lokal-app/lokal-calling-mobile/blob/main/kmp/sdk/docs/stream.md) has what the backend must set up.
 - **Android:** the SDK runs on Android 7.0 (API 24) and later, React Native's default minimum, so the plugin leaves `minSdkVersion` alone. The SDK brings its own manifest entries, such as its permissions and services.
 - `callUrl` (optional, Android): the deep link the SDK opens for a call, such as `myapp://call`. Lowercase, with no query. The plugin writes it to the manifest meta-data `com.lokalapps.sdk.calling.CALL_URL` and adds an intent filter for it to the main activity. The call notification, its full-screen alert and Answer then open the app through it. The link is only a signal to show the call: no data is read from it, since any app can open it. Get the call with `addOpenedForCallListener` or `useOpenedForCall` (below), which also gives the call that started the app. Without `callUrl`, the SDK opens the launch activity, and the app shows `currentCall()` itself.
 - `notification` (optional, Android): restyles the SDK's call notifications, the incoming call and the call in progress. Each part is optional; unknown keys fail prebuild, so a typo doesn't pass silently.
@@ -136,6 +137,7 @@ if (result.type === 'applied') {
 }
 
 const subscription = LokalCalling.addConnectionsListener((connections) => {
+  // By provider code. An app with Stream reads connections.stream the same way.
   console.log(connections.agora.state, connections.agora.error); // CONNECTED, RECONNECTING, …
 });
 subscription.remove();
@@ -382,7 +384,7 @@ The test app's `modules/simulated-push` is a working example: it hands simulated
 |---|---|
 | Data classes (`CallState`, `CallingError`, …) | Plain objects, with the same camelCase fields. |
 | Enums (`CallPhase`, `AudioRoute`, …) | Their names, such as `'IN_CALL'`. |
-| `CallingProvider`, `CallType` | Their codes: `'agora'`, `'audio'`. |
+| `CallingProvider`, `CallType` | Their codes: `'agora'` or `'stream'`, and `'audio'`. |
 | Sealed classes (`ConnectResult`, `CallStatus`, `CallingEvent`, …) | Objects tagged by `type`, in snake case: `'applied'`, `'ongoing'`, `'incoming_call'`. |
 | Suspend functions | Promises. |
 | `StateFlow`s (`connections`, `currentCall`, a call's `state`) | A getter for now, plus a listener for changes. |
@@ -397,7 +399,7 @@ The test app's `modules/simulated-push` is a working example: it hands simulated
 
 ## The test app
 
-`expo-consumer/`, beside this package, uses every API. Like CMP, it generates Agora tokens and backend documents locally in the demo app. Build-time Expo configuration reads the workspace's `local.properties` and embeds the test App ID and certificate; the generated module is ignored by Git. A standalone APK needs no backend or Metro. The certificate is extractable from demo builds; production apps should get tokens from their backend. An optional device relay delivers logged ring/cancel payloads with ADB broadcasts or `simctl push`.
+`expo-consumer/`, beside this package, uses every API. It can call through Agora or Stream. Like CMP, it generates tokens and backend documents locally in the demo app. Build-time Expo configuration reads the workspace's `local.properties` and embeds the test keys of both providers; the generated modules are ignored by Git. A standalone APK needs no backend or Metro. The keys are extractable from demo builds; production apps should get tokens from their backend. An optional device relay delivers logged ring/cancel payloads with ADB broadcasts or `simctl push`.
 
 The demo's real FCM and PushKit consumer integrations are not configured. Its regular iOS simulator notifications do not verify VoIP wake-up or CallKit. Real iPhone CallKit/PushKit checks require consumer push setup, entitlements, an APNs backend and a physical iPhone; they remain blocked until those prerequisites are available.
 
@@ -412,7 +414,7 @@ cd expo-consumer && npx expo prebuild && npx expo run:android
 - Development builds reach Metro through `adb reverse tcp:8081 tcp:8081`. `npm run apk` builds a standalone arm64 APK with bundled JavaScript. No token-server port is needed.
 - Android is user 1001, iOS 1002, by default; the app's buttons change it.
 - `--js-push` sends Android pushes through JS instead, as a push library does: the test module's receiver starts a headless JS task (`SimulatedPushJsService`), and `src/push/SimulatedPush.ts` calls `LokalCalling.handlePush`. A headless task needs `android.permission.WAKE_LOCK`; push libraries declare it themselves.
-- `npm test` in `expo-consumer/` checks local Agora token generation, backend scenarios, controllers, push simulation and Inspector data.
+- `npm test` in `expo-consumer/` checks local Agora and Stream token generation, Stream's data against the backend JSON fixture, backend scenarios, controllers, push simulation and Inspector data.
 
 ## Troubleshooting
 

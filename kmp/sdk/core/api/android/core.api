@@ -549,6 +549,7 @@ public final class com/lokalapps/sdk/calling/CallingOptionsBuilder {
 public final class com/lokalapps/sdk/calling/CallingProvider : java/lang/Enum {
 	public static final field AGORA Lcom/lokalapps/sdk/calling/CallingProvider;
 	public static final field Companion Lcom/lokalapps/sdk/calling/CallingProvider$Companion;
+	public static final field STREAM Lcom/lokalapps/sdk/calling/CallingProvider;
 	public final fun getCode ()Ljava/lang/String;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/CallingProvider;

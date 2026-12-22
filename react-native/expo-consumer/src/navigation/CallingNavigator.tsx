@@ -42,7 +42,7 @@ function DemoScene({ route, navigation }: NativeStackScreenProps<DemoRoutes, Dem
           const call = LokalCalling.currentCall();
           if (wasPreparing && inspector.getSnapshot().preparingCall && call?.state().status.type !== 'ongoing') callController.cancelPreparation();
           else if (call && call.callId === callId && call.state().status.type === 'ongoing') void vm.run('hangup()', () => call.hangup(), callId);
-        } else if (LokalCalling.connections().agora?.state === 'CONNECTED') void vm.run('disconnect(agora)', callController.disconnect);
+        } else if (LokalCalling.connections()[vm.provider.code]?.state === 'CONNECTED') void vm.run(`disconnect(${vm.provider.code})`, callController.disconnect);
       };
       Alert.alert(action === 'disconnect' ? 'Disconnect this device?' : incoming ? 'Decline this call?' : 'End this call?',
         action === 'disconnect' ? 'This device will stop receiving calls until you connect again.' : 'Going back ends the current call.',
@@ -53,7 +53,7 @@ function DemoScene({ route, navigation }: NativeStackScreenProps<DemoRoutes, Dem
     else if (action === 'cancel-connect') void vm.run('Cancel connection', callController.disconnect);
     else if (action === 'credentials') navigation.navigate('credentials');
     else if (Platform.OS === 'android') BackHandler.exitApp();
-  }, [route.name, vm.ongoing, vm.connection.state, vm.call, vm.state, vm.run, vm.inspection.preparingCall, navigation]);
+  }, [route.name, vm.ongoing, vm.connection.state, vm.provider, vm.call, vm.state, vm.run, vm.inspection.preparingCall, navigation]);
   const connecting = vm.connection.state === 'CONNECTING' || vm.connection.state === 'RECONNECTING';
   const protectsSession = focused && ((route.name === 'call' && vm.ongoing) ||
     (route.name === 'lobby' && (vm.connection.state === 'CONNECTED' || connecting)) ||

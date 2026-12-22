@@ -1,0 +1,31 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <!-- Stream's library is built for video too. What follows takes out what a voice call never uses, so the app
+         doesn't ask for it. A permission the app declares itself stays. One that only another library declares
+         goes too: the build tools can't limit a library's removal to Stream's library. The Stream guide says so. -->
+    <uses-permission android:name="android.permission.CAMERA" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" tools:node="remove" />
+    <!-- The SDK turns off Stream's own call service: Calling's service keeps the call alive. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" tools:node="remove" />
+
+    <application>
+        <service android:name="io.getstream.video.android.core.notifications.internal.service.CallService" tools:node="remove" />
+        <service android:name="io.getstream.video.android.core.notifications.internal.service.AudioCallService" tools:node="remove" />
+        <service android:name="io.getstream.video.android.core.notifications.internal.service.LivestreamCallService" tools:node="remove" />
+        <service android:name="io.getstream.video.android.core.notifications.internal.service.LivestreamAudioCallService" tools:node="remove" />
+        <service android:name="io.getstream.video.android.core.notifications.internal.service.LivestreamViewerService" tools:node="remove" />
+        <service android:name="io.getstream.video.android.core.screenshare.StreamScreenShareService" tools:node="remove" />
+        <receiver android:name="io.getstream.video.android.core.notifications.internal.receivers.StopScreenshareBroadcastReceiver" tools:node="remove" />
+        <!-- AndroidX Telecom's own entries and its MANAGE_OWN_CALLS stay, unused: another library in the app may
+             need them. -->
+        <provider android:name="androidx.startup.InitializationProvider" android:authorities="${applicationId}.androidx-startup" android:exported="false" tools:node="merge">
+            <meta-data android:name="com.lokalapps.sdk.calling.stream.StreamInitializer" android:value="androidx.startup" />
+        </provider>
+    </application>
+</manifest>

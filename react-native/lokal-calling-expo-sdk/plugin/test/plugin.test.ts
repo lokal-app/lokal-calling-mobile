@@ -32,6 +32,11 @@ test('Calling joins the Kotlin project with its Gradle plugin and providers', ()
   ]);
 });
 
+test('an app with two providers names both to the Kotlin project', () => {
+  const config = withLokalCalling(withCore(), { providers: ['agora', 'stream'] });
+  assert.deepEqual(readSdks(config).map((sdk) => sdk.properties), [{ lokalCallingProviders: 'agora,stream' }]);
+});
+
 test("providers are required, as in Calling's Gradle DSL", () => {
   assert.throws(() => withLokalCalling(withCore()), /providers must be a list of provider codes/);
 });

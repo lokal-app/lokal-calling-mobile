@@ -17,7 +17,7 @@ pluginManagement {
     }
 }
 plugins {
-    id("com.lokalapps.sdk.core.settings") version "1.0.0-rc.7"
+    id("com.lokalapps.sdk.core.settings") version "1.0.0-rc.8"
     id("com.lokalapps.sdk.calling.settings") version "1.0.0-rc.2"
 }
 dependencyResolutionManagement {
@@ -30,7 +30,7 @@ dependencyResolutionManagement {
 
 // the shared KMP module
 plugins {
-    id("com.lokalapps.sdk.core.host") version "1.0.0-rc.7"
+    id("com.lokalapps.sdk.core.host") version "1.0.0-rc.8"
 }
 lokalSdkHost {
     calling { providers = listOf(com.lokalapps.sdk.calling.host.LokalCallingProvider.AGORA) }
@@ -233,7 +233,7 @@ On iOS, Core's microphone code is in its `core-permissions-microphone` module, w
 
 ## Logging and Core runtime
 
-Calling adopts `com.lokalapps.sdk.core.producer:1.0.0-rc.7` once at the root. Core automatically adds its **full `core-runtime` bundle** as a commonMain API dependency to Calling core and all provider modules, generates reusable SDK metadata, and instruments direct Core Log calls. There is no manually maintained Core runtime dependency in Calling modules. The producer toolchain is Core's: Kotlin 2.4.10, Gradle 9.6.1 and AGP 9.2.1, with the KMP Android library plugin (`com.android.kotlin.multiplatform.library`), so a module's Android unit tests live in `src/androidHostTest` and run with `testAndroidHostTest`. Core's convention also gives every module `kotlin("test")` and Core's test kit on `commonTest`, and the generated `SdkInfo.version` is the module version the status reports carry.
+Calling adopts `com.lokalapps.sdk.core.producer:1.0.0-rc.8` once at the root. Core automatically adds its **full `core-runtime` bundle** as a commonMain API dependency to Calling core and all provider modules, generates reusable SDK metadata, and instruments direct Core Log calls. There is no manually maintained Core runtime dependency in Calling modules. The producer toolchain is Core's: Kotlin 2.4.10, Gradle 9.6.1 and AGP 9.2.1, with the KMP Android library plugin (`com.android.kotlin.multiplatform.library`), so a module's Android unit tests live in `src/androidHostTest` and run with `testAndroidHostTest`. Core's convention also gives every module `kotlin("test")` and Core's test kit on `commonTest`, and the generated `SdkInfo.version` is the module version the status reports carry.
 
 Calling sets `sdkNickname=LokalCallingSDK` in SDK `gradle.properties`, so its log lines start with `[LokalCallingSDK] `. Without that line the nickname would default to `calling`, derived from `com.lokalapps.sdk.calling`. Set `lokalLogging { identifierEnabled.set(false) }` in the root to omit the prefix, or configure `LokalLoggingExtension` in one module for a module-specific override. Metadata remains available as `com.lokalapps.sdk.calling.metadata.m_core.SdkInfo` and `com.lokalapps.sdk.calling.metadata.m_providers.m_agora.SdkInfo`.
 

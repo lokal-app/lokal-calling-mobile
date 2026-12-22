@@ -1,5 +1,6 @@
 import java.util.Properties
 import com.lokalapps.sdk.calling.host.LokalCallingProvider.AGORA
+import com.lokalapps.sdk.calling.host.LokalCallingProvider.STREAM
 import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
 
 plugins {
@@ -15,7 +16,7 @@ val hostFrameworkName = "LokalCallingSDKDemo"
 // block comes from the Calling jar named in settings.gradle.kts: provider selection, and nothing else.
 lokalSdkHost {
     calling {
-        providers = listOf(AGORA)
+        providers = listOf(AGORA, STREAM)
     }
     ios {
         xcFrameworkName = hostFrameworkName
@@ -92,6 +93,22 @@ val generateLocalAgoraConfig by tasks.registering {
             internal object LocalAgoraBuildConfig {
                 const val appId = "${credential("AGORA_APP_ID")}"
                 const val certificate = "${credential("AGORA_APP_CERTIFICATE")}"
+            }
+        """.trimIndent() + "\n")
+        // Stream's keys are optional too. They go into Kotlin text, so only plain characters are taken.
+        fun streamKey(name: String): String {
+            val value = properties.getProperty(name, "").trim()
+            require(value.matches(Regex("[0-9A-Za-z_-]*"))) { "$name in ${propertiesFile.asFile} must hold only letters, digits, - and _." }
+            return value
+        }
+        val stream = generatedAgoraDirectory.get().file("com/lokalapps/sdk/calling/demo/providers/stream/LocalStreamBuildConfig.kt").asFile
+        stream.parentFile.mkdirs()
+        stream.writeText("""
+            package com.lokalapps.sdk.calling.demo.providers.stream
+
+            internal object LocalStreamBuildConfig {
+                const val apiKey = "${streamKey("STREAM_API_KEY")}"
+                const val secret = "${streamKey("STREAM_API_SECRET")}"
             }
         """.trimIndent() + "\n")
     }

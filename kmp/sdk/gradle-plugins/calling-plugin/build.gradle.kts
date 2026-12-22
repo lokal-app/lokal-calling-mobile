@@ -29,6 +29,9 @@ dependencies {
     implementation(project(":gradle-plugins:host-spi"))
     // Provider host contributors, run by CallingHostAdapter for the selected providers.
     implementation(project(":providers:agora:host-contributor"))
+    implementation(project(":providers:stream:host-contributor"))
+    // Settings-phase contributors, which Core's settings plugin finds on the settings classpath.
+    implementation(project(":providers:stream:settings-contributor"))
     testImplementation(kotlin("test"))
 }
 

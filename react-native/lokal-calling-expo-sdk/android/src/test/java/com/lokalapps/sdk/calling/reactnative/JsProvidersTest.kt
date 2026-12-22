@@ -42,4 +42,15 @@ class JsProvidersTest {
         assertEquals(JsonPrimitive(1001), agora?.providerData?.get("user_id"))
         assertThrows(InvalidBackendDataException::class.java) { connectRequest(mapOf("providers" to "agora")) }
     }
+
+    /** Stream's data crosses as Agora's does. Its user ID is text, and stays text. */
+    @Test fun streamDataIsReadAsItIs() {
+        val answer = credentialAnswer(mapOf("user_token" to "made-up-user-token"), "stream")
+        assertEquals(buildJsonObject { put("user_token", "made-up-user-token") }, answer.data)
+        val request = connectRequest(mapOf("providers" to listOf(
+            mapOf("provider" to "agora", "provider_data" to mapOf("user_id" to 1001.0)),
+            mapOf("provider" to "stream", "provider_data" to mapOf("api_key" to "made-up-api-key", "user_id" to "1001")))))
+        assertEquals(listOf(CallingProvider.AGORA, CallingProvider.STREAM), request?.providers?.map { it.provider })
+        assertEquals(JsonPrimitive("1001"), request?.providers?.last()?.providerData?.get("user_id"))
+    }
 }

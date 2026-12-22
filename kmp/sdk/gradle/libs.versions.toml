@@ -1,5 +1,5 @@
 [versions]
-lokal-core-sdk = "1.0.0-rc.7"
+lokal-core-sdk = "1.0.0-rc.8"
 kotlin = "2.4.10"
 # Published API/metadata baseline is independent of the producer toolchain.
 published-kotlin-baseline = "2.1.20"
@@ -18,10 +18,14 @@ agora-rtm-android = "2.3.0"
 # These pins drive both producer cinterop downloads and the host SPM contributor.
 agora-rtc-ios = "4.6.4"
 agora-rtm-ios = "2.3.0"
+# Stream Video, on each platform. The iOS pin is only in the provider's metadata so far.
+stream-video-android = "1.40.0"
+stream-video-ios = "1.58.1"
 
 [libraries]
 kotlin-stdlib = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "published-kotlin-baseline" }
 lokal-sdk-producer-tools = { module = "com.lokalapps.sdk.core:producer-tools", version.ref = "lokal-core-sdk" }
+lokal-sdk-settings-spi = { module = "com.lokalapps.sdk.core:settings-spi", version.ref = "lokal-core-sdk" }
 lokal-sdk-host-spi = { module = "com.lokalapps.sdk.core:host-spi", version.ref = "lokal-core-sdk" }
 lokal-core-test-kit = { module = "com.lokalapps.sdk.core:core-test-kit", version.ref = "lokal-core-sdk" }
 lokal-core-permissions-microphone = { module = "com.lokalapps.sdk.core:core-permissions-microphone", version.ref = "lokal-core-sdk" }
@@ -41,6 +45,8 @@ androidx-lifecycle-process = { module = "androidx.lifecycle:lifecycle-process", 
 # Agora's voice-only build: same RtcEngine API as the full build, without video. Video would switch back here.
 agora-rtc = { module = "io.agora.rtc:voice-rtc-basic", version.ref = "agora-rtc-android" }
 agora-rtm = { module = "io.agora.rtm:rtm-sdk-lite", version.ref = "agora-rtm-android" }
+# Stream's client without its UI modules: no Compose.
+stream-video-android-core = { module = "io.getstream:stream-video-android-core", version.ref = "stream-video-android" }
 
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

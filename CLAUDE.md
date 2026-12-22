@@ -1,8 +1,8 @@
 # Lokal Calling mobile
 
-Voice calls for Lokal's apps (Kotlin Multiplatform, Android and iOS), on Agora RTC 4.6.4 (voice-only build) and Agora Signaling (RTM) 2.3.0, and Calling's React Native package. Built on Lokal Core.
+Voice calls for Lokal's apps (Kotlin Multiplatform, Android and iOS), on Agora RTC 4.6.4 (voice-only build) and Agora Signaling (RTM) 2.3.0, or on Stream Video, and Calling's React Native package. Built on Lokal Core.
 
-- `kmp/sdk/`: the SDK, its own Gradle build. `core/` (the API apps use, the runtime and the provider contract), `providers/agora/` (the Agora provider, with a `host-contributor`), `test-kit/` (a fake provider and the contract tests), `gradle-plugins/` (the settings plugin), `docs/` (the guides).
+- `kmp/sdk/`: the SDK, its own Gradle build. `core/` (the API apps use, the runtime and the provider contract), `providers/agora/` (the Agora provider, with a `host-contributor`), `providers/stream/` (the Stream provider, with a `host-contributor` and, for iOS, a Swift file the app's build compiles), `test-kit/` (a fake provider and the contract tests), `gradle-plugins/` (the settings plugin), `docs/` (the guides).
 - `kmp/compose-consumer/`: the Compose Multiplatform demo, a separate Gradle build beside the SDK's, never a module of it. It takes the SDK from Maven by version. `tools/simulate_push.py` is its push relay: the demo has no backend.
 - `react-native/`: the React Native (Expo) package, `@lokal-dev/react-native-calling` (`lokal-calling-expo-sdk/`), and its test app (`expo-consumer/`). They take the SDK from Maven by version too.
 
@@ -11,12 +11,12 @@ Voice calls for Lokal's apps (Kotlin Multiplatform, Android and iOS), on Agora R
 From `kmp/sdk/`:
 
 ```bash
-./gradlew :core:testAndroidHostTest :test-kit:testAndroidHostTest :providers:agora:testAndroidHostTest :core:iosSimulatorArm64Test :test-kit:iosSimulatorArm64Test :providers:agora:iosSimulatorArm64Test :core:checkKotlinAbi :providers:agora:checkKotlinAbi validateLokalProducer publishToMavenLocal --continue
+./gradlew :core:testAndroidHostTest :test-kit:testAndroidHostTest :providers:agora:testAndroidHostTest :providers:stream:testAndroidHostTest :core:iosSimulatorArm64Test :test-kit:iosSimulatorArm64Test :providers:agora:iosSimulatorArm64Test :providers:stream:iosSimulatorArm64Test :core:checkKotlinAbi :providers:agora:checkKotlinAbi :providers:stream:checkKotlinAbi validateLokalProducer publishToMavenLocal --continue
 ```
 
 That also publishes to Maven Local, which the demo and the test app need. The iOS simulator tests need Xcode. `updateKotlinAbi` rewrites the `api/` files after a deliberate API change, and can't share a Gradle command with `checkKotlinAbi`.
 
-The Agora tests run on iOS with Agora weakly linked: they use fake transports, so Agora's frameworks aren't needed. One test, which drives the public SDK object, ends early on iOS: Agora creates that object at startup on the real main queue, which a test can't run.
+The Stream tests use a fake transport on both platforms, so Stream's SDKs aren't needed. The Agora tests run on iOS with Agora weakly linked: they use fake transports, so Agora's frameworks aren't needed. One test, which drives the public SDK object, ends early on iOS: Agora creates that object at startup on the real main queue, which a test can't run.
 
 From `react-native/`:
 
@@ -26,7 +26,7 @@ npm --workspace @lokal-dev/react-native-calling test
 
 That builds the config plugin, checks the JS API file (`lokal-calling-expo-sdk/api/react-native-calling.api`, rewritten with `npm --workspace @lokal-dev/react-native-calling run api:update`) and runs the Node tests.
 
-Demo: `./gradlew :androidApp:assembleDebug :shared:testDebugUnitTest` in `kmp/compose-consumer/`. Add `-Pminify` to check R8. The demo and the test app make real calls, so they read an Agora App ID and App Certificate from the ignored `local.properties` at the repository root. Never ask for that certificate or read it.
+Demo: `./gradlew :androidApp:assembleDebug :shared:testDebugUnitTest` in `kmp/compose-consumer/`. Add `-Pminify` to check R8. The demo and the test app make real calls, so they read an Agora App ID and App Certificate, and a Stream API key and secret, from the ignored `local.properties` at the repository root. Never ask for that certificate or that secret, or read them.
 
 ## Rules
 

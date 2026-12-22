@@ -9,6 +9,7 @@ Versions follow [Semantic Versioning](https://semver.org). Within a major versio
 1.0.0 is the first public release, in Lokal's Maven repository (`https://maven.getlokalapp.com`) under the group `com.lokalapps.sdk.calling`, and on npm as `@lokal-dev/react-native-calling`.
 
 - Voice calls between two people, with Agora as the provider. The backend names the provider and gives the app connect data and call data; the app passes them to `connect()` and `call(callData)`.
+- Stream is a second provider, `stream`, on Android and iOS and in the React Native package. An app includes it as its own module, and the backend names it as it names Agora. A Stream call has the same states, end reasons and events as an Agora call: ringing on the other phone, hold, `RECONNECTING`, messages from the backend, and ringing from a push when the app is closed. [The Stream guide](kmp/sdk/docs/stream.md) has what the backend sends and where Stream differs.
 - `call` throws when the call data isn't valid. In Kotlin a call to it compiles only in a function that opts in with `@OptIn(ThrowsInvalidBackendData::class)`, as the reminder to catch that.
 - Each call is a `CallHandle`: its state, how it ended, its events, and its commands (accept, reject, hang up, mute, audio route).
 - Incoming calls ring when the app is closed. The app's own push service hands the backend's push to `handlePush`; the SDK shows Android's call notification or iOS's CallKit. The SDK has no push service of its own.

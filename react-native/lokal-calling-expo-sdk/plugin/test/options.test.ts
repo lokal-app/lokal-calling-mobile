@@ -19,6 +19,7 @@ test('a missing or blank version fails', () => {
 
 test('provider codes are trimmed and joined with commas; the Kotlin file checks them', () => {
   assert.equal(readProviders([' agora ', 'Zoom']), 'agora,Zoom');
+  assert.equal(readProviders(['agora', 'stream']), 'agora,stream');
 });
 
 test('bad providers fail with the reason', () => {

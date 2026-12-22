@@ -55,6 +55,7 @@ internal class CallActions(
     val accept: () -> Unit,
     val reject: () -> Unit,
     val hangup: () -> Unit,
+    val endAsBackend: () -> Unit,
 )
 
 /**
@@ -111,6 +112,13 @@ internal fun ActiveCallScreen(state: CallState, call: CallContext?, caller: Call
                     else -> {
                         val ringing = phase == CallPhase.PREPARING || phase == CallPhase.OUTGOING
                         RoundButton(if (ringing) "Cancel call" else "End call", CallIcons.CallEnd, actions.hangup, color = DemoColors.Red, size = 72.dp)
+                    }
+                }
+                // Plays the backend, for providers whose backend can end a call. Shown while the call rings too, but not
+                // while it is being created: the provider has no call yet for the backend to end.
+                if (phase != null && phase != CallPhase.PREPARING && DemoProviders.selected.backend.capabilities.endsCalls) {
+                    TextButton(onClick = actions.endAsBackend, Modifier.padding(top = 12.dp)) {
+                        Text("End as backend", color = DemoColors.OnNavy, fontSize = 14.sp)
                     }
                 }
             }

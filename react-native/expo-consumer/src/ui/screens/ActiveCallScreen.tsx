@@ -3,6 +3,7 @@ import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from 'r
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { callController, demoSession } from '../../sdk/CallingSetup';
 import { callText } from '../../presentation/CallPresentation';
+import { providerOfCode } from '../../providers/DemoProvider';
 import { useCallSeconds } from '../hooks/useCallSeconds';
 import { useDemo } from '../CallingDemoContext';
 import { colors, layout, mono } from '../theme/DemoTheme';
@@ -64,6 +65,11 @@ export function ActiveCallScreen({ onBack }: { onBack: () => void }) {
         <RoundButton label="Accept call" icon="Call" color={colors.answer} large onPress={() => command('accept()', () => actualCall?.accept())} /></View>
         : <RoundButton label={phase === 'PREPARING' || phase === 'OUTGOING' ? 'Cancel call' : 'End call'} icon="CallEnd" color={colors.red} large
           onPress={() => command('hangup()', () => { callController.cancelPreparation(); return actualCall?.hangup(); })} />}
+      {/* Plays the backend, for providers whose backend can end a call. Shown while the call rings too, but not while it
+          is being created: the provider has no call yet for the backend to end. */}
+      {actualCall && phase !== null && phase !== 'PREPARING' && providerOfCode(actualCall.context.call.provider)?.backend.endCall ? <Pressable accessibilityRole="button" accessibilityLabel="End as backend"
+        onPress={() => command('backend end call', () => callController.endAsBackend(actualCall))} style={{ minHeight: 44, paddingHorizontal: 16, justifyContent: 'center' }}>
+        <Text style={{ color: colors.onNavy, fontSize: 14 }}>End as backend</Text></Pressable> : null}
     </View></View>
   </ScrollView>
     <Modal visible={audioOpen} transparent animationType="fade" onRequestClose={() => setAudioOpen(false)}>

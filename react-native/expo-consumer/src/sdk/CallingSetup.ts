@@ -8,18 +8,23 @@ import { CallController } from '../controller/CallController';
 import { DemoSession } from '../controller/DemoSession';
 import { InspectorController } from '../controller/InspectorController';
 import { loadDemo, saveDemo } from '../storage/DemoStorage';
-import { DemoTimeline } from '../timeline/DemoTimeline';
+import { isVendorTag, taggedMessage, DemoTimeline } from '../timeline/DemoTimeline';
 import { SetupController } from '../controller/SetupController';
 import { PermissionController } from '../controller/PermissionController';
 import { localAgoraConfig } from '../providers/agora/LocalAgoraConfig.generated';
 import { issueToken } from '../providers/agora/LocalTokenSource';
+import { localStreamConfig } from '../providers/stream/LocalStreamConfig.generated';
+import { issueStreamServerToken, issueStreamToken } from '../providers/stream/StreamTokens';
 import { DemoPushSimulation } from '../push/DemoPushSimulation';
 import { answerStep } from './StepCheck';
 
 export const timeline = new DemoTimeline();
 export const inspector = new InspectorController();
 export const backend = new DemoBackend(timeline, { appId: localAgoraConfig.appId,
-  token: (userId, channel, lifetimeSeconds) => issueToken({ ...localAgoraConfig, userId, channel, lifetimeSeconds }).token });
+  token: (userId, channel, lifetimeSeconds) => issueToken({ ...localAgoraConfig, userId, channel, lifetimeSeconds }).token,
+  stream: { apiKey: localStreamConfig.apiKey,
+    token: (userId, lifetimeSeconds) => issueStreamToken({ ...localStreamConfig, userId, lifetimeSeconds }),
+    serverToken: () => issueStreamServerToken(localStreamConfig) } });
 export const pushes = new DemoPushSimulation(timeline, { received: () =>
   requireNativeModule<{ lastPush(): Record<string, string> | null }>('SimulatedPush').lastPush() });
 export let demoSession = new DemoSession(Platform.OS === 'android' ? '1001' : '1002');
@@ -36,7 +41,6 @@ export const demoReady = loadDemo().then((saved) => {
 }).catch((error) => {
   timeline.record('error', 'Load saved demo', String(error));
 }).then(() => {
-  if (demoSession.hasConnectedIdentity()) backend.restoreUser(demoSession.connectionSetup());
   setupController.restore();
   demoSession.subscribe(() => { void saveDemo(demoSession.saved()).catch((error) => timeline.record('error', 'Save demo', String(error))); });
   applyStepHandler();
@@ -68,19 +72,27 @@ function applyStepHandler(): void {
 }
 
 const sdkLogger = LokalLogger.create();
-sdkLogger.onDebug(({ message }) => recordLog('d', message));
-sdkLogger.onInfo(({ message }) => recordLog('i', message));
-sdkLogger.onWarn(({ message }) => recordLog('w', message));
-sdkLogger.onError((entry) => recordLog('e', entry.message, entry));
-sdkLogger.onNonFatal((entry) => recordLog('nonFatal', entry.message, entry));
+sdkLogger.onDebug(({ tag, message }) => recordLog('d', tag, message));
+sdkLogger.onInfo(({ tag, message }) => recordLog('i', tag, message));
+sdkLogger.onWarn(({ tag, message }) => recordLog('w', tag, message));
+sdkLogger.onError((entry) => recordLog('e', entry.tag, entry.message, entry));
+sdkLogger.onNonFatal((entry) => recordLog('nonFatal', null, entry.message, entry));
 LokalCore.setLogger(sdkLogger);
 
-function recordLog(level: string, message: string, details?: unknown): void {
+/** Every level is kept. A line's tag comes first, as `<tag>`. Stream's own lines go to their own list. */
+function recordLog(level: string, tag: string | null, text: string, details?: unknown): void {
+  const message = taggedMessage(tag, text);
   log(`SDK ${level}: ${message}${details ? ` ${JSON.stringify(details)}` : ''}`);
   const callId = /callId=([^,\s]+)/.exec(message)?.[1];
   timeline.record('log', level, details ?? message, callId, { summary: message,
-    tone: level === 'e' || level === 'nonFatal' ? 'bad' : level === 'w' ? 'warn' : 'neutral' });
+    tone: level === 'e' || level === 'nonFatal' ? 'bad' : level === 'w' ? 'warn' : 'neutral', vendor: isVendorTag(tag) });
 }
+
+// What the backend sent the app over the provider's connection, shown as it came.
+LokalCalling.addBackendMessageListener((message) => {
+  log(`backend message: ${JSON.stringify(message)}`);
+  timeline.record('answer', 'backend message', message, undefined, { summary: JSON.stringify(message.body), tone: 'good' });
+});
 
 LokalCalling.setConnectRequestProvider(async (providers) => { await demoReady; return callController.connectData(providers); });
 LokalCalling.setCredentialProvider(async (request) => { await demoReady; return callController.credentials(request); });

@@ -14,4 +14,5 @@ lokal-calling-expo-sdk/plugin/test-build/
 
 # Test credentials generated from workspace local.properties; bundled only in the demo.
 expo-consumer/src/providers/agora/LocalAgoraConfig.generated.ts
+expo-consumer/src/providers/stream/LocalStreamConfig.generated.ts
 expo-consumer/dist/

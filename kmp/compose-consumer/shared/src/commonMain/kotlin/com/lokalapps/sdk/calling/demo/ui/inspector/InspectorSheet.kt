@@ -121,12 +121,16 @@ private fun TimelinePanel(entries: List<TimelineEntry>, currentCallId: String?, 
     var filter by remember { mutableStateOf(TimelineFilter.ALL) }
     // Expanded summaries and raw data, by entry ID.
     val opened = remember { mutableStateMapOf<Long, Boolean>() }
-    val shown = entries.asReversed().filter { filter.keeps(it, currentCallId) }
+    // The provider's own lines, such as Stream's: about a thousand a call, so hidden until asked for.
+    var withVendor by remember { mutableStateOf(false) }
+    val vendorEntries by DemoTimeline.vendorEntries.collectAsState()
+    val all = if (withVendor) (entries + vendorEntries).sortedBy { it.id } else entries
+    val shown = all.asReversed().filter { filter.keeps(it, currentCallId) }
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp + bottomInset)) {
         item(key = "heading") {
-            SectionHeading("Timeline", "Newest first · times in UTC · the last ${DemoTimeline.LIMIT} are kept.", trailing = {
+            SectionHeading("Timeline", "Newest first · times in UTC · the last ${DemoTimeline.LIMIT} are kept, and Stream's last ${DemoTimeline.VENDOR_LIMIT}.", trailing = {
                 Row {
-                    CopyAction("Copy all") { entries.asText() }
+                    CopyAction("Copy all") { all.asText() }
                     TextButton(onClick = { onClear(); opened.clear() }) {
                         Text("Clear", color = DemoColors.Blue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
@@ -139,6 +143,7 @@ private fun TimelinePanel(entries: List<TimelineEntry>, currentCallId: String?, 
                 TimelineFilter.entries.filter { it != TimelineFilter.THIS_CALL || currentCallId != null }.forEach {
                     FilterPill(it.label, it == filter) { filter = it }
                 }
+                FilterPill("Stream's own · ${vendorEntries.size}", withVendor) { withVendor = !withVendor }
             }
         }
         if (shown.isEmpty()) item(key = "empty") {

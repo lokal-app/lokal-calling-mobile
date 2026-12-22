@@ -3,6 +3,7 @@ package com.lokalapps.sdk.calling.demo.providers
 import com.lokalapps.sdk.calling.demo.backend.*
 import com.lokalapps.sdk.calling.demo.data.*
 import com.lokalapps.sdk.calling.demo.providers.agora.*
+import com.lokalapps.sdk.calling.demo.providers.stream.StreamDemoProvider
 
 import com.lokalapps.sdk.calling.CallingProvider
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,7 +64,7 @@ internal fun DemoProvider.sameSettings(a: DemoSetup, b: DemoSetup) =
 
 /** The providers this demo can test, and the one it tests now. Main thread only. */
 internal object DemoProviders {
-    val all: List<DemoProvider> by lazy { listOf(AgoraDemoProvider.local(), StrictAgoraProvider.local()) }
+    val all: List<DemoProvider> by lazy { listOf(AgoraDemoProvider.local(), StreamDemoProvider.local()) }
     private val chosen by lazy { MutableStateFlow(all.first()) }
     /** The provider the demo tests now. Both phones must pick the same one. */
     val selection: StateFlow<DemoProvider> get() = chosen

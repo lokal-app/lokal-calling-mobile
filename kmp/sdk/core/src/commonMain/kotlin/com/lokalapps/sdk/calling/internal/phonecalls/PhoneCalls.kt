@@ -16,7 +16,7 @@ internal fun interface PhoneCalls {
     /**
      * Whether the user is on a call outside this SDK that was answered; ringing doesn't count. Emits now, then on
      * each change, while collected, during the SDK's call. Puts the SDK's call on hold. [held] says whether the
-     * SDK's call is held for it: the call's microphone is off then.
+     * SDK's call is held for it with its microphone off. It stays false for a provider that records while held.
      */
     fun answered(held: StateFlow<Boolean>): Flow<Boolean> = flowOf(false)
 }

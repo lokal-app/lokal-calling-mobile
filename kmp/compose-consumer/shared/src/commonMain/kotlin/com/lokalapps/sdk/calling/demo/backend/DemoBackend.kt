@@ -1,5 +1,6 @@
 package com.lokalapps.sdk.calling.demo.backend
 
+import kotlinx.serialization.json.JsonObject
 import com.lokalapps.sdk.calling.demo.data.*
 
 import com.lokalapps.sdk.calling.CredentialRequest
@@ -31,6 +32,11 @@ internal interface DemoBackend {
     suspend fun answer(request: CredentialRequest, current: DemoSetup, lifetimeSeconds: Int = this.lifetimeSeconds): DemoSetup
     /** Gets [setup] ready for a call, for example by creating a room, and returns it with the call's values. */
     suspend fun prepareCall(setup: DemoSetup): DemoSetup = setup
+    /**
+     * Ends the call [callId] as the backend does, with a message to the phones, and returns what it sent.
+     * Only with [BackendCapabilities.endsCalls].
+     */
+    suspend fun endCall(callId: String, providerData: JsonObject): JsonObject = JsonObject(emptyMap())
 
     /** Test switches this backend offers, such as making a job fail. The State tab shows them. */
     val switches: StateFlow<List<BackendSwitch>> get() = NO_SWITCHES
@@ -66,4 +72,6 @@ data class BackendCapabilities(
     val invalidTokens: Boolean = true,
     /** A call needs something made first, such as a room. */
     val preparesCalls: Boolean = false,
+    /** The backend can end a call with a message to the phones. The call screen then offers it. */
+    val endsCalls: Boolean = false,
 )

@@ -17,7 +17,7 @@ export function CallingHeader({ route, onBack, compact = false, collapsed = fals
   const name = demoSession.users.nameOf(vm.setup.userId);
   const title = { users: 'Choose your user', credentials: 'Review credentials', connecting: 'Signing in', lobby: name, call: '' }[route];
   const subtitle = { users: 'Connect a different user on each phone.', credentials: `${name} · ${vm.setup.userId}`,
-    connecting: 'Connecting this device to Agora…', lobby: `${vm.setup.userId} · a new room per call`, call: '' }[route];
+    connecting: `Connecting this device to ${vm.provider.name}…`, lobby: `${vm.setup.userId} · a new room per call`, call: '' }[route];
   return <View><View style={{ backgroundColor: colors.navy, paddingTop: compact ? 12 : top + 8, paddingHorizontal: 20, paddingBottom: collapsed ? 6 : 22, gap: collapsed ? 0 : 14 }}>
     <View style={[layout.row, { minHeight: 44 }]}>{route !== 'users' ? <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={onBack} style={{ paddingVertical: 12, paddingRight: 6 }}>
       <Text style={{ color: colors.onNavy, fontWeight: '700' }}>‹ Back</Text></Pressable> : null}
@@ -27,7 +27,7 @@ export function CallingHeader({ route, onBack, compact = false, collapsed = fals
     {!collapsed ? <><View style={layout.row}>{route === 'lobby' ? <Avatar name={name} size={56} /> : null}<View style={layout.grow}>
       <Text style={{ color: colors.white, fontSize: 28, lineHeight: 34, fontWeight: '800' }}>{title}</Text>
       <Text style={{ color: colors.onNavyMuted, fontSize: 14, lineHeight: 20, marginTop: 4 }}>{subtitle}</Text></View></View>
-    <View style={[layout.row, { gap: 28 }]}>{[[String(demoSession.users.list().length), 'users'], ['Agora', 'provider'],
+    <View style={[layout.row, { gap: 28 }]}>{[[String(demoSession.users.list().length), 'users'], [vm.provider.name, 'provider'],
       [String(new Set(vm.entries.filter((entry) => entry.kind === 'event' && entry.callId).map((entry) => entry.callId)).size), 'calls']].map(([value, label]) =>
       <View key={label}><Text style={{ fontSize: 18, fontWeight: '800', color: colors.white }}>{value}</Text><Text style={{ color: colors.onNavyMuted, fontSize: 11, marginTop: 3 }}>{label}</Text></View>)}</View></> : null}
   </View>{route === 'lobby' && !collapsed ? <View style={[layout.wrap, { padding: 14 }]}>

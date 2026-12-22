@@ -2,17 +2,18 @@ import type { LokalCalling, CallHandle, ConfigurableProviders, CredentialRequest
 
 import type { DemoBackend } from '../backend/DemoBackend';
 import type { DemoSettings } from '../data/DemoSettings';
-import { answerTokens } from '../providers/agora/TokenAnswers.ts';
-import { tokenCallId, tokenItems } from '../providers/agora/TokenRequests.ts';
+import { tokenCallId } from '../providers/agora/TokenRequests.ts';
+import { defaultDocument } from '../providers/DemoDocuments.ts';
+import { providerFor } from '../providers/DemoProvider.ts';
+import { answerTokens } from '../providers/TokenAnswers.ts';
 import { isObject, type JsonObject } from '../sdk/TestDocuments.ts';
 import type { DemoTimeline } from '../timeline/DemoTimeline';
 import type { DemoSession } from './DemoSession';
 import type { InspectorController } from './InspectorController';
-import { defaultDocument } from '../providers/agora/AgoraDocuments.ts';
 import { DemoPushSimulation } from '../push/DemoPushSimulation.ts';
 
 type CallingSdk = Pick<typeof LokalCalling, 'connect' | 'disconnect' | 'shutdown' | 'call' | 'handlePush'>;
-type CallBackend = Pick<DemoBackend, 'connect' | 'credentials' | 'call'>;
+type CallBackend = Pick<DemoBackend, 'connect' | 'credentials' | 'call'> & Partial<Pick<DemoBackend, 'endCall'>>;
 type ConnectAttempt = { setup: DemoSettings; data: JsonObject | null };
 type OutgoingCall = { setup: DemoSettings; data: JsonObject; ringMillis: number };
 
@@ -44,8 +45,8 @@ export class CallController {
     try {
       // The demo's own data, maybe edited: always applied, even when connected already.
       const result = await this.sdk.connect({ forceFetchConfig: true });
-      if (epoch === this.connectEpoch && result.type === 'applied' &&
-          (result.providers.agora?.type === 'online' || result.providers.agora?.type === 'after_call')) {
+      const outcome = result.type === 'applied' ? result.providers[providerFor(setup.backendMode).code]?.type : undefined;
+      if (epoch === this.connectEpoch && (outcome === 'online' || outcome === 'after_call')) {
         this.session().connected(setup);
         const settings = attempt.data?.settings;
         this.appliedRingMillis = isObject(settings) && typeof settings.incoming_call_ring_timeout_millis === 'number'
@@ -59,8 +60,23 @@ export class CallController {
     }
   };
 
-  disconnect = async () => { this.connectEpoch++; this.cancelPreparation(); this.inspector.update({ connecting: false }); return this.sdk.disconnect('agora'); };
+  disconnect = async () => {
+    const [first, ...others] = this.providers();
+    this.connectEpoch++; this.cancelPreparation(); this.inspector.update({ connecting: false });
+    const result = await this.sdk.disconnect(first);
+    for (const code of others) await this.sdk.disconnect(code);
+    return result;
+  };
   shutdown = (): void => { this.connectEpoch++; this.cancelPreparation(); this.inspector.update({ connecting: false }); this.sdk.shutdown(); };
+  /**
+   * The providers to disconnect: the one the demo is set to, which a connect in progress signs in to, and the one
+   * this phone last connected with, when the form names another by then.
+   */
+  private providers(): string[] {
+    const session = this.session();
+    const set = (this.pendingConnect?.setup ?? session.getSnapshot()).backendMode;
+    return [...new Set([set, session.connectionSetup().backendMode].map((mode) => providerFor(mode).code))];
+  }
   cancelPreparation = (): void => { this.callEpoch++; this.inspector.update({ preparingCall: false }); };
 
   async connectData(providers: ConfigurableProviders): Promise<JsonObject> {
@@ -69,7 +85,7 @@ export class CallController {
     // The step mode is a test switch: the latest choice applies, even to the connected user's data.
     const setup = { ...(attempt?.setup ?? session.connectionSetup()), stepMode: session.getSnapshot().stepMode };
     this.inspector.update({ connectRequests: this.inspector.getSnapshot().connectRequests + 1 });
-    const fallback = setup.manualCredentials || (this.pendingConnect !== null && setup.rtmToken !== '')
+    const fallback = setup.manualCredentials || (this.pendingConnect !== null && providerFor(setup.backendMode).loginToken(setup) !== '')
       ? defaultDocument('connect', setup)
       : await this.backend.connect(setup);
     const data = session.documents.read('connect', fallback);
@@ -84,16 +100,24 @@ export class CallController {
     const session = this.session();
     const connected = session.connectionSetup();
     const pending = this.pendingConnect?.setup;
-    const identity = pending && String(pending.userId) === String(request.data.user_id) ? pending : connected;
-    const controls = session.getSnapshot();
-    const setup = { ...identity, tokenAnswer: controls.tokenAnswer,
-      lifetime: controls.renewalLifetime ?? identity.lifetime,
-      failUsers: controls.failUsers, failTokens: controls.failTokens, failRooms: controls.failRooms };
+    // The request's own provider decides whose credentials answer it: the user of a connect in progress, else the
+    // connected user. Another provider's setup would give it tokens it can't use.
+    const asked = (setup: DemoSettings) => providerFor(setup.backendMode).code === request.provider;
+    const identity = pending && asked(pending) && String(pending.userId) === String(request.data.user_id) ? pending
+      : asked(connected) ? connected : null;
     this.inspector.update({ credentialRequests: this.inspector.getSnapshot().credentialRequests + 1,
       lastCredentialRequest: JSON.stringify(request, null, 2) });
+    if (!identity) {
+      const error = new Error(`This token request is for ${request.provider}, which this phone isn't set up for.`);
+      this.timeline.record('token', 'token request', { request, error: error.stack }, tokenCallId(request.data),
+        { summary: `Threw ${String(error)}`, tone: 'bad' });
+      throw error;
+    }
+    const controls = session.getSnapshot();
+    const setup = { ...identity, tokenAnswer: controls.tokenAnswer,
+      lifetime: controls.renewalLifetime ?? identity.lifetime };
     const callId = tokenCallId(request.data);
-    const scopes = tokenItems(request.data).map((item) => String(item.scope ?? 'unknown'));
-    const title = `${scopes.join(' and ') || 'unknown'} token${scopes.length > 1 ? 's' : ''}`;
+    const title = providerFor(setup.backendMode).tokenTitle(request.data);
     try {
       const answer = await answerTokens(setup, session.documents, () => setup.manualCredentials
         ? Promise.resolve(defaultDocument('tokens', setup)) : this.backend.credentials(setup, request));
@@ -113,13 +137,13 @@ export class CallController {
     this.inspector.update({ preparingCall: true });
     try {
       const session = this.session();
-      const setup = { ...session.connectionSetup(), partnerId: session.getSnapshot().partnerId, channel: session.getSnapshot().channel,
-        failRooms: session.getSnapshot().failRooms, failTokens: session.getSnapshot().failTokens };
+      const setup = { ...session.connectionSetup(), partnerId: session.getSnapshot().partnerId, channel: session.getSnapshot().channel };
       const generated = await this.backend.call(setup);
       if (epoch !== this.callEpoch) throw new Error('Call preparation cancelled.');
       const edited = session.documents.read('call', generated);
-      const data = { ...edited, call_id: generated.call_id, provider: 'agora',
-        provider_data: { ...(isObject(generated.provider_data) ? { channel_name: generated.provider_data.channel_name } : {}),
+      const provider = providerFor(setup.backendMode);
+      const data = { ...edited, call_id: generated.call_id, provider: provider.code,
+        provider_data: { ...(isObject(generated.provider_data) ? provider.generatedCallData(generated.provider_data) : {}),
           ...(isObject(edited.provider_data) ? edited.provider_data : {}) } };
       if (typeof data.call_id !== 'string') throw new Error('The backend returned no call ID.');
       this.outgoing.set(data.call_id, { setup, data, ringMillis: this.appliedRingMillis });
@@ -143,6 +167,14 @@ export class CallController {
   releaseOutgoing(callId: string): void { this.outgoing.delete(callId); }
   sameAsStarted(handle: CallHandle): boolean { return this.lastStarted === handle; }
   hangupLast = async () => this.lastStarted?.hangup();
+  /**
+   * Plays the backend ending the call: the SDK should end it with ENDED_BY_SERVER on both phones. The backend is the
+   * call's own provider's, whatever the form names by then.
+   */
+  endAsBackend = async (call: CallHandle) => {
+    if (!this.backend.endCall) throw new Error("This backend can't end a call.");
+    return this.backend.endCall(call.context.call.provider, call.callId, call.context.call.providerData);
+  };
 
   handleLastPush = async () => {
     const data = this.pushes.lastReceived();

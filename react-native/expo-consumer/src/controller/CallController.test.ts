@@ -145,3 +145,104 @@ test('renewal uses the connected identity and live test controls rather than the
   assert.equal(value.credentialSetup()?.userId, '1001');
   assert.equal(value.credentialSetup()?.lifetime, 120);
 });
+
+test('with Stream chosen, Stream\'s outcome decides the connect, and disconnect names Stream', async () => {
+  const session = new DemoSession('1001');
+  session.update({ backendMode: 'stream' });
+  const disconnected: string[] = [];
+  let outcome: ConnectResult = { type: 'applied', providers: { agora: { type: 'online' } }, unknownProviders: [] };
+  const controller = new CallController(() => session, { connect: async () => ({}), credentials: async () => ({}), call: async () => ({}) },
+    new DemoTimeline(), new InspectorController(), {
+      connect: async () => outcome, shutdown: () => {}, handlePush: () => true,
+      disconnect: async (provider) => { disconnected.push(provider); return { type: 'accepted' }; },
+      call: () => { throw new Error('Not calling in this test.'); },
+    });
+  // Agora online says nothing about Stream.
+  await controller.connect();
+  assert.equal(session.hasConnectedIdentity(), false);
+  outcome = { type: 'applied', providers: { stream: { type: 'online' } }, unknownProviders: [] };
+  await controller.connect();
+  assert.equal(session.hasConnectedIdentity(), true);
+  assert.equal(session.connectionSetup().backendMode, 'stream');
+  await controller.disconnect();
+  assert.deepEqual(disconnected, ['stream']);
+  // The form may name another provider by then: the connected one is disconnected too.
+  session.update({ backendMode: 'agora' });
+  await controller.disconnect();
+  assert.deepEqual(disconnected, ['stream', 'agora', 'stream']);
+});
+
+test('a Stream call names its provider, and its ring push carries the call type', async () => {
+  const session = new DemoSession('1001');
+  session.update({ backendMode: 'stream' });
+  const pushes: SimulatedPush[] = [];
+  const timeline = new DemoTimeline();
+  const started: Record<string, unknown>[] = [];
+  const controller = new CallController(() => session, {
+    connect: async () => ({}), credentials: async () => ({ user_token: 'fresh' }),
+    call: async () => ({ call_id: 'stream-call', provider: 'stream', provider_data: { peer_id: '1002', stream_call_type: 'default' } }),
+  }, timeline, new InspectorController(), {
+    connect: async () => ({ type: 'no_data', error: { code: 'INVALID_CONFIGURATION', message: 'Unused.', providerCode: null } }),
+    disconnect: async () => ({ type: 'accepted' }), shutdown: () => {}, handlePush: () => true,
+    call: (data) => { started.push(data); return { context: {}, state: () => ({}) } as unknown as CallHandle; },
+  }, new DemoPushSimulation(timeline, { now: () => 10_000, emit: (push) => { pushes.push(push); } }));
+  await controller.call();
+  assert.equal(started[0].provider, 'stream');
+  assert.deepEqual(started[0].provider_data, { peer_id: '1002', stream_call_type: 'default' });
+  await controller.askForPush('ring', 'stream-call');
+  assert.equal(pushes[0].to, '1002');
+  assert.deepEqual(pushes[0].push.provider_data, { stream_call_type: 'default' });
+  const answer = await controller.credentials({ provider: 'stream', data: { user_id: '1001' } });
+  assert.deepEqual(answer, { user_token: 'fresh' });
+  assert.equal(timeline.getSnapshot().at(-1)?.title, 'user token');
+});
+
+test("a token request is answered from its own provider's setup, never another's", async () => {
+  const session = new DemoSession('1001');
+  session.update({ appId: 'app', rtmToken: 'agora-login', rtcToken: 'agora-media', channel: 'room', manualCredentials: true });
+  session.connected(session.getSnapshot());
+  const timeline = new DemoTimeline();
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const controller = new CallController(() => session, {
+    connect: async () => ({}), credentials: async () => ({}), call: async () => ({}),
+  }, timeline, new InspectorController(), {
+    connect: async () => { await held; return { type: 'no_data', error: { code: 'INVALID_CONFIGURATION', message: 'Unused.', providerCode: null } }; },
+    disconnect: async () => ({ type: 'accepted' }), shutdown: () => {}, handlePush: () => true,
+    call: () => ({ context: {}, state: () => ({}) }) as unknown as CallHandle,
+  });
+  // The same user starts a Stream connect, with a token typed by hand, while Agora's setup is the connected one.
+  session.update({ backendMode: 'stream', streamApiKey: 'made-up-api-key', streamUserToken: 'stream-login' });
+  const connecting = controller.connect();
+  const agora = await controller.credentials({ provider: 'agora', data: { user_id: 1001, tokens: [{ scope: 'media', channel_name: 'room' }] } });
+  assert.equal('user_token' in agora, false);
+  assert.equal(agora.rtm_token, 'agora-login');
+  assert.deepEqual(await controller.credentials({ provider: 'stream', data: { user_id: '1001' } }), { user_token: 'stream-login' });
+  await assert.rejects(controller.credentials({ provider: 'other', data: { user_id: '1001' } }), /isn't set up for/);
+  assert.equal(timeline.getSnapshot().at(-1)?.tone, 'bad');
+  release();
+  await connecting;
+});
+
+test("End as backend uses the call's own provider, whatever the form names by then", async () => {
+  const session = new DemoSession('1001');
+  session.update({ backendMode: 'stream' });
+  const ended: unknown[][] = [];
+  const controller = new CallController(() => session, {
+    connect: async () => ({}), credentials: async () => ({}), call: async () => ({}),
+    endCall: async (...sent) => { ended.push(sent); return {}; },
+  }, new DemoTimeline(), new InspectorController(), {
+    connect: async () => ({ type: 'no_data', error: { code: 'INVALID_CONFIGURATION', message: 'Unused.', providerCode: null } }),
+    disconnect: async () => ({ type: 'accepted' }), shutdown: () => {}, handlePush: () => true,
+    call: () => ({ context: {}, state: () => ({}) }) as unknown as CallHandle,
+  });
+  const call = { callId: 'stream-call', context: { call: { provider: 'stream', providerData: { peer_id: '1002', stream_call_type: 'default' } } } } as unknown as CallHandle;
+  await controller.endAsBackend(call);
+  // A Stream call goes on after the form changes to Agora: its end still goes to Stream's backend.
+  session.update({ backendMode: 'agora' });
+  await controller.endAsBackend(call);
+  assert.deepEqual(ended, [
+    ['stream', 'stream-call', { peer_id: '1002', stream_call_type: 'default' }],
+    ['stream', 'stream-call', { peer_id: '1002', stream_call_type: 'default' }],
+  ]);
+});
