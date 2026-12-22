@@ -86,3 +86,8 @@ export function providerFor(mode: BackendMode): DemoProvider {
     case 'stream': return streamDemoProvider;
   }
 }
+
+/** The provider with this SDK code, as a call names it, or null if the test app has none. */
+export function providerOfCode(code: string): DemoProvider | null {
+  return [agoraDemoProvider, streamDemoProvider].find((provider) => provider.code === code) ?? null;
+}

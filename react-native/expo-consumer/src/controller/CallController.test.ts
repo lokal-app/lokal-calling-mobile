@@ -223,3 +223,26 @@ test("a token request is answered from its own provider's setup, never another's
   release();
   await connecting;
 });
+
+test("End as backend uses the call's own provider, whatever the form names by then", async () => {
+  const session = new DemoSession('1001');
+  session.update({ backendMode: 'stream' });
+  const ended: unknown[][] = [];
+  const controller = new CallController(() => session, {
+    connect: async () => ({}), credentials: async () => ({}), call: async () => ({}),
+    endCall: async (...sent) => { ended.push(sent); return {}; },
+  }, new DemoTimeline(), new InspectorController(), {
+    connect: async () => ({ type: 'no_data', error: { code: 'INVALID_CONFIGURATION', message: 'Unused.', providerCode: null } }),
+    disconnect: async () => ({ type: 'accepted' }), shutdown: () => {}, handlePush: () => true,
+    call: () => ({ context: {}, state: () => ({}) }) as unknown as CallHandle,
+  });
+  const call = { callId: 'stream-call', context: { call: { provider: 'stream', providerData: { peer_id: '1002', stream_call_type: 'default' } } } } as unknown as CallHandle;
+  await controller.endAsBackend(call);
+  // A Stream call goes on after the form changes to Agora: its end still goes to Stream's backend.
+  session.update({ backendMode: 'agora' });
+  await controller.endAsBackend(call);
+  assert.deepEqual(ended, [
+    ['stream', 'stream-call', { peer_id: '1002', stream_call_type: 'default' }],
+    ['stream', 'stream-call', { peer_id: '1002', stream_call_type: 'default' }],
+  ]);
+});

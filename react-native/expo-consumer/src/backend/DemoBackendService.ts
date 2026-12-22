@@ -1,5 +1,5 @@
 import { callingSettings, type DemoSettings } from '../data/DemoSettings.ts';
-import { providerFor, type ProviderKeys } from '../providers/DemoProvider.ts';
+import { providerFor, providerOfCode, type ProviderKeys } from '../providers/DemoProvider.ts';
 
 type CredentialRequest = { provider?: unknown; data?: Record<string, unknown> };
 export type BackendDependencies = ProviderKeys & {
@@ -34,9 +34,13 @@ export class DemoBackendService {
     return provider.backend.credentials(setup, data, this.dependencies);
   }
 
-  /** Ends the call as the backend does, and returns what it sent. */
-  async endCall(setup: DemoSettings, callId: string, providerData: Record<string, unknown>) {
-    const provider = providerFor(setup.backendMode);
+  /**
+   * Ends the call as the backend does, and returns what it sent. `providerCode` is the call's own provider: the form
+   * may name another by then.
+   */
+  async endCall(providerCode: string, callId: string, providerData: Record<string, unknown>) {
+    const provider = providerOfCode(providerCode);
+    if (!provider) throw new Error(`The test app has no backend for ${providerCode}.`);
     if (!provider.backend.endCall) throw new Error(`The ${provider.name} backend can't end a call.`);
     return provider.backend.endCall(callId, providerData, this.dependencies);
   }

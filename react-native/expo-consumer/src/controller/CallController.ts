@@ -167,10 +167,13 @@ export class CallController {
   releaseOutgoing(callId: string): void { this.outgoing.delete(callId); }
   sameAsStarted(handle: CallHandle): boolean { return this.lastStarted === handle; }
   hangupLast = async () => this.lastStarted?.hangup();
-  /** Plays the backend ending the call: the SDK should end it with ENDED_BY_SERVER on both phones. */
+  /**
+   * Plays the backend ending the call: the SDK should end it with ENDED_BY_SERVER on both phones. The backend is the
+   * call's own provider's, whatever the form names by then.
+   */
   endAsBackend = async (call: CallHandle) => {
     if (!this.backend.endCall) throw new Error("This backend can't end a call.");
-    return this.backend.endCall(this.session().getSnapshot(), call.callId, call.context.call.providerData);
+    return this.backend.endCall(call.context.call.provider, call.callId, call.context.call.providerData);
   };
 
   handleLastPush = async () => {

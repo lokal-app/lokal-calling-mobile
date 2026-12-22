@@ -4,14 +4,14 @@ What the Stream provider needs from the backend. This guide covers the ring time
 
 ## Ring time
 
-**Set the call type's ring times in Stream above the SDK's own.** In Stream's dashboard, on the call type your calls use, set both ring times to more than the SDK's ring timeout plus its audio connection timeout:
+**Set the call type's ring times in Stream above the SDK's own.** In Stream's dashboard, on the call type your calls use, set both ring times to more than the SDK's call step timeout, its ring timeout and its audio connection timeout together:
 
 | Stream's setting | Must be more than |
 |---|---|
-| `auto_cancel_timeout_ms` | `incoming_call_ring_timeout_millis` + `call_media_connection_timeout_millis` |
+| `auto_cancel_timeout_ms` | `call_step_timeout_millis` + `incoming_call_ring_timeout_millis` + `call_media_connection_timeout_millis` |
 | `incoming_call_timeout_ms` | the same |
 
-With the SDK's defaults that is more than 50 s (30 s + 20 s). 60 s is a good value. Stream's own default is 15 s, which is too short. The two SDK settings come from the connect data's `settings`: see [Integrating the SDK](integrating-the-sdk.md).
+With the SDK's defaults that is more than 60 s (10 s + 30 s + 20 s). 70 s is a good value. Stream's own default is 15 s, which is too short. The call step timeout is in the sum because Stream can start ringing before the caller's request to ring comes back, and the SDK's ring timer starts only then. The three SDK settings come from the connect data's `settings`: see [Integrating the SDK](integrating-the-sdk.md).
 
 **Why.** Two timers watch a ringing call. The SDK has its own, from the connect data, the same for every provider. Stream's SDK has another, from the call type. Stream's timer treats a call as still ringing until the caller's audio has joined, and it leaves the call when its time runs out, even in the middle of joining. So a call answered shortly before Stream's time ends is dropped. With Stream's time above the SDK's, the SDK's timers always end the call first and Stream's timer never fires.
 
@@ -24,7 +24,7 @@ With the SDK's defaults that is more than 50 s (30 s + 20 s). 60 s is a good val
 
 **Android and iOS differ.** An Android caller sends the ring time with each call it creates, so its calls are right even when the dashboard is not. An iPhone caller can't: Stream's iOS SDK takes no ring time when it creates a call, and setting it afterwards would delay every ring by about a second. So calls from an iPhone follow the dashboard alone.
 
-**If you change the SDK's timeouts,** check the dashboard value again. Raising `incoming_call_ring_timeout_millis` or `call_media_connection_timeout_millis` past Stream's ring times brings the dropped calls back for iPhone callers.
+**If you change the SDK's timeouts,** check the dashboard value again. Raising `call_step_timeout_millis`, `incoming_call_ring_timeout_millis` or `call_media_connection_timeout_millis` past Stream's ring times brings the dropped calls back for iPhone callers.
 
 ## Dropped connections
 

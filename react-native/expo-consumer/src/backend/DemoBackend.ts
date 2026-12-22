@@ -21,8 +21,8 @@ export class DemoBackend {
     const callId = tokenCallId(request.data);
     return this.exchange('Credentials', { setup, request }, () => this.service.credentials(setup, request), callId);
   }
-  endCall(setup: DemoSettings, callId: string, providerData: JsonObject): Promise<JsonObject> {
-    return this.exchange('End call', { callId }, () => this.service.endCall(setup, callId, providerData), callId);
+  endCall(providerCode: string, callId: string, providerData: JsonObject): Promise<JsonObject> {
+    return this.exchange('End call', { provider: providerCode, callId }, () => this.service.endCall(providerCode, callId, providerData), callId);
   }
 
   private async exchange(title: string, input: object, operation: () => Promise<JsonObject>, callId?: string): Promise<JsonObject> {

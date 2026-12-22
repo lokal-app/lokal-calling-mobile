@@ -18,7 +18,8 @@ import kotlinx.serialization.json.contentOrNull
  * user when they first connect, so both users must have signed in once before one can ring the other.
  */
 internal class StreamBackend(private val tokens: StreamTokens) : DemoBackend {
-    override val capabilities = BackendCapabilities(endsCalls = true)
+    // Ending a call needs the secret, for the server's token. Tokens typed by hand can still make calls without it.
+    override val capabilities get() = BackendCapabilities(endsCalls = tokens.configurationError == null)
     override val configurationError: String? get() = tokens.configurationError
     override val setupGuide = SetupGuide(
         steps = listOf(

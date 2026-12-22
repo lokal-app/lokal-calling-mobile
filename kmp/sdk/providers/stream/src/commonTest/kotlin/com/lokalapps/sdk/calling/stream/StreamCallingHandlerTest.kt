@@ -116,9 +116,10 @@ class StreamCallingHandlerTest {
         }
     }
 
-    @Test fun streamIsAskedToRingForLongerThanTheHandlersOwnTimers() = streamTest(CallingSettings(incomingCallRingTimeoutMillis = 5_000, callMediaConnectionTimeoutMillis = 4_000)) { f ->
+    @Test fun streamIsAskedToRingForLongerThanTheHandlersOwnTimers() = streamTest(CallingSettings(callStepTimeoutMillis = 3_000, incomingCallRingTimeoutMillis = 5_000, callMediaConnectionTimeoutMillis = 4_000)) { f ->
         f.handler.startCall("call-ring-time", callData); runCurrent()
-        assertEquals(9_000, f.stream.rings.single().ringMillis)
+        // The ring request's own time, the ring and the audio join.
+        assertEquals(12_000, f.stream.rings.single().ringMillis)
     }
 
     @Test fun anUnansweredCallEndsNoAnswerAndIsWithdrawn() = streamTest(CallingSettings(incomingCallRingTimeoutMillis = 5_000)) { f ->
@@ -430,6 +431,20 @@ class StreamCallingHandlerTest {
         assertEquals(listOf("call-78"), told)
     }
 
+    @Test fun aLateAnswerAboutAPushedCallThatAlreadyRangHereChangesNothing() = streamTest { f ->
+        val told = mutableListOf<String>()
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { f.handler.pushedCallsNotRinging.collect { told += it } }
+        val answering = CompletableDeferred<Unit>().also { f.stream.lookupGate = it }
+        f.handler.receivePush(push("ring", "call-87")); runCurrent()
+        // Stream's own ring comes first. Stream's answer, which comes after, says the call isn't ringing.
+        f.stream.events.onRing(ring("call-87")); runCurrent()
+        assertEquals(1, f.incoming.size)
+        answering.complete(Unit); runCurrent()
+        assertEquals(emptyList(), told)
+        assertEquals(emptyList(), f.stream.leaves)
+        assertEquals(CallPhase.INCOMING, assertIs<ProviderCallState.Ongoing>(f.incoming.single().state.value).phase)
+    }
+
     @Test fun aRingPushThatExpiredBeforeStreamConnectedDoesNotRing() = streamTest { f ->
         f.stream.events.onDisconnected(null); runCurrent()
         f.stream.stillRinging["call-76"] = ring("call-76")
@@ -658,8 +673,10 @@ private class RecordingTransport : StreamTransport {
     val asked = mutableListOf<StreamCallRef>()
     /** Calls Stream can't be asked about. */
     val lookupFails = mutableSetOf<String>()
+    var lookupGate: CompletableDeferred<Unit>? = null
     override suspend fun ringing(call: StreamCallRef): StreamRingAnswer {
         asked += call
+        lookupGate?.await()
         if (call.id in lookupFails) return StreamRingAnswer.Unknown
         return stillRinging[call.id]?.let { StreamRingAnswer.Ringing(it) } ?: StreamRingAnswer.Over
     }

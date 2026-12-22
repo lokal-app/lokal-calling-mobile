@@ -105,8 +105,7 @@ test("the Stream backend ends a call with a custom event from its own user", asy
   const service = new DemoBackendService({ appId: 'test-app', token: () => 'agora-token',
     stream: { apiKey: 'made-up-api-key', token: () => 'user-token', serverToken: () => 'made-up-server-token' },
     post: async (url, headers, body) => { sent.push({ url, headers, body: JSON.parse(body) }); return { status: 201, body: '{}' }; } });
-  const setup = { ...defaultSettings('1001'), backendMode: 'stream' as const };
-  const event = await service.endCall(setup, 'rn-test-call', { peer_id: '1002', stream_call_type: 'audio_room' });
+  const event = await service.endCall('stream', 'rn-test-call', { peer_id: '1002', stream_call_type: 'audio_room' });
   assert.deepEqual(sent.map((it) => it.url), [
     'https://video.stream-io-api.com/api/v2/users?api_key=made-up-api-key',
     'https://video.stream-io-api.com/api/v2/video/call/audio_room/rn-test-call/event?api_key=made-up-api-key',
@@ -123,7 +122,7 @@ test("a refusal from Stream fails the end, and Agora's backend can't end a call"
   const service = new DemoBackendService({ appId: 'test-app', token: () => 'agora-token',
     stream: { apiKey: 'made-up-api-key', token: () => 'user-token', serverToken: () => 'made-up-server-token' },
     post: async () => ({ status: 403, body: 'refused' }) });
-  const setup = { ...defaultSettings('1001'), backendMode: 'stream' as const };
-  await assert.rejects(service.endCall(setup, 'rn-test-call', {}), /Stream answered 403 to users: refused/);
-  await assert.rejects(service.endCall({ ...setup, backendMode: 'agora' }, 'rn-test-call', {}), /Agora backend can't end a call/);
+  await assert.rejects(service.endCall('stream', 'rn-test-call', {}), /Stream answered 403 to users: refused/);
+  await assert.rejects(service.endCall('agora', 'rn-test-call', {}), /Agora backend can't end a call/);
+  await assert.rejects(service.endCall('other', 'rn-test-call', {}), /no backend for other/);
 });

@@ -228,9 +228,12 @@ internal class StreamCallingHandler(
         call.work = scope.launch {
             call.ringRequested = true
             // The ring time sent is only Stream's backstop: this handler's ring and connect timers end the call first.
+            // Stream may start ringing before this request returns, and the handler's ring timer starts only then,
+            // so the request's own time is part of it.
             var answered = false
+            val backstop = settings.callStepTimeoutMillis + settings.incomingCallRingTimeoutMillis + settings.callMediaConnectionTimeoutMillis
             val error = withTimeoutOrNull(settings.callStepTimeoutMillis) {
-                login.stream.ring(call.ref, payload.peerId, custom, settings.incomingCallRingTimeoutMillis + settings.callMediaConnectionTimeoutMillis)
+                login.stream.ring(call.ref, payload.peerId, custom, backstop)
                     .also { answered = true }
             }
             // The other phone may have answered, or the call ended, before the request came back or ran out of time.
@@ -329,6 +332,9 @@ internal class StreamCallingHandler(
                 }
                 val answer = login.stream.ringing(ref)
                 if (session !== login) return@launch
+                // Stream's own ring may have come first, and the call may be answered or over by now. Then it is this
+                // handler's already: nothing is taken down, and its audio isn't left.
+                if (current?.context?.callId == ref.id || ref.id in finishedCallIds) return@launch
                 val invitation = when (answer) {
                     is StreamRingAnswer.Ringing -> answer.invitation
                     StreamRingAnswer.Over -> {

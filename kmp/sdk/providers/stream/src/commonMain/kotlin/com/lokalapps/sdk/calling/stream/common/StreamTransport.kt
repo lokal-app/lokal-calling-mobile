@@ -92,7 +92,7 @@ internal interface StreamTransport {
     /**
      * Creates [call] and rings [peerId]. [custom] is stored on the call for the other phone.
      * [ringMillis] is how long Stream itself may keep the call ringing, on both phones. Stream's own ring timer
-     * leaves a call even while it joins, so the handler asks for longer than its own ring and connect times.
+     * leaves a call even while it joins, so the handler asks for its own ring and connect times plus the time this request may take.
      * Android sends it with the call. iOS can't, and relies on the call type's ring times in Stream.
      */
     suspend fun ring(call: StreamCallRef, peerId: String, custom: JsonObject, ringMillis: Long): CallingError?
