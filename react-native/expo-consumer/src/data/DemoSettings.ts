@@ -1,4 +1,6 @@
-export type BackendMode = 'agora' | 'agora-strict';
+/** Which provider the demo calls through. Saved across restarts. */
+export type BackendMode = 'agora' | 'stream';
+export const BACKEND_MODES: readonly (readonly [BackendMode, string])[] = [['agora', 'Agora'], ['stream', 'Stream']];
 export type TokenAnswer = 'fresh' | 'nothing' | 'invalid' | 'error';
 export type CancelReason = 'cancelled' | 'answered_elsewhere' | 'no_answer' | null;
 /** The backend's `call_step_mode`. */
@@ -24,9 +26,9 @@ export type DemoSettings = {
   rtcToken: string;
   /** The channel for calls made with manual tokens. Empty: a new room for each call. */
   channel: string;
-  failUsers: boolean;
-  failTokens: boolean;
-  failRooms: boolean;
+  /** Stream's credentials. */
+  streamApiKey: string;
+  streamUserToken: string;
   pushName: boolean;
   pushPhoto: boolean;
   cancelReason: CancelReason;
@@ -36,6 +38,11 @@ export type DemoSettings = {
   stepReply: StepReply;
   stepDelaySeconds: number;
 };
+
+/** No credentials, for every provider: what a newly chosen user or provider starts with. */
+export const NO_CREDENTIALS = { appId: '', rtmToken: '', rtcToken: '', streamApiKey: '', streamUserToken: '' } as const;
+/** The settings the credentials screen can edit. */
+export type CredentialKey = keyof typeof NO_CREDENTIALS | 'channel';
 
 export const LIFETIMES = [3600, 300, 120, 60] as const;
 
@@ -48,7 +55,7 @@ export function defaultSettings(userId: string): DemoSettings {
   return {
     userId, userName: `User ${userId}`, partnerId: '', backendMode: 'agora', lifetime: 3600,
     tokenAnswer: 'fresh', renewalLifetime: null, manualCredentials: false,
-    appId: '', rtmToken: '', rtcToken: '', channel: '', failUsers: false, failTokens: false, failRooms: false,
+    ...NO_CREDENTIALS, channel: '',
     pushName: true, pushPhoto: true, cancelReason: 'cancelled',
     stepHandler: false, stepMode: 'parallel', stepReply: 'go', stepDelaySeconds: 3,
   };

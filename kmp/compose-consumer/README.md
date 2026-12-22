@@ -51,6 +51,15 @@ AGORA_APP_ID=your_agora_app_id
 AGORA_APP_CERTIFICATE=your_agora_app_certificate
 ```
 
+For Stream, add your own Stream app's API key and secret to the same file:
+
+```properties
+STREAM_API_KEY=your_stream_api_key
+STREAM_API_SECRET=your_stream_api_secret
+```
+
+Stream's keys are optional too: the demo builds without them, and its credentials screen then asks for an API key and a user token. Both devices must use the same Stream app. The secret is compiled into every demo build, Release included, and can be extracted from the app, as Agora's certificate can: use a test Stream app, and share a build only if you accept that. [The Stream guide](../sdk/docs/stream.md) has the ring time to set in Stream's dashboard.
+
 This shared credential file is ignored by Git and the React Native test app reads it too. Keep Android `sdk.dir` in this demo's own `local.properties`; no Agora entries belong there. Both devices must use the same Agora project, with RTC and Signaling enabled, and select different demo users. No platform chooses a default user.
 
 ## Test users
@@ -67,7 +76,7 @@ Token serialization, signing-key derivation, and credential-request handling liv
 
 ## Providers
 
-The demo is written for any calling provider. Everything a provider decides is in one class per provider, under `shared/.../providers/`: its setup fields, how it makes tokens and answers the SDK's token requests, the data `connect()` and `call()` send, the ring push's data, how long a call rings, and how to read a call's partner. The rest of the demo (users, screens, Inspector, timeline, pushes, smoke tests) reaches a provider only through `DemoProvider`. There are two, both on the SDK's Agora provider: **Agora** (`providers/agora/AgoraDemoProvider.kt`) and **Agora · strict backend** (`StrictAgoraProvider.kt`). The strict one behaves like a stricter provider: each user must be created first (on each phone; it keeps them in memory until the app restarts), every backend job takes about a second, each call gets its own room (a fresh channel and token), its only credential is a session token, and nothing can be typed by hand or given a lifetime. The Inspector's State tab has its **Backend switches**, to make user creation, token issuing or room making fail and try Retry. Its **Play game sound** button loops a game's music (on Android with the game usage; on iOS through an `AVAudioEngine` that leaves the audio session alone), to hear how a call meets an app's own sound. The user screen shows a **Provider** picker; both phones must pick the same one, and the choice is saved with the last user.
+The demo is written for any calling provider. Everything a provider decides is in one class per provider, under `shared/.../providers/`: its setup fields, how it makes tokens and answers the SDK's token requests, the data `connect()` and `call()` send, the ring push's data, how long a call rings, and how to read a call's partner. The rest of the demo (users, screens, Inspector, timeline, pushes, smoke tests) reaches a provider only through `DemoProvider`. There are two: **Agora** (`providers/agora/AgoraDemoProvider.kt`) and **Stream** (`providers/stream/StreamDemoProvider.kt`). The Inspector's State tab has a **Play game sound** button, which loops a game's music (on Android with the game usage; on iOS through an `AVAudioEngine` that leaves the audio session alone), to hear how a call meets an app's own sound. The user screen shows a **Provider** picker; both phones must pick the same one, and the choice is saved with the last user.
 
 **The provider's backend.** The demo has no backend; each provider's `DemoBackend` plays it in the app: whether a user exists or needs creating, issuing credentials (and answering the SDK's token requests), and preparing a call, such as making a room. Every job may take time and fail. The credentials screen lists them as **Backend steps** (Retry on a failure, Create for a missing user), each job is in the timeline as a `backend` entry (filter **Backend**), and the provider's capabilities decide which controls show: user creation, token lifetimes, typing tokens by hand, invalid-token answers, and call preparation. Agora's backend needs no user setup and no room, and signs tokens locally, so its steps finish at once.
 

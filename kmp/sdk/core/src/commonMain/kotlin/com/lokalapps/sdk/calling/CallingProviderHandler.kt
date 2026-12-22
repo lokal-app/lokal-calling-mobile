@@ -38,6 +38,13 @@ public interface CallingProviderHandler {
     public val backendMessages: Flow<JsonObject> get() = emptyFlow()
 
     /**
+     * IDs of pushed calls that turned out not to ring, each once. For a provider that can't ring from the push
+     * alone and asks its vendor first: when the vendor says the call is over, the provider says so here. Core then
+     * takes down what the platform showed for the push, such as iOS's call screen, instead of letting it ring on.
+     */
+    public val pushedCallsNotRinging: Flow<String> get() = emptyFlow()
+
+    /**
      * Starts an outgoing attempt and returns it at once, in [CallPhase.PREPARING].
      * Leave PREPARING once the call request has been sent to the other side.
      * Setup continues inside the provider; any failure, including an invalid payload, arrives as
@@ -133,6 +140,11 @@ public interface ProviderCall {
      */
     public suspend fun setOnHold(onHold: Boolean): CommandResult =
         CommandResult.Rejected(CallingError(CallingErrorCode.PROVIDER_FAILURE, "This provider can't hold calls."))
+    /**
+     * True when the call's microphone keeps recording while the call is on hold, because the provider can only
+     * mute it. Core then doesn't take the call's own recording for another app's when it decides to resume.
+     */
+    public val recordsWhileOnHold: Boolean get() = false
     // Optional features will be nullable properties with a default of null, so existing providers keep compiling.
 }
 

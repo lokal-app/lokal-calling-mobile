@@ -75,6 +75,7 @@ subprojects {
         inputs.file(rootDir.resolve("../../react-native/lokal-calling-expo-sdk/test-fixtures/backend-json.json")).withPathSensitivity(PathSensitivity.NONE)
         inputs.file(rootDir.resolve("docs/backend-contract.md")).withPathSensitivity(PathSensitivity.NONE)
         inputs.file(rootDir.resolve("docs/receiving-calls.md")).withPathSensitivity(PathSensitivity.NONE)
+        inputs.file(rootDir.resolve("docs/stream.md")).withPathSensitivity(PathSensitivity.NONE)
     }
     plugins.withId("maven-publish") {
         extensions.configure<PublishingExtension> {

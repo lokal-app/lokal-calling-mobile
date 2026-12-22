@@ -99,6 +99,10 @@ class FakeCallingProvider(
     override val incomingCalls: SharedFlow<ProviderCall> = invitations.asSharedFlow()
     private val forApp = MutableSharedFlow<JsonObject>(extraBufferCapacity = Channel.UNLIMITED)
     override val backendMessages: SharedFlow<JsonObject> = forApp.asSharedFlow()
+    private val notRinging = MutableSharedFlow<String>(extraBufferCapacity = Channel.UNLIMITED)
+    override val pushedCallsNotRinging: SharedFlow<String> = notRinging.asSharedFlow()
+    /** The vendor says the pushed call [callId] is over, so it won't ring. */
+    fun pushedCallIsOver(callId: String) { notRinging.tryEmit(callId) }
     /** The app's backend sends the app [body] through this provider. */
     fun backendSends(body: JsonObject) { forApp.tryEmit(body) }
 
@@ -182,6 +186,8 @@ class FakeProviderCall internal constructor(
 ) : ProviderCall {
     private val mutable = MutableStateFlow(initial)
     override val state: StateFlow<ProviderCallState> = mutable.asStateFlow()
+    /** Set to stand in for a provider that can only mute its microphone on hold. */
+    override var recordsWhileOnHold = false
     val finished get() = mutable.value !is ProviderCallState.Ongoing
     val phase get() = (mutable.value as? ProviderCallState.Ongoing)?.phase
     var lastRejectReason: RejectReason? = null

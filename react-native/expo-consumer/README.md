@@ -1,6 +1,6 @@
 # RN Calling demo
 
-This Expo app consumes `@lokal-dev/react-native-calling` and follows the CMP demo’s screens and Inspector. The CMP demo stays unchanged. Agora is the only calling provider.
+This Expo app consumes `@lokal-dev/react-native-calling` and follows the CMP demo’s screens and Inspector. The CMP demo stays unchanged. It has two calling providers, Agora and Stream. The Users screen picks one, and both phones must pick the same.
 
 Application logic, models, backend code, plugins and tests use TypeScript (`.ts`). React views use `.tsx`.
 
@@ -13,7 +13,9 @@ Application logic, models, backend code, plugins and tests use TypeScript (`.ts`
 | `src/data` | Test users, partner choices and backend test settings. |
 | `src/navigation` | Users, credentials, connecting, lobby and call routes; back handling. |
 | `src/presentation` | Call phase, outcome and duration formatting. |
-| `src/providers/agora` | Default SDK documents and token-answer scenarios. |
+| `src/providers` | The seam between the app and a provider (`DemoProvider.ts`), the default SDK documents and the token-answer scenarios. |
+| `src/providers/agora` | Agora's data, token signing and backend steps. |
+| `src/providers/stream` | Stream's data, token signing and backend steps. `StreamDocuments.ts` holds every JSON shape. |
 | `src/push` | Headless JS push simulation. |
 | `src/sdk` | SDK startup, event recording and editable JSON documents. |
 | `src/storage` | Saved users, partners and the last connected identity. |
@@ -34,12 +36,16 @@ Choose a built-in or custom user, review generated or manual credentials, and co
 
 The Inspector stays available on every screen:
 
-- **Timeline:** All, Events, Commands, Logs, Tokens, Backend, State, This call and Errors filters; UTC milliseconds, call groups, summaries, expandable raw payloads, Copy, Copy all and Clear. The last 500 entries are kept. Token rows pair requests with answers; backend rows pair submitted input with output or an error. Recording also runs during headless JS.
+- **Timeline:** All, Events, Commands, Logs, Tokens, Backend, State, This call and Errors filters, and a **Stream's own** chip that adds the lines of Stream's own library; UTC milliseconds, call groups, summaries, expandable raw payloads, Copy, Copy all and Clear. The last 1000 entries are kept, and Stream's last 3000 apart from them, so they don't push the SDK's out. A log line starts with its tag, as `<tag>`. A message from the backend is recorded as `backend message`. Token rows pair requests with answers; backend rows pair submitted input with output or an error. Recording also runs during headless JS.
 - **State:** exact connection, call state/context/caller, last connect and call input/output with timestamps, provider reports and permissions. Raw cards can be hidden or copied and highlight changes for three seconds.
 - **Test data:** view, edit, format, validate, save and reset connect data, call data and token answers. Modified documents apply from the next operation. Call IDs remain fresh.
-- **Scenarios:** token lifetime and renewal answers (fresh, empty, invalid or error), strict backend user/token/room failures, push caller name/photo, cancel-push outcome, concurrent microphone requests, full-screen permission, SDK shutdown, disconnect during a call, last JS push and stale call handles.
+- **Scenarios:** token lifetime and renewal answers (fresh, empty, invalid or error), push caller name/photo, cancel-push outcome, concurrent microphone requests, full-screen permission, SDK shutdown, disconnect during a call, last JS push and stale call handles.
 
-Both modes create a fresh room for every call and pass it to the recipient in the invitation. There is no channel to type or match between phones. Strict mode also requires created users and shows backend steps and retry actions. Both modes use Agora. Channel-scoped manual RTC tokens can use an explicit `provider_data.channel` in the Inspector’s Call data; omitting it retains the automatically generated room.
+The Users screen offers two providers, Agora and Stream. The credentials screen shows the backend's steps, with Retry when one fails.
+
+**Agora.** The demo creates a fresh room for every call and passes it to the recipient in the invitation. There is no channel to type or match between phones. Channel-scoped manual RTC tokens can use an explicit `provider_data.channel` in the Inspector’s Call data; omitting it retains the automatically generated room.
+
+**Stream.** The demo signs one user token for each user. A call needs nothing made first: its ID in Stream is the call's own ID. Stream creates a user when they first sign in, so connect both users once before one calls the other. User IDs go as text, where Agora's go as numbers. Calls use Stream's `default` call type. The call screen's **End as backend** plays the backend ending the call: it sends the call a custom event through Stream's server API, and both phones should end with `ENDED_BY_SERVER`. Set its ring times in Stream's dashboard as the [Stream guide](../../kmp/sdk/docs/stream.md) says, or calls answered late are dropped. Stream's JSON is not agreed with the backend yet. `src/providers/stream/StreamDocuments.ts` and the `stream` section of the package's `test-fixtures/backend-json.json` hold it, and `BackendJsonFixture.test.ts` fails when the two differ.
 
 While typing, the header becomes compact and the fixed SDK status strip and closed Inspector preview are hidden. They return when the keyboard closes. An open Inspector fits above the keyboard.
 
@@ -53,9 +59,9 @@ This demo supplies simulated push delivery only. Real FCM and PushKit consumer i
 
 ## Run
 
-The build reads `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE` from the workspace-root `local.properties`, just like CMP. Expo config generates an ignored `LocalAgoraConfig.generated.ts`; do not commit it. Missing keys build an app that reports the setup error when generating credentials; malformed values stop the build without printing them. `DEMO_KEYS_FILE=/path/to/test.properties` selects another file.
+The build reads `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE`, and `STREAM_API_KEY` and `STREAM_API_SECRET`, from the workspace-root `local.properties`, just like CMP. Expo config generates the ignored `LocalAgoraConfig.generated.ts` and `LocalStreamConfig.generated.ts`; do not commit them. One provider's keys are enough to test that provider. Missing keys build an app that reports the setup error when generating credentials; malformed Agora values stop the build without printing them. `DEMO_KEYS_FILE=/path/to/test.properties` selects another file.
 
-All demo builds deliberately embed the test project's Agora certificate. It is extractable from the app, including Release builds. This matches CMP's demo approach; production consumers should issue tokens on their own backend.
+All demo builds deliberately embed the test project's Agora certificate and Stream API secret. They are extractable from the app, including Release builds. This matches CMP's demo approach; production consumers should issue tokens on their own backend.
 
 From this directory:
 
@@ -63,7 +69,7 @@ From this directory:
 npm run android
 ```
 
-Development builds need Metro, with `adb reverse tcp:8081 tcp:8081` for a connected Android device. There is no token server and no port 8790 to forward. Each device selects a different user on the same Agora project.
+Development builds need Metro, with `adb reverse tcp:8081 tcp:8081` for a connected Android device. There is no token server and no port 8790 to forward. Each device selects the same provider and a different user.
 
 For a standalone Android APK:
 
@@ -105,6 +111,6 @@ From the parent directory:
 npm --workspace @lokal-dev/react-native-calling test
 ```
 
-Tests cover saved identities, reconnect races, cancelled room preparation, edited JSON, token-answer modes, strict user creation/failure/retry, local credentials without HTTP or Node globals, simulated push payloads and relay parsing, timeline filtering and lossless export. Tests use dummy keys.
+Tests cover saved identities, reconnect races, cancelled room preparation, edited JSON, token-answer modes, failed credentials and retry, Stream's data against the backend JSON fixture, local credentials without HTTP or Node globals, simulated push payloads and relay parsing, timeline filtering and lossless export. Tests use dummy keys.
 
-The demo has no HTTP backend routes. `src/backend` simulates backend operations on the phone, including per-process strict-mode user creation, delays, failure switches and new rooms per call.
+The demo has no HTTP backend routes. `src/backend` simulates backend operations on the phone: connect data, token answers and a new room per call.

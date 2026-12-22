@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DemoTimeline, keepsEntry, TIMELINE_LIMIT, timelineText, utcTime } from './DemoTimeline.ts';
+import { DemoTimeline, isVendorTag, keepsEntry, mergedEntries, taggedMessage, TIMELINE_LIMIT, timelineText, utcTime, VENDOR_LIMIT } from './DemoTimeline.ts';
 
 test('filters keep token/backend failures in their category and in Errors', () => {
   const timeline = new DemoTimeline();
@@ -45,4 +45,30 @@ test('recorded payloads remain snapshots when their source object changes', () =
   timeline.record('state', 'call', source);
   source.state.phase = 'IN_CALL';
   assert.deepEqual(timeline.getSnapshot()[0].data, { state: { phase: 'OUTGOING' } });
+});
+
+test("Stream's own lines are kept apart, and merge back in the order they came", () => {
+  const timeline = new DemoTimeline();
+  timeline.record('log', 'i', 'first');
+  timeline.record('log', 'd', taggedMessage('Stream/Call', 'vendor line'), undefined, { vendor: isVendorTag('Stream/Call') });
+  timeline.record('log', 'i', taggedMessage('LokalCalling', 'last'), undefined, { vendor: isVendorTag('LokalCalling') });
+  assert.deepEqual(timeline.getSnapshot().map((entry) => entry.summary), ['first', '<LokalCalling> last']);
+  assert.deepEqual(timeline.getVendorSnapshot().map((entry) => entry.summary), ['<Stream/Call> vendor line']);
+  assert.equal(timeline.getVendorSnapshot()[0].vendor, true);
+  assert.deepEqual(mergedEntries(timeline.getSnapshot(), timeline.getVendorSnapshot()).map((entry) => entry.id), [1, 2, 3]);
+  assert.equal(isVendorTag('Stream'), true);
+  assert.equal(isVendorTag('StreamLike'), false);
+  assert.equal(isVendorTag(null), false);
+  assert.equal(taggedMessage(null, 'plain'), 'plain');
+});
+
+test("Stream's own lines have their own limit, never push the SDK's out, and go on Clear", () => {
+  const timeline = new DemoTimeline();
+  timeline.record('event', 'incoming_call', {});
+  for (let i = 0; i <= VENDOR_LIMIT; i++) timeline.record('log', 'd', String(i), undefined, { vendor: true });
+  assert.equal(timeline.getSnapshot().length, 1);
+  assert.equal(timeline.getVendorSnapshot().length, VENDOR_LIMIT);
+  assert.equal(timeline.getVendorSnapshot()[0].data, '1');
+  timeline.clear();
+  assert.equal(timeline.getVendorSnapshot().length, 0);
 });

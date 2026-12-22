@@ -197,6 +197,23 @@ class CallPushTest {
         return runtime to alerts
     }
 
+    @Test fun aPushedCallItsProviderSaysIsOverEndsOnThePlatform() = runTest {
+        val alerts = PushAlerts()
+        val runtime = CallingRuntime(backgroundScope, FakeMicrophone(), incomingAlerts = { alerts }, wallMillis = { now })
+        val provider = FakeCallingProvider(backgroundScope).also { runtime.register(it) }
+        runtime.handlePush(ring.toData()); runCurrent()
+        provider.pushedCallIsOver("call-1"); runCurrent()
+        assertEquals(listOf("ring push call-1, expired=false", "not ringing call-1"), alerts.heard)
+    }
+
+    @Test fun aCallWithNoPushThatItsProviderSaysIsOverChangesNothing() = runTest {
+        val alerts = PushAlerts()
+        val runtime = CallingRuntime(backgroundScope, FakeMicrophone(), incomingAlerts = { alerts }, wallMillis = { now })
+        val provider = FakeCallingProvider(backgroundScope).also { runtime.register(it) }
+        provider.pushedCallIsOver("call-9"); runCurrent()
+        assertEquals(emptyList(), alerts.heard)
+    }
+
     @Test fun aRingPushThatCantRingEndsAtOnceOnThePlatform() = runTest {
         // The app doesn't include the provider.
         val (unregistered, first) = heard(registered = false)

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { defaultSettings } from '../../data/DemoSettings.ts';
-import { TestDocuments } from '../../sdk/TestDocuments.ts';
+import { defaultSettings } from '../data/DemoSettings.ts';
+import { TestDocuments } from '../sdk/TestDocuments.ts';
 import { answerTokens } from './TokenAnswers.ts';
 
 test('token tests can give no tokens, invalid tokens or an error without calling the backend', async () => {

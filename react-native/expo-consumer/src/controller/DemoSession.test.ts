@@ -68,3 +68,10 @@ test('the user this phone last connected as cannot be removed', () => {
   assert.throws(() => session.removeUser('2001'), /Connect as another user/);
   assert.ok(session.users.has('2001'));
 });
+
+test('a saved Stream choice is restored, and an unknown one falls back to Agora', () => {
+  const saved = new DemoSession('1001');
+  saved.update({ backendMode: 'stream' });
+  assert.equal(new DemoSession('1001', saved.saved()).getSnapshot().backendMode, 'stream');
+  assert.equal(new DemoSession('1001', { backendMode: 'another' }).getSnapshot().backendMode, 'agora');
+});

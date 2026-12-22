@@ -1,5 +1,5 @@
 {
-  "about": "The JSON a backend exchanges with an app that uses the Calling SDK, with made-up values. backend_receives: the Kotlin SDK's BackendJsonFixtureTest (core and Agora) checks the SDK produces exactly this. backend_sends: the same tests check the SDK reads it, with these values. The React Native test app's BackendJsonFixture.test.ts checks its token code reads the credential request, and holds the package's ProviderStatusReportJson and ConfigurableProvidersJson types to backend_receives. The docs' examples are copied from here.",
+  "about": "The JSON a backend exchanges with an app that uses the Calling SDK, with made-up values. backend_receives: the Kotlin SDK's BackendJsonFixtureTest (core and Agora) checks the SDK produces exactly this. backend_sends: the same tests check the SDK reads it, with these values. The React Native test app's BackendJsonFixture.test.ts checks its token code reads the credential request, and holds the package's ProviderStatusReportJson and ConfigurableProvidersJson types to backend_receives. The docs' examples are copied from here. stream: the Stream provider's own parts of the same JSON, which its BackendJsonFixtureTest checks. They aren't agreed with the backend yet.",
   "backend_receives": {
     "configurable_providers": {
       "calling_sdk_version": "9.9.9",
@@ -83,6 +83,47 @@
       "provider": "agora",
       "reason": "answered_elsewhere",
       "version": 1
+    }
+  },
+  "stream": {
+    "backend_receives": {
+      "credential_request": {
+        "provider": "stream",
+        "data": { "user_id": "1001" }
+      }
+    },
+    "backend_sends": {
+      "connect_provider": {
+        "provider": "stream",
+        "provider_data": { "api_key": "made-up-api-key", "user_id": "1001", "user_token": "made-up-user-token", "server_id": "server" }
+      },
+      "call_data": {
+        "call_id": "call-1",
+        "provider": "stream",
+        "call_type": "audio",
+        "push_wakes_callee": false,
+        "title": "Asha",
+        "image_url": "https://example.com/asha.png",
+        "provider_data": { "peer_id": "1002", "stream_call_type": "audio_call" },
+        "metadata": { "caller_name": "Asha" }
+      },
+      "credential_answer": { "user_token": "made-up-user-token" },
+      "ring_push": {
+        "action": "ring",
+        "call_id": "call-1",
+        "provider": "stream",
+        "call_type": "audio",
+        "expires_at": 1791980934426,
+        "provider_data": { "stream_call_type": "audio_call" },
+        "metadata": { "caller_name": "Asha" },
+        "title": "Asha",
+        "image_url": "https://example.com/asha.png",
+        "version": 1
+      },
+      "backend_message": {
+        "lokal_calling": { "call_id": "call-1", "action": "end" },
+        "app": { "type": "CALL_ENDED", "reason": "zero_balance" }
+      }
     }
   }
 }

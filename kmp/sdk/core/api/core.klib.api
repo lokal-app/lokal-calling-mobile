@@ -150,6 +150,7 @@ final enum class com.lokalapps.sdk.calling/CallingErrorCode : kotlin/Enum<com.lo
 
 final enum class com.lokalapps.sdk.calling/CallingProvider : kotlin/Enum<com.lokalapps.sdk.calling/CallingProvider> { // com.lokalapps.sdk.calling/CallingProvider|null[0]
     enum entry AGORA // com.lokalapps.sdk.calling/CallingProvider.AGORA|null[0]
+    enum entry STREAM // com.lokalapps.sdk.calling/CallingProvider.STREAM|null[0]
 
     final val code // com.lokalapps.sdk.calling/CallingProvider.code|{}code[0]
         final fun <get-code>(): kotlin/String // com.lokalapps.sdk.calling/CallingProvider.code.<get-code>|<get-code>(){}[0]

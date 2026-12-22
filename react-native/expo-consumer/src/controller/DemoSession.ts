@@ -1,4 +1,4 @@
-import { checkLifetime, defaultSettings, STEP_DELAYS, STEP_MODES, STEP_REPLIES, type DemoSettings } from '../data/DemoSettings.ts';
+import { checkLifetime, defaultSettings, NO_CREDENTIALS, STEP_DELAYS, STEP_MODES, STEP_REPLIES, type DemoSettings } from '../data/DemoSettings.ts';
 import { DemoUsers } from '../data/DemoUsers.ts';
 import { isObject, TestDocuments } from '../sdk/TestDocuments.ts';
 
@@ -17,7 +17,8 @@ export class DemoSession {
     if (typeof value.lifetime === 'number' && Number.isInteger(value.lifetime) && value.lifetime >= 60 && value.lifetime <= 86400) {
       this.state.lifetime = value.lifetime;
     }
-    if (value.backendMode === 'agora-strict') this.state.backendMode = value.backendMode;
+    // A mode this build no longer has, such as an earlier strict Agora backend, falls back to Agora.
+    if (value.backendMode === 'stream') this.state.backendMode = value.backendMode;
     // The step switches are kept, so a call that wakes a closed app is checked the same way.
     if (typeof value.stepHandler === 'boolean') this.state.stepHandler = value.stepHandler;
     const mode = STEP_MODES.find((it) => it === value.stepMode);
@@ -46,7 +47,7 @@ export class DemoSession {
     if (!this.users.has(userId)) throw new Error(`No test user ${userId}.`);
     if (userId === this.state.userId) return;
     this.documents.resetAll();
-    this.update({ userId, userName: this.users.nameOf(userId), partnerId: this.users.partnerOf(userId), appId: '', rtmToken: '', rtcToken: '', manualCredentials: false });
+    this.update({ userId, userName: this.users.nameOf(userId), partnerId: this.users.partnerOf(userId), ...NO_CREDENTIALS, manualCredentials: false });
   }
 
   addUser(id: string, name: string): void { this.users.add(id, name); this.changed(); }

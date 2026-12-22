@@ -154,6 +154,14 @@ internal class CallingRuntime(
         // Listening at once: the provider keeps neither invitations nor messages, so one sent before this ran would be lost.
         scope.launch(start = CoroutineStart.UNDISPATCHED) { handler.incomingCalls.collect { receiveInvitation(handler.provider, it) } }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            handler.pushedCallsNotRinging.collect { callId ->
+                // Only a push this runtime holds, for this provider. A call that rings here after all is left alone.
+                val push = ringPushes[callId]?.takeIf { it.provider == handler.provider } ?: return@collect
+                if (active?.let { it.callId == callId && it.ringing } == true) return@collect
+                pushCantRing(push, "${handler.provider.code} says the call is over")
+            }
+        }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             handler.backendMessages.collect {
                 Log.i { "Message from the backend: provider=${handler.provider.code}, body=$it" }
                 passOn(BackendMessage(handler.provider, it))
@@ -653,7 +661,7 @@ internal class CallingRuntime(
         active = call
         shown.value = call
         call.follow(providerCall)
-        scope.launch { holdForPhoneCalls(call) }
+        scope.launch { holdForPhoneCalls(call, providerCall) }
         scope.launch { logAudio(call) }
     }
 
@@ -668,9 +676,11 @@ internal class CallingRuntime(
      * Holds [call] while the user is on another answered call, a phone call or another app's, and resumes it after,
      * so taking one doesn't end it. Watches until the call ends. No time limit: either side can still hang up.
      */
-    private suspend fun holdForPhoneCalls(call: RuntimeCall) {
+    private suspend fun holdForPhoneCalls(call: RuntimeCall, providerCall: ProviderCall) {
         val held = MutableStateFlow(false)
-        call.state.combine(phoneCalls.answered(held)) { state, answered -> state to answered }
+        // What the watcher is told: the call's microphone is off. A provider that records while held keeps it on.
+        val microphoneOff = MutableStateFlow(false)
+        call.state.combine(phoneCalls.answered(microphoneOff)) { state, answered -> state to answered }
             // Stops once the call ends, which also stops watching other calls.
             .transformWhile { (state, answered) ->
                 val phase = (state.status as? CallStatus.Ongoing)?.phase ?: return@transformWhile false
@@ -683,7 +693,10 @@ internal class CallingRuntime(
                 if (onPhone == held.value) return@takeWhile true
                 Log.i { "${if (onPhone) "Another call was answered; holding" else "The other call ended; resuming"} the call: callId=${call.callId}" }
                 val result = call.hold(onPhone)
-                if (result is CommandResult.Accepted) held.value = onPhone
+                if (result is CommandResult.Accepted) {
+                    held.value = onPhone
+                    microphoneOff.value = onPhone && !providerCall.recordsWhileOnHold
+                }
                 else Log.w { "The provider couldn't hold the call; it carries on: callId=${call.callId}, result=$result" }
                 result is CommandResult.Accepted
             }

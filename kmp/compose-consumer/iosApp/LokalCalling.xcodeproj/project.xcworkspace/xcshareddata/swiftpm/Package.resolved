@@ -1,5 +1,5 @@
 {
-  "originHash" : "d48f35607a545cd24de055344312437dab2a021e374101c10a8ffe5a8a4ed8a8",
+  "originHash" : "689c89ba0f8711927b595e587ed64b4f1e5cbbec74ad16a02526d27fda93b9d0",
   "pins" : [
     {
       "identity" : "agoraaudio_ios",
@@ -26,6 +26,42 @@
       "state" : {
         "revision" : "aa5bdb2de588ddb3538e51fc3f4cab47e16ec433",
         "version" : "2.3.0"
+      }
+    },
+    {
+      "identity" : "stream-core-swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/GetStream/stream-core-swift.git",
+      "state" : {
+        "revision" : "65afc7dc99eb118eb6a82318b980f6d64cd30977",
+        "version" : "0.19.0"
+      }
+    },
+    {
+      "identity" : "stream-video-swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/GetStream/stream-video-swift.git",
+      "state" : {
+        "revision" : "cefbca9630c01b60d303e1b5c0e3dd6071776af5",
+        "version" : "1.58.1"
+      }
+    },
+    {
+      "identity" : "stream-video-swift-webrtc",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/GetStream/stream-video-swift-webrtc.git",
+      "state" : {
+        "revision" : "e313c8689d98c4bf8ef9d77e2574d3e9115dce38",
+        "version" : "156.0.7"
+      }
+    },
+    {
+      "identity" : "swift-protobuf",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-protobuf.git",
+      "state" : {
+        "revision" : "3d537cb81aef272a03cb3be815439e9bf0eb3bd3",
+        "version" : "1.39.0"
       }
     }
   ],

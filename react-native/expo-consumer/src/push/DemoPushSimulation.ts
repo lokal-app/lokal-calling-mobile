@@ -1,7 +1,7 @@
 import type { DemoSettings } from '../data/DemoSettings';
 import { isObject, type JsonObject } from '../sdk/TestDocuments.ts';
 import type { DemoTimeline } from '../timeline/DemoTimeline';
-import { agoraUserId } from '../providers/agora/TokenRequests.ts';
+import { providerFor } from '../providers/DemoProvider.ts';
 
 export const PUSH_LOG_PREFIX = '[RNCallingPush] ';
 export type SimulatedPush = { to: string; push: JsonObject };
@@ -24,14 +24,16 @@ export class DemoPushSimulation {
   }
 
   send(action: 'ring' | 'cancel', setup: DemoSettings, call: JsonObject, ringMillis: number): void {
-    if (!isObject(call.provider_data) || call.provider_data.peer_id === undefined || typeof call.provider_data.channel_name !== 'string') {
-      throw new Error('A simulated push needs the call peer and channel_name.');
+    const provider = providerFor(setup.backendMode);
+    const ringData = isObject(call.provider_data) ? provider.ringPushData(setup, call.provider_data) : null;
+    if (!isObject(call.provider_data) || call.provider_data.peer_id === undefined || ringData === null) {
+      throw new Error(`A simulated push needs ${provider.pushNeeds}.`);
     }
-    const push: JsonObject = { version: 1, action, call_id: call.call_id, provider: 'agora' };
+    const push: JsonObject = { version: 1, action, call_id: call.call_id, provider: provider.code };
     if (action === 'ring') {
       push.call_type = call.call_type ?? 'audio';
       push.expires_at = this.now() + Math.min(60_000, Math.max(1_000, ringMillis));
-      push.provider_data = { caller_id: agoraUserId(setup.userId), channel_name: call.provider_data.channel_name };
+      push.provider_data = ringData;
       if (isObject(call.metadata)) push.metadata = call.metadata;
       const title = typeof call.title === 'string' ? call.title : setup.userName;
       if (setup.pushName) push.title = title.replace('from the call data', 'from the ring push');

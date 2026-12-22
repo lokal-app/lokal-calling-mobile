@@ -10,10 +10,9 @@ test('the demo prepares and renews credentials locally with HTTP unavailable', a
   globalThis.fetch = (() => { throw new Error('Unexpected HTTP request'); }) as typeof fetch;
   try {
     const timeline = new DemoTimeline();
-    const backend = new DemoBackend(timeline, { appId: 'a'.repeat(32), wait: async () => {},
+    const backend = new DemoBackend(timeline, { appId: 'a'.repeat(32),
       token: (userId, channel, lifetimeSeconds) => issueToken({ appId: 'a'.repeat(32), certificate: 'b'.repeat(32), userId, channel, lifetimeSeconds }).token });
     const setup = { ...defaultSettings('1001'), partnerId: '1002' };
-    assert.equal((await backend.userReady(setup)).ready, true);
     const connect = await backend.connect(setup);
     assert.ok(Array.isArray(connect.providers));
     const call = await backend.call(setup);

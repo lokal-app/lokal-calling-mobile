@@ -16,6 +16,8 @@ dependencyResolutionManagement {
         maven("https://maven.getlokalapp.com")
         google()
         mavenCentral()
+        // Stream publishes its Android SDK here: Maven Central stops at 1.35.0.
+        maven("https://stream-io-repo.com") { content { includeGroup("io.getstream") } }
     }
 }
 rootProject.name = "LokalCallingSDK"
@@ -23,7 +25,10 @@ include(
     ":core",
     ":test-kit",
     ":providers:agora",
+    ":providers:stream",
     ":gradle-plugins:host-spi",
     ":gradle-plugins:calling-plugin",
-    ":providers:agora:host-contributor"
+    ":providers:agora:host-contributor",
+    ":providers:stream:host-contributor",
+    ":providers:stream:settings-contributor"
 )

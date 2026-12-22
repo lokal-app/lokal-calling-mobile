@@ -9,7 +9,8 @@ import kotlinx.serialization.json.Json
 
 @Serializable
 public enum class CallingProvider {
-    @SerialName("agora") AGORA;
+    @SerialName("agora") AGORA,
+    @SerialName("stream") STREAM;
     @OptIn(ExperimentalSerializationApi::class)
     public val code: String get() = serializer().descriptor.getElementName(ordinal)
     public companion object {

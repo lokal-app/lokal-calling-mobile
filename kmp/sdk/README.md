@@ -13,6 +13,7 @@ To use it in an app, start with [`docs/integrating-the-sdk.md`](docs/integrating
 | [`receiving-calls.md`](docs/receiving-calls.md) | Incoming calls, waking the app with a push, the lock screen, the background. |
 | [`backend-contract.md`](docs/backend-contract.md) | What your backend and the SDK exchange: the accept check, messages from the backend, provider availability, and the JSON your backend receives. |
 | [`agora.md`](docs/agora.md) | The Agora provider: its data, tokens and limits. |
+| [`stream.md`](docs/stream.md) | The Stream provider: the ring time to set in Stream. |
 | [`adding-a-provider.md`](docs/adding-a-provider.md) | The contract a provider implements, and where the code lives. |
 
 ## What's here

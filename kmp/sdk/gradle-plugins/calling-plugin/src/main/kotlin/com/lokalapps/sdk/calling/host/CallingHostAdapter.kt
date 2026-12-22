@@ -18,7 +18,7 @@ class CallingHostAdapter : LokalSdkHostAdapter {
     override fun attach(project: Project, host: LokalSdkHostExtension) {
         val selection = (host as ExtensionAware).extensions.create(CALLING_EXTENSION_NAME, LokalCallingSdkExtension::class.java)
         val versions = versions()
-        val contributions = CallingHostContributions(selection, versions.getProperty("version"), versions.getProperty("coreVersion"))
+        val contributions = CallingHostContributions(selection, versions.getProperty("version"), versions.getProperty("coreVersion"), project)
         host.register(CONTRIBUTOR_ID) { contributions.contribute() }
     }
 

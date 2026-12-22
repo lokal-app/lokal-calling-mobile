@@ -44,6 +44,20 @@ class PhoneCallHoldTest : CallingRuntimeTestBase() {
         assertFalse(held.value)
     }
 
+    // Such a call's own recording goes on while held, so the watcher must not take it for the other call's.
+    @Test fun theWatcherIsNotToldOfAHoldWhenTheProviderKeepsRecording() = runTest {
+        val s = setup(); runCurrent()
+        assertNotNull(s.provider.invite()).recordsWhileOnHold = true; runCurrent()
+        val call = assertNotNull(s.runtime.currentCall.value)
+        assertIs<CommandResult.Accepted>(call.accept()); runCurrent()
+        val held = assertNotNull(s.phone.held)
+        s.phone.onCall.value = true; runCurrent()
+        assertTrue(call.state.value.onHold)
+        assertFalse(held.value)
+        s.phone.onCall.value = false; runCurrent()
+        assertFalse(call.state.value.onHold)
+    }
+
     @Test fun aCallNotYetConnectedIsNotHeld() = runTest {
         val s = setup(); runCurrent()
         assertNotNull(s.provider.invite()); runCurrent()

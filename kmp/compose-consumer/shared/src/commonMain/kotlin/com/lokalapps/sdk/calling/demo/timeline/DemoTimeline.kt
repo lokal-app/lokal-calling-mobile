@@ -39,6 +39,8 @@ internal data class TimelineEntry(
     /** The call this belongs to, for grouping. Null for connection-level entries. */
     val callId: String? = null,
     val raw: String? = null,
+    /** A line of the provider's own library, such as Stream's, not of the SDK. */
+    val vendor: Boolean = false,
 )
 
 /**
@@ -47,9 +49,16 @@ internal data class TimelineEntry(
  * Each entry is also printed, so Logcat and Xcode get the same timeline.
  */
 internal object DemoTimeline {
-    const val LIMIT = 300
+    const val LIMIT = 1000
+    /** How many of the provider's own lines are kept. One connected Stream call logs about a thousand. */
+    const val VENDOR_LIMIT = 3000
     private val list = MutableStateFlow<List<TimelineEntry>>(emptyList())
     val entries: StateFlow<List<TimelineEntry>> = list.asStateFlow()
+    /** The provider's own lines, kept apart so they don't push the SDK's out. The Inspector shows them on request. */
+    private val vendorList = MutableStateFlow<List<TimelineEntry>>(emptyList())
+    val vendorEntries: StateFlow<List<TimelineEntry>> = vendorList.asStateFlow()
+    /** One count for both lists, so their entries sort into one order. */
+    private val ids = MutableStateFlow(0L)
     private var installed = false
 
     /** Starts recording. Safe to call more than once; only the first call does anything. */
@@ -79,7 +88,7 @@ internal object DemoTimeline {
         add(EntryKind.STATE, "providerStatus()", summary, Tone.NEUTRAL, raw = Json.parseToJsonElement(status.toJson()).pretty())
     }
 
-    fun clear() { list.value = emptyList() }
+    fun clear() { list.value = emptyList(); vendorList.value = emptyList() }
 
     /** Records an SDK call: what went in and exactly what came out. */
     fun command(name: String, input: JsonElement?, output: JsonElement, error: CallingError? = null, callId: String? = null) {
@@ -145,27 +154,33 @@ internal object DemoTimeline {
         add(EntryKind.EVENT, event::class.simpleName ?: "event", summary, tone, event.callId, event.toJson().pretty())
     }
 
-    private fun add(kind: EntryKind, title: String, summary: String, tone: Tone, callId: String? = null, raw: String? = null) {
+    private fun add(kind: EntryKind, title: String, summary: String, tone: Tone, callId: String? = null, raw: String? = null,
+        vendor: Boolean = false) {
         val time = timeOfDay()
         println("LokalCallingDemo $time ${kind.label} $title: $summary${callId?.let { " [$it]" } ?: ""}")
-        list.update { old ->
-            val entry = TimelineEntry((old.lastOrNull()?.id ?: 0) + 1, time, kind, title, summary, tone, callId, raw)
-            (old + entry).takeLast(LIMIT)
-        }
+        val entry = TimelineEntry(ids.updateAndGet { it + 1 }, time, kind, title, summary, tone, callId, raw, vendor)
+        if (vendor) vendorList.update { (it + entry).takeLast(VENDOR_LIMIT) } else list.update { (it + entry).takeLast(LIMIT) }
     }
 
-    /** The SDK's logs. Every level is kept; nothing is filtered or hidden. */
+    /** The SDK's logs. Every level is kept; nothing is filtered or hidden. A line's tag comes first, as `<tag>`. */
     private object TimelineLogger : LokalLogger {
-        override fun d(tag: String?, forceLog: Boolean, message: () -> String) = log("debug", Tone.NEUTRAL, message())
-        override fun i(tag: String?, forceLog: Boolean, message: () -> String) = log("info", Tone.NEUTRAL, message())
-        override fun w(tag: String?, forceLog: Boolean, message: () -> String) = log("warning", Tone.WARN, message())
+        override fun d(tag: String?, forceLog: Boolean, message: () -> String) = log("debug", Tone.NEUTRAL, tagged(tag, message()), vendor = vendor(tag))
+        override fun i(tag: String?, forceLog: Boolean, message: () -> String) = log("info", Tone.NEUTRAL, tagged(tag, message()), vendor = vendor(tag))
+        override fun w(tag: String?, forceLog: Boolean, message: () -> String) = log("warning", Tone.WARN, tagged(tag, message()), vendor = vendor(tag))
         override fun e(throwable: Throwable?, tag: String?, forceLog: Boolean, message: () -> String) =
-            log("error", Tone.BAD, message(), throwable?.stackTraceToString())
+            log("error", Tone.BAD, tagged(tag, message()), throwable?.stackTraceToString(), vendor(tag))
+
+        /** The Stream provider tags every line of Stream's own log "Stream" or "Stream/...". */
+        private fun vendor(tag: String?) = tag == VENDOR_TAG || tag?.startsWith("$VENDOR_TAG/") == true
+        private const val VENDOR_TAG = "Stream"
+
+        /** Stream's own lines carry a tag that starts with "Stream", which tells them from the SDK's. */
+        private fun tagged(tag: String?, message: String) = if (tag == null) message else "<$tag> $message"
         override fun nonFatal(throwable: Throwable, extras: Map<String, String>, message: () -> String) =
             log("non_fatal", Tone.BAD, message(), "$extras\n\n${throwable.stackTraceToString()}")
 
-        private fun log(level: String, tone: Tone, message: String, raw: String? = null) =
-            add(EntryKind.LOG, level, message, tone, CALL_ID.find(message)?.groupValues?.get(1), raw)
+        private fun log(level: String, tone: Tone, message: String, raw: String? = null, vendor: Boolean = false) =
+            add(EntryKind.LOG, level, message, tone, CALL_ID.find(message)?.groupValues?.get(1), raw, vendor)
 
         private val CALL_ID = Regex("callId=([^,\\s]+)")
     }

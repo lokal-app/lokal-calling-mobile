@@ -51,7 +51,7 @@ fun CallingApp(controller: CallController, onConnect: (DemoSetup) -> Unit = cont
     fun toggleInspector() { scope.launch { if (inspectorOpen) sheet.bottomSheetState.partialExpand() else sheet.bottomSheetState.expand() } }
     val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val callActions = remember(controller) {
-        CallActions(controller::mute, controller::speaker, controller::selectAudioRoute, controller::accept, controller::reject, controller::hangup)
+        CallActions(controller::mute, controller::speaker, controller::selectAudioRoute, controller::accept, controller::reject, controller::hangup, controller::endAsBackend)
     }
 
     MaterialTheme(colorScheme = demoColorScheme) {

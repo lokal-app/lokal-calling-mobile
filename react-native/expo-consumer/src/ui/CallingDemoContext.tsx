@@ -3,6 +3,7 @@ import { Alert, AppState } from 'react-native';
 import { useCaller, useCallState, useConnections, useCurrentCall, useOpenedForCall, type CallState, type ProviderConnection } from '@lokal-dev/react-native-calling';
 import { callController, demoSession, inspector, permissions, setupController, timeline } from '../sdk/CallingSetup';
 import { showAppCallScreen } from '../navigation/DemoNavigation';
+import { providerFor } from '../providers/DemoProvider';
 import { useKeyboardVisible } from './hooks/useKeyboardVisible';
 
 export const emptyCallState: CallState = { status: { type: 'idle' }, microphoneMuted: false, audioRoute: 'EARPIECE', audioDevices: [],
@@ -22,8 +23,11 @@ function useDemoState() {
   const caller = useCaller(call);
   const state = inspection.preparingCall && actualState.status.type !== 'ongoing'
     ? { ...emptyCallState, status: { type: 'ongoing' as const, phase: 'PREPARING' as const } } : actualState;
-  const connection = inspection.connecting && (!connections.agora || ['DISCONNECTED', 'CLOSED'].includes(connections.agora.state))
-    ? { state: 'CONNECTING' as const, error: null } : connections.agora ?? offline;
+  // The provider the demo is set to. Its connection is the one the screens show.
+  const provider = providerFor(setup.backendMode);
+  const connected = connections[provider.code];
+  const connection = inspection.connecting && (!connected || ['DISCONNECTED', 'CLOSED'].includes(connected.state))
+    ? { state: 'CONNECTING' as const, error: null } : connected ?? offline;
   useOpenedForCall((opened) => timeline.record('event', 'Opened for call', opened.context, opened.callId));
   useEffect(() => {
     const refresh = () => { permissions.refresh().catch((error) => timeline.record('error', 'Permission states', String(error))); };
@@ -40,7 +44,7 @@ function useDemoState() {
       { text: 'Turn on', onPress: () => { permissions.dismissBlocked(); void callController.run('LokalCore.requestPermission(MICROPHONE)', permissions.openMicrophoneSettings); } },
     ], { cancelable: true, onDismiss: permissions.dismissBlocked });
   }, [permission.blocked]);
-  return { setup, preparation, inspection, permission, entries, connections, connection, call, actualState, state, caller, keyboardVisible,
+  return { setup, provider, preparation, inspection, permission, entries, connections, connection, call, actualState, state, caller, keyboardVisible,
     showCallScreen: state.status.type === 'ongoing' && showAppCallScreen(state.status.phase, state.systemIncomingCallVisible),
     ongoing: state.status.type === 'ongoing', run: callController.run };
 }
