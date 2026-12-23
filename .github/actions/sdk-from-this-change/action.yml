@@ -1,0 +1,27 @@
+name: Calling from this change
+description: Puts the SDK that the sdk-publish job built in Maven Local, and keeps Lokal's Maven repository from answering for Calling.
+
+# For a job that builds on Calling as an app does. It needs the sdk-publish job (needs: sdk-publish) and a checkout.
+# Run it after "Set up Gradle".
+runs:
+  using: composite
+  steps:
+    # What sdk-publish published: every module of Calling, built from this change.
+    - name: Fetch the SDK this change builds
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: calling-maven-local
+        path: ~/.m2/repository/com/lokalapps
+
+    # Gradle runs every file in this folder for every build, the one an Expo prebuild starts too.
+    - name: Keep the last release out of the build
+      shell: bash
+      run: |
+        mkdir -p ~/.gradle/init.d
+        cp .github/ci/calling-from-this-change.init.gradle ~/.gradle/init.d/
+        # A job that found no SDK here would go on to fail for a reason that is harder to read.
+        version="$(sed -n 's/^sdkVersion=//p' kmp/sdk/gradle.properties)"
+        if [ ! -e "$HOME/.m2/repository/com/lokalapps/sdk/calling/core/$version/core-$version.pom" ]; then
+          echo "::error::Calling $version isn't in Maven Local: the sdk-publish job's artifact doesn't hold it."
+          exit 1
+        fi
