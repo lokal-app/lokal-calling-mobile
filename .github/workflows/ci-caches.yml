@@ -1,0 +1,67 @@
+name: CI caches
+
+# Saves what CI's jobs would otherwise download in every run: Gradle, the libraries the SDK and the demo build on,
+# and the Kotlin/Native tools. It tests nothing, and nothing waits for it.
+#
+# It runs on main because of how GitHub scopes a cache: a run can read the caches of its own branch and of main. The
+# merge queue runs CI on a branch of its own for each group, which is gone after the merge, so a cache saved there
+# is read by nobody. One saved here is read by every run of CI, in the queue or by hand.
+#
+# CI's jobs only read (.github/actions/gradle). A release's run of CI reads nothing, and the workflow that builds a
+# release (publish-calling.yml) never has.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer main replaces a run that hasn't finished: its cache would be the older one.
+concurrency:
+  group: ci-caches
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # On a Mac, as CI's Gradle jobs but one. It builds what the sdk-publish and demo jobs build, so their downloads are
+  # the ones saved. bridge-android, on Linux, has no cache: its build takes a prebuilt test app, and four minutes.
+  save:
+    # Only on main, by hand too: a cache saved from another branch is read by that branch alone.
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Java 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      # On main this saves Gradle's folder when the job ends. CI's jobs find it by the system they run on.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      # Saved when the job ends, under the key .github/actions/gradle reads: change the two together. A key that
+      # exists is kept, so this is saved again only when a version catalog changes.
+      - name: Keep the Kotlin/Native tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kmp/sdk/gradle/libs.versions.toml', 'kmp/compose-consumer/gradle/libs.versions.toml') }}
+          restore-keys: konan-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Publish the SDK to Maven Local
+        working-directory: kmp/sdk
+        run: ./gradlew publishToMavenLocal
+
+      # The demo takes the SDK from Maven Local, as it does in CI.
+      - name: Build the Compose demo
+        working-directory: kmp/compose-consumer
+        run: ./gradlew :androidApp:assembleDebug :shared:linkDebugFrameworkIosArm64
+
+      # Gradle keeps a copy of what it took from Maven Local. A CI job must take Calling from the change it tests, so
+      # main's build of it doesn't go into the cache.
+      - name: Keep Calling out of the cache
+        run: rm -rf ~/.gradle/caches/modules-2/files-2.1/com.lokalapps.sdk.calling*

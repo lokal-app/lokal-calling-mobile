@@ -22,6 +22,10 @@ name: CI
 # sdk-publish builds the SDK once, and the demo, the Expo checks and the bridge builds all take it from there. So
 # what they build on is this change, never the last release, which has the same version until the next one.
 #
+# The jobs start from the caches .github/workflows/ci-caches.yml saves from main: Gradle, the libraries a build
+# downloads, the Kotlin/Native tools, and npm's downloads. They save none. A release's run reads none either: the
+# changes job sees the version change, and every job then fetches what it builds on.
+#
 # The SDK's tests, sdk-publish, the demo, the two Expo checks and bridge-ios run on a Mac: Xcode is needed for the
 # iOS targets, their simulator tests, the iOS half of the API check, the demo's iOS framework, the iOS half of a
 # prebuild and the package's Swift. The package's tests and bridge-android don't need one.
@@ -44,6 +48,7 @@ jobs:
     outputs:
       kmp: ${{ steps.paths.outputs.kmp }}
       react-native: ${{ steps.paths.outputs.react-native }}
+      release: ${{ steps.release.outputs.release }}
     steps:
       # With the whole history and its tags: the step below finds the last final release by its tag.
       - name: Checkout
@@ -145,6 +150,24 @@ jobs:
           echo "$needs" >> "$GITHUB_OUTPUT"
           { echo '```'; echo "$needs"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
+      # A release is tested from nothing: its jobs read no cache, so what they build on is fetched in that run. The
+      # version changes only at a release, or for the placeholder a breaking change sets, which is treated the same.
+      # A group in the queue that holds a release is one too. A version that can't be read counts as changed.
+      - name: See whether this is a release
+        id: release
+        env:
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            merge_group) base="$QUEUE_BASE" ;;
+            *) base="$(git merge-base origin/main HEAD)" ;;
+          esac
+          before="$({ git show "$base:kmp/sdk/gradle.properties" 2> /dev/null || true; } | sed -n 's/^sdkVersion=//p')"
+          now="$(sed -n 's/^sdkVersion=//p' kmp/sdk/gradle.properties)"
+          if [ -n "$now" ] && [ "$before" = "$now" ]; then release=false; else release=true; fi
+          echo "Calling's version: $before before, $now now. release=$release"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
   sdk-tests:
     needs: changes
     if: needs.changes.outputs.kmp == 'true'
@@ -156,14 +179,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Java 21
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - name: Set up Java and Gradle
+        uses: ./.github/actions/gradle
         with:
-          java-version: '21'
-          distribution: 'temurin'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+          caches: ${{ needs.changes.outputs.release != 'true' }}
 
       # Every module's tests, on the Android host and on the iOS simulator. A multiplatform module has no test task,
       # so allTests is named for those; test is for the Gradle plugins' modules, once they have tests.
@@ -188,14 +207,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Java 21
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - name: Set up Java and Gradle
+        uses: ./.github/actions/gradle
         with:
-          java-version: '21'
-          distribution: 'temurin'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+          caches: ${{ needs.changes.outputs.release != 'true' }}
 
       # A runner of GitHub's starts with nothing of Lokal's in Maven Local. One that keeps its files between jobs
       # could hold an older build, and publishing never removes a module the change no longer has.
@@ -224,28 +239,25 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Java 21
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - name: Set up Java and Gradle
+        uses: ./.github/actions/gradle
         with:
-          java-version: '21'
-          distribution: 'temurin'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+          caches: ${{ needs.changes.outputs.release != 'true' }}
 
       # The demo is a Gradle build of its own, beside the SDK's. It takes the SDK as an app does, from a Maven
       # repository, at the version main has: here Maven Local, which this fills with what sdk-publish built.
       - name: Take the SDK from this change
         uses: ./.github/actions/sdk-from-this-change
 
-      # Shows that an app can build on what was just published: the Android app, and for iOS the demo's Kotlin as the
-      # framework its Swift package links. That's the debug framework, where the demo's README builds the release
-      # one: the same compile, and a link that takes seconds, not minutes. The iOS app itself isn't built. With no
+      # Shows that an app can build on what was just published: the Android app, and for iOS the demo's Kotlin linked
+      # as a framework. That's the debug framework for a real device only, where the demo's README stages the release
+      # one for the device and the simulator: the same Kotlin, and each link takes minutes on a runner. The Expo
+      # checks and bridge-ios link both and stage them, in the test app. The iOS app itself isn't built. With no
       # Agora keys, which is how anyone outside builds it: the demo then shows Agora as not set up. Then the demo's
       # own tests.
       - name: Build and test the Compose demo
         working-directory: kmp/compose-consumer
-        run: ./gradlew :androidApp:assembleDebug :shared:lokalStageKotlinXCFrameworkDebug :shared:testDebugUnitTest
+        run: ./gradlew :androidApp:assembleDebug :shared:linkDebugFrameworkIosArm64 :shared:testDebugUnitTest
 
   # The job main's rules require for the SDK. It runs whatever the jobs above came to, and looks: left to itself it
   # would be skipped when one of them fails or the run is cancelled, and a skipped job counts as passed. So it runs
@@ -291,7 +303,8 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-          cache: npm
+          cache: ${{ needs.changes.outputs.release != 'true' && 'npm' || '' }}
+          package-manager-cache: ${{ needs.changes.outputs.release != 'true' }}
           cache-dependency-path: react-native/package-lock.json
 
       - name: Install
@@ -330,7 +343,8 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-          cache: npm
+          cache: ${{ needs.changes.outputs.release != 'true' && 'npm' || '' }}
+          package-manager-cache: ${{ needs.changes.outputs.release != 'true' }}
           cache-dependency-path: react-native/package-lock.json
 
       # The script packs the package, which builds its config plugin first.
@@ -338,14 +352,10 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       # For the Kotlin framework an iOS prebuild builds.
-      - name: Set up Java 21
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - name: Set up Java and Gradle
+        uses: ./.github/actions/gradle
         with:
-          java-version: '21'
-          distribution: 'temurin'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+          caches: ${{ needs.changes.outputs.release != 'true' }}
 
       # Without this the framework would be built from the last release, not from this change. The check below is
       # told to fail if it doesn't find the SDK in Maven Local.
@@ -374,20 +384,17 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-          cache: npm
+          cache: ${{ needs.changes.outputs.release != 'true' && 'npm' || '' }}
+          package-manager-cache: ${{ needs.changes.outputs.release != 'true' }}
           cache-dependency-path: react-native/package-lock.json
 
       - name: Install
         run: npm ci --no-audit --no-fund
 
-      - name: Set up Java 21
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - name: Set up Java and Gradle
+        uses: ./.github/actions/gradle
         with:
-          java-version: '21'
-          distribution: 'temurin'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+          caches: ${{ needs.changes.outputs.release != 'true' }}
 
       - name: Take the SDK from this change
         uses: ./.github/actions/sdk-from-this-change
@@ -422,20 +429,17 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-          cache: npm
+          cache: ${{ needs.changes.outputs.release != 'true' && 'npm' || '' }}
+          package-manager-cache: ${{ needs.changes.outputs.release != 'true' }}
           cache-dependency-path: react-native/package-lock.json
 
       - name: Install
         run: npm ci --no-audit --no-fund
 
-      - name: Set up Java 21
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - name: Set up Java and Gradle
+        uses: ./.github/actions/gradle
         with:
-          java-version: '21'
-          distribution: 'temurin'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+          caches: ${{ needs.changes.outputs.release != 'true' }}
 
       - name: Take the SDK from this change
         uses: ./.github/actions/sdk-from-this-change

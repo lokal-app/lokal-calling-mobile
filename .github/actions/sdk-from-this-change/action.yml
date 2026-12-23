@@ -2,7 +2,7 @@ name: Calling from this change
 description: Puts the SDK that the sdk-publish job built in Maven Local, and keeps Lokal's Maven repository from answering for Calling.
 
 # For a job that builds on Calling as an app does. It needs the sdk-publish job (needs: sdk-publish) and a checkout.
-# Run it after "Set up Gradle".
+# Run it after "Set up Java and Gradle".
 runs:
   using: composite
   steps:

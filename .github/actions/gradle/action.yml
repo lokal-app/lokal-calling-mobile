@@ -1,0 +1,35 @@
+name: Java and Gradle
+description: Sets up Java 21 and Gradle for a CI job, with what the cache workflow saved from main, or with nothing cached.
+
+# A job reads caches and never saves one: .github/workflows/ci-caches.yml saves them, from main. Needs a checkout.
+inputs:
+  caches:
+    description: "'true' to start from the caches main saved. Anything else starts from nothing, which is what a release's run does."
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Java 21
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        java-version: '21'
+        distribution: 'temurin'
+
+    # Gradle's own folder: Gradle itself and every library a build downloads. A job takes the newest one main saved
+    # for its system.
+    - name: Set up Gradle
+      uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      with:
+        cache-disabled: ${{ inputs.caches != 'true' }}
+        cache-read-only: true
+
+    # The Kotlin/Native compiler and its tools, which the iOS targets need and Gradle's cache doesn't hold. The key is
+    # the one ci-caches.yml saves under: change the two together.
+    - name: Fetch the Kotlin/Native tools
+      if: ${{ inputs.caches == 'true' && runner.os == 'macOS' }}
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.konan
+        key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kmp/sdk/gradle/libs.versions.toml', 'kmp/compose-consumer/gradle/libs.versions.toml') }}
+        restore-keys: konan-${{ runner.os }}-${{ runner.arch }}-
