@@ -178,7 +178,10 @@ jobs:
                 echo "Removing the draft an earlier run left."
                 gh release delete "$GITHUB_REF_NAME" --yes ;;
               with)
-                built_from="$(gh release view "$GITHUB_REF_NAME" --json body --jq .body | sed -n 's/^Built from commit \([0-9a-f]\{40\}\)\.$/\1/p' | sed -n 1p)"
+                # Read on its own line: a read that fails must stop the step, and in a pipeline it wouldn't.
+                notes="$(gh release view "$GITHUB_REF_NAME" --json body --jq .body)"
+                # Notes edited on GitHub can come back with Windows line ends.
+                built_from="$(printf '%s\n' "$notes" | tr -d '\r' | sed -n 's/^Built from commit \([0-9a-f]\{40\}\)\.$/\1/p' | sed -n 1p)"
                 if [ -n "$built_from" ] && [ "$built_from" != "$GITHUB_SHA" ]; then
                   echo "::error::The release $GITHUB_REF_NAME is published, built from $built_from, and this run is at $GITHUB_SHA: the tag was moved. A version can't be reused. Release a new version."
                   exit 1
