@@ -404,10 +404,13 @@ jobs:
   # The same for the package's Swift. The prebuild builds the app's Kotlin framework from the SDK sdk-publish built,
   # and the package's pod is then compiled against it, for the simulator. Only that pod and the pods it needs are
   # built, not the app: the app would add its Swift packages, Agora's and Stream's, and many minutes.
+  #
+  # On macOS 26, not 15 as the other jobs: the newest Expo SDK's own pods need Swift 6.2, which comes with Xcode 26.
+  # The Xcode that macOS 15's runner uses has Swift 6.1, and the build stops in Expo's pod before it reaches ours.
   bridge-ios:
     needs: [changes, sdk-publish]
     if: needs.changes.outputs.react-native == 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     defaults:
       run:
         working-directory: react-native
