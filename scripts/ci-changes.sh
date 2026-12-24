@@ -16,7 +16,8 @@
 # - Anywhere else under kmp/ (the demo): kmp only.
 # - react-native/: react-native only.
 # - The workflows, scripts/, and the files that hold a version or a dependency's (gradle.properties, package.json,
-#   package-lock.json, libs.versions.toml): both. Each side reads them.
+#   package-lock.json, libs.versions.toml, and the demo's settings.gradle.kts): both. Each side reads them: the
+#   package's tests hold every pin of Core's version to the one Calling builds on, the demo's two included.
 # - No paths at all: both, since that isn't a change this was written for.
 set -euo pipefail
 
@@ -30,6 +31,7 @@ while IFS= read -r path; do
     seen=true
     case "$path" in
         .github/*|scripts/*|*gradle.properties|*package.json|*package-lock.json|*libs.versions.toml) both ;;
+        kmp/compose-consumer/settings.gradle.kts) both ;;
         kmp/sdk/docs/*) kmp=true ;;
         react-native/lokal-calling-expo-sdk/test-fixtures/*) both ;;
         *.md|LICENSE) ;;

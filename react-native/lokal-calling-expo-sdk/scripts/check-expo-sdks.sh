@@ -9,30 +9,43 @@
 #   scripts/check-expo-sdks.sh --lowest    the lowest only
 #   scripts/check-expo-sdks.sh --newest    the newest only
 #   scripts/check-expo-sdks.sh 54 55       these SDKs
+#   scripts/check-expo-sdks.sh --from-maven-local ...    the same, and fails unless Maven Local has the SDK
 #
 # The lowest is the `expo` range in package.json. The test app (../expo-consumer) is on the newest. CI checks those
 # two when a change merges, each in a job of its own: the lowest is where using something new breaks, and the newest
 # is where Expo's template changed last.
 #
 # The framework is built from Calling's Kotlin libraries at the package's version: from Maven Local when this
-# computer has them there (./gradlew publishToMavenLocal, from kmp/sdk), else from Lokal's Maven repository. Before
-# a version is released it's in neither on a CI runner, and a Linux machine can't build for iOS: in both cases iOS
-# is left out, with a line that says so.
+# computer has them there (./gradlew publishToMavenLocal, from kmp/sdk), else from Lokal's Maven repository. A
+# version that is in neither place, and a Linux machine, which can't build for iOS, leave iOS out, with a line that
+# says so.
 #
-# Adapted from Lokal Core's script of the same name. The app names Agora, and has no Agora keys: none is needed to
-# build.
+# --from-maven-local fails in both of those cases, and when the version is only in Lokal's Maven repository. CI
+# publishes the SDK to Maven Local first and gives it, so it checks the change and never the last release.
+#
+# Adapted from Lokal Core's script of the same name. The app names both providers, and has no keys of theirs: none
+# is needed to build.
 set -euo pipefail
 
 package="$(cd "$(dirname "$0")/.." && pwd)"
 consumer="$package/../expo-consumer"
 catalog="$package/../../kmp/sdk/gradle/libs.versions.toml"
 MAVEN_REPOSITORY='https://maven.getlokalapp.com'
-PROVIDERS='["agora"]'
+PROVIDERS='["agora","stream"]'
 
 # The file's path goes to Node as an argument: in the script's text, a quote in a folder's name would end the string.
 major() { node -p "(/\\d+/.exec(require(process.argv[1]).$2) || [])[0] || ''" "$1"; }
 
-usage() { echo "usage: scripts/check-expo-sdks.sh [--lowest | --newest | <sdk>...]" >&2; exit 2; }
+usage() { echo "usage: scripts/check-expo-sdks.sh [--from-maven-local] [--lowest | --newest | <sdk>...]" >&2; exit 2; }
+
+# --from-maven-local may stand anywhere. It's taken out here, and the rest is read as before.
+from_maven_local=false
+rest=()
+for arg in "$@"; do
+  if [ "$arg" = --from-maven-local ]; then from_maven_local=true; else rest+=("$arg"); fi
+done
+# ${rest[@]+...}: bash before 4.4 takes an empty array for an unset variable.
+set -- ${rest[@]+"${rest[@]}"}
 
 if [ "$#" -gt 0 ] && [[ $1 != --* ]]; then
   sdks=("$@")
@@ -62,11 +75,18 @@ core="$(sed -n 's/^lokal-core-sdk = "\(.*\)"$/\1/p' "$catalog")"
 platform=all
 maven_local=false
 if [ "$(uname)" != Darwin ]; then
+  if $from_maven_local; then
+    echo "--from-maven-local checks iOS, which needs a Mac." >&2
+    exit 1
+  fi
   platform=android
   echo "Not a Mac: checking Android only."
 elif [ -e "$HOME/.m2/repository/com/lokalapps/sdk/calling/core/$calling/core-$calling.pom" ]; then
   maven_local=true
   echo "Calling $calling is in Maven Local: the iOS framework is built from there."
+elif $from_maven_local; then
+  echo "Calling $calling isn't in Maven Local. Publish it first: ./gradlew publishToMavenLocal, from kmp/sdk." >&2
+  exit 1
 else
   # 404 is a version that isn't published. Anything else but 200 is the network, which mustn't pass for that.
   pom="$MAVEN_REPOSITORY/com/lokalapps/sdk/calling/core/$calling/core-$calling.pom"
@@ -153,7 +173,7 @@ for sdk in "${sdks[@]}"; do
       exit 1
     fi
     case "$file" in *gradle.properties)
-      if ! grep -q '^lokalCallingProviders=.*agora' "$app/$file"; then
+      if ! grep -q '^lokalCallingProviders=agora,stream$' "$app/$file"; then
         echo "Expo SDK $sdk: $file doesn't list the app's providers." >&2
         exit 1
       fi

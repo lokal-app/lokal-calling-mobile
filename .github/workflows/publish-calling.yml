@@ -163,6 +163,11 @@ jobs:
       # finds what the failed run left. A draft, with its archive or without, is made again: nobody can fetch from a
       # draft. A published release with its archive is done. A published release can't be changed, so one without
       # its archive needs a new version.
+      #
+      # The release's notes name the commit its archive was built from. A published release from another commit
+      # means the tag was moved: the archive is that commit's, and the package this run packed is this one's, so
+      # the run stops before the npm job can publish the two as one version. A release from before the notes
+      # named a commit is taken as it is.
       - name: Release on GitHub
         run: |
           version="${GITHUB_REF_NAME#calling-v}"
@@ -173,6 +178,14 @@ jobs:
                 echo "Removing the draft an earlier run left."
                 gh release delete "$GITHUB_REF_NAME" --yes ;;
               with)
+                # Read on its own line: a read that fails must stop the step, and in a pipeline it wouldn't.
+                notes="$(gh release view "$GITHUB_REF_NAME" --json body --jq .body)"
+                # Notes edited on GitHub can come back with Windows line ends.
+                built_from="$(printf '%s\n' "$notes" | tr -d '\r' | sed -n 's/^Built from commit \([0-9a-f]\{40\}\)\.$/\1/p' | sed -n 1p)"
+                if [ -n "$built_from" ] && [ "$built_from" != "$GITHUB_SHA" ]; then
+                  echo "::error::The release $GITHUB_REF_NAME is published, built from $built_from, and this run is at $GITHUB_SHA: the tag was moved. A version can't be reused. Release a new version."
+                  exit 1
+                fi
                 echo "The release $GITHUB_REF_NAME is published with its archive."
                 exit 0 ;;
               *)
@@ -183,7 +196,9 @@ jobs:
           flags=()
           case "$version" in *-*) flags+=(--prerelease) ;; esac
           gh release create "$GITHUB_REF_NAME" maven-repository.zip --verify-tag --title "Calling $version" \
-            --notes "Lokal Calling $version. What changed is in [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md); how to add Calling to a build is in the [README](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md)." \
+            --notes "Lokal Calling $version. What changed is in [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md); how to add Calling to a build is in the [README](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md).
+
+          Built from commit $GITHUB_SHA." \
             "${flags[@]}"
         env:
           GH_TOKEN: ${{ github.token }}
