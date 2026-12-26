@@ -8,7 +8,7 @@ function connectProvider(appId: string, userId: string, rtmToken: string): Provi
   return { provider: 'agora', provider_data: { app_id: appId, user_id: agoraUserId(userId), rtm_token: rtmToken } };
 }
 
-/** Agora: an App ID and one combined token, for Signaling (RTM) and audio (RTC). Each call gets a room of its own. */
+/** Agora: a channel to set, and an App ID and one combined token, for Signaling (RTM) and audio (RTC). */
 export const agoraDemoProvider: DemoProvider = {
   code: 'agora',
   name: 'Agora',
@@ -26,12 +26,17 @@ export const agoraDemoProvider: DemoProvider = {
     return { appId: data.app_id, rtmToken: data.rtm_token, rtcToken: data.rtm_token };
   },
 
-  setupNote: () => 'This demo generates fresh Agora tokens on the phone. You can also enter them by hand.',
+  setupNote: 'Generate tokens here or enter your own for this user and channel.',
+  manualNote: (userId) => `Use tokens for user ${userId} and the channel above. A combined RTC + RTM token can go in both ` +
+    'fields. Manual tokens are used as entered; replace them when they expire.',
+  summary: (setup) => setup.channel ? `channel ${setup.channel}` : 'a new room per call',
+  newUserNote: 'Use a number from 1 to 4294967295 as the ID: Agora knows users by number. Agora needs no setup, and the demo makes its tokens.',
   fields: () => [
-    { key: 'appId', label: 'App ID', manualOnly: true },
-    { key: 'rtmToken', label: 'Signaling token (RTM)', multiline: true },
-    { key: 'rtcToken', label: 'Audio token (RTC)', multiline: true, manualOnly: true },
-    { key: 'channel', label: 'Channel', manualOnly: true, note: 'Calls use this channel. Leave it empty to get a new room for each call.' },
+    { key: 'channel', label: 'RTC channel', setting: true },
+    { key: 'appId', label: 'Agora App ID' },
+    // The demo's token is one combined token, so only one is shown while the demo makes it.
+    { key: 'rtmToken', label: 'RTM token', multiline: true, generatedLabel: 'RTC + RTM token' },
+    { key: 'rtcToken', label: 'RTC token', multiline: true },
   ],
 
   tokenTitle(data) {
@@ -44,10 +49,11 @@ export const agoraDemoProvider: DemoProvider = {
     ? { caller_id: agoraUserId(setup.userId), channel_name: callData.channel_name } : null,
 
   backend: {
-    connectProvider: (setup, keys) => connectProvider(keys.appId, setup.userId, keys.token(setup.userId, DEFAULT_CHANNEL, setup.lifetime)),
+    connectProvider: (setup, keys) => connectProvider(keys.appId, setup.userId, keys.token(setup.userId, setup.channel || DEFAULT_CHANNEL, setup.lifetime)),
+    // The setup's channel is the call's room, as in the Compose demo. With none, each call gets a room of its own.
     callData: (setup, callId) => ({
       peer_id: agoraUserId(setup.partnerId),
-      channel_name: setup.manualCredentials && setup.channel ? setup.channel : callId,
+      channel_name: setup.channel || callId,
       ...(setup.manualCredentials ? { rtc_token: setup.rtcToken } : {}),
     }),
     credentials(setup, data, keys) {
@@ -59,7 +65,7 @@ export const agoraDemoProvider: DemoProvider = {
       }
       const media = items.find((item) => item.scope === 'media');
       if (media && typeof media.channel_name !== 'string') throw new Error('The media token request needs its channel_name.');
-      const channel = media ? String(media.channel_name) : DEFAULT_CHANNEL;
+      const channel = media ? String(media.channel_name) : setup.channel || DEFAULT_CHANNEL;
       const token = keys.token(setup.userId, channel, setup.lifetime);
       return { rtm_token: token, rtc_token: token };
     },

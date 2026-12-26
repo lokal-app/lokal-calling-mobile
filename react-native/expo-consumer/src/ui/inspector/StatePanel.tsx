@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { LokalCalling } from '@lokal-dev/react-native-calling';
-import { callController, demoSession, permissions } from '../../sdk/CallingSetup';
+import { callController, demoSession, gameSound, permissions, timeline } from '../../sdk/CallingSetup';
+import { settingsReadout } from '../../presentation/HeaderText';
 import { useDemo } from '../CallingDemoContext';
 import { ActionButton, Card, Choice, Heading, ToggleRow } from '../components/DemoControls';
 import { LifetimeChips } from '../components/LifetimeChips';
-import { STEP_DELAYS, STEP_MODES, STEP_REPLIES } from '../../data/DemoSettings';
-import { layout } from '../theme/DemoTheme';
+import { BACKEND_MODES, STEP_DELAYS, STEP_MODES, STEP_REPLIES } from '../../data/DemoSettings';
+import { colors, layout } from '../theme/DemoTheme';
 
 import { ValueCard } from './ValueCard';
 export function StatePanel() {
@@ -15,7 +16,7 @@ export function StatePanel() {
   const [providerStatusJson, setProviderStatusJson] = useState(LokalCalling.providerStatusJson);
   useEffect(() => { void permissions.refresh(); }, []);
   return <ScrollView contentContainerStyle={layout.page} keyboardShouldPersistTaps="handled">
-    <ValueCard title={`connections[${vm.provider.code}]`} detail="Login state and the reason for a failure." value={vm.connections[vm.provider.code] ?? null} />
+    {vm.providers.map((row) => <ValueCard key={row.code} title={`connections[${row.code}]`} detail="Login state and the reason for a failure." value={vm.connections[row.code] ?? null} />)}
     <ValueCard title="currentCall.state" detail="Phase or outcome, microphone, audio route, the other phone, hold and the connection time. It changes only when something happens." value={vm.call ? vm.actualState : null} />
     <ValueCard title="currentCall.context" detail="Call identity, provider data, direction and metadata." value={vm.call?.context ?? null} />
     <ValueCard title="currentCall.caller" detail="The ring push’s name and photo come before the invitation’s." value={vm.caller} />
@@ -26,29 +27,37 @@ export function StatePanel() {
     <ValueCard title="providerStatus()" detail="Available providers are connected. Unavailable providers say why." value={providerStatus}>
       <ActionButton label="Refresh provider status" secondary onPress={() => { setProviderStatus(LokalCalling.providerStatus()); setProviderStatusJson(LokalCalling.providerStatusJson()); }} /></ValueCard>
     <ValueCard title="providerStatusJson()" detail="The status as the backend reads it. Send this when starting a call." value={providerStatusJson} />
-    <ValueCard title="Permissions and settings" detail="Permissions are Core's (LokalCore). DENIED: it's off, and a request takes its next step, the dialog or a settings page. UNAVAILABLE: the app's build isn't set up for it. Background ringing needs notifications and the Incoming calls channel." value={{
+    {/* One value a line, as the Compose demo reads them out. The last four are settings only this app has. */}
+    <ValueCard title="Permissions and settings" detail="Lokal Core's permission states, and the app-wide speaker choice. DENIED: it's off, and a request takes its next step, the dialog or a settings page. UNAVAILABLE: the app's build isn't set up for it. canRingInBackground false: notifications or the Incoming calls channel are off. gameSound: a game's music, looping, to hear how a call meets it." value={settingsReadout({
       microphone: vm.permission.microphone, notifications: vm.permission.notifications, fullScreen: vm.permission.fullScreen,
-      canRingInBackground: vm.permission.backgroundRing, foregroundRingingEnabled: vm.permission.foregroundRingingEnabled,
-      endCallWhenAppClosed: vm.permission.endCallWhenAppClosed, showHangUpInNotification: vm.permission.showHangUpInNotification,
-      startOnSpeaker: vm.permission.startOnSpeaker, ringtone: vm.permission.ringtone,
-    }}>
+      startOnSpeaker: vm.permission.startOnSpeaker, canRingInBackground: vm.permission.backgroundRing, gameSound: vm.gameSoundPlaying ? 'playing' : 'off',
+      foregroundRingingEnabled: vm.permission.foregroundRingingEnabled, endCallWhenAppClosed: vm.permission.endCallWhenAppClosed,
+      showHangUpInNotification: vm.permission.showHangUpInNotification, ringtone: vm.permission.ringtone,
+    })}>
       <ActionButton label="Ask for mic" secondary onPress={() => { void vm.run('LokalCore.requestPermission(MICROPHONE)', permissions.askMicrophone); }} />
       <ActionButton label="Ask twice (D8)" secondary onPress={() => { void vm.run('request microphone twice', permissions.askTwice); }} />
       <ActionButton label="Ask notifications" secondary onPress={() => { void vm.run('LokalCore.requestPermission(NOTIFICATIONS)', permissions.askNotifications); }} />
       <ActionButton label="Full screen settings" secondary onPress={() => { void vm.run('LokalCore.requestPermission(FULL_SCREEN)', permissions.askFullScreen); }} />
       <ActionButton label="Open mic settings" secondary onPress={() => { void vm.run('LokalCore.requestPermission(MICROPHONE) settings', permissions.openMicrophoneSettings); }} />
+      {/* A game's own sound, looping, to hear how a call meets it. */}
+      <ActionButton label={vm.gameSoundPlaying ? 'Stop game sound' : 'Play game sound'} secondary onPress={() => { void gameSound.set(!vm.gameSoundPlaying); }} />
       <ToggleRow label="Start calls on the speaker" value={vm.permission.startOnSpeaker} onChange={permissions.setSpeaker} />
       <ToggleRow label="Ring while app is open" value={vm.permission.foregroundRingingEnabled} onChange={permissions.setForegroundRinging} />
       <ToggleRow label="Hang up when the app is closed" value={vm.permission.endCallWhenAppClosed} onChange={permissions.setEndCallWhenAppClosed} />
       <ToggleRow label="Hang up in the call notification" value={vm.permission.showHangUpInNotification} onChange={permissions.setHangUpInNotification} />
     <ToggleRow label="Ring with a test sound" value={vm.permission.ringtone !== null} onChange={permissions.setTestRingtone} />
-      <ActionButton label="Shut down SDK (E10)" secondary onPress={() => { void vm.run('shutdown()', callController.shutdown); }} />
-      <ActionButton label="Disconnect (in a call)" secondary onPress={() => { void vm.run(`disconnect(${vm.provider.code})`, callController.disconnect); }} />
+      <ActionButton label="Shut down SDK (E10)" secondary onPress={() => { void gameSound.set(false); void vm.run('shutdown()', callController.shutdown); }} />
+      <ActionButton label="Disconnect (in a call)" secondary onPress={() => { void vm.run('disconnect()', callController.disconnect); }} />
     </ValueCard>
     <Card><Heading title="Token answers" detail="Applies from the next renewal or audio-token request." />
       <View style={layout.wrap}>{([['fresh', 'Fresh tokens'], ['nothing', 'No tokens'], ['invalid', 'Invalid token'], ['error', 'Error']] as const).map(([mode, label]) =>
         <Choice key={mode} label={label} selected={vm.setup.tokenAnswer === mode} onPress={() => demoSession.update({ tokenAnswer: mode })} />)}</View>
-      <Text style={layout.body}>Fresh tokens last</Text><LifetimeChips same value={vm.setup.renewalLifetime} onChange={(renewalLifetime) => demoSession.update({ renewalLifetime })} />
+      <Text style={layout.body}>Fresh tokens last</Text><LifetimeChips same surface={colors.white} value={vm.setup.renewalLifetime} onChange={(renewalLifetime) => demoSession.update({ renewalLifetime })} />
+    </Card>
+    <Card><Heading title="Backend switches" detail="Each one makes a job of the demo's backend fail, to test what the app shows. A refused token applies from the next connect, call or token request." />
+      {BACKEND_MODES.map(([mode, name]) => <ToggleRow key={mode} label={`${name} gets a refused token`} value={vm.setup.badTokens.includes(mode)}
+        onChange={(on) => { demoSession.update({ badTokens: on ? [...vm.setup.badTokens.filter((each) => each !== mode), mode] : vm.setup.badTokens.filter((each) => each !== mode) });
+          timeline.record('backend', 'backend switch', { key: `bad_token:${mode}`, on }, undefined, { summary: `bad_token:${mode} = ${on}`, tone: 'good' }); }} />)}
     </Card>
     <Card><Heading title="Accept check" detail="The app's call step handler, and the backend's call_step_mode. Parallel: the call is answered at once and checked alongside. Sequential: it's answered only after go." />
       <ToggleRow label="Set a call step handler" value={vm.setup.stepHandler} onChange={(stepHandler) => demoSession.update({ stepHandler })} />

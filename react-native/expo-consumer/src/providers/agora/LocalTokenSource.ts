@@ -30,7 +30,7 @@ import { concatBytes } from '@noble/hashes/utils.js';
 import { fromByteArray } from 'base64-js';
 import { strToU8, zlibSync } from 'fflate';
 
-/** The audio channel used by the demo before a call creates its own room. */
+/** The RTC channel the credentials screen starts with. */
 export const DEFAULT_CHANNEL = 'rn-audio-demo';
 
 /** A combined RTC and RTM token, and when it expires, in epoch seconds. */

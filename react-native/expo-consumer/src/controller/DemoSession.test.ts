@@ -75,3 +75,30 @@ test('a saved Stream choice is restored, and an unknown one falls back to Agora'
   assert.equal(new DemoSession('1001', saved.saved()).getSnapshot().backendMode, 'stream');
   assert.equal(new DemoSession('1001', { backendMode: 'another' }).getSnapshot().backendMode, 'agora');
 });
+
+test('picking providers keeps their order, and the first one picked is the one on screen', () => {
+  const session = new DemoSession('1001');
+  assert.deepEqual(session.getSnapshot().providers, ['agora', 'stream']);
+  session.update({ rtmToken: 'login', backup: true });
+  session.saveDocument('tokens', '{}');
+  // Dropping the second one changes nothing on screen, and turns the backup off.
+  assert.equal(session.toggleProvider('stream'), false);
+  assert.deepEqual(session.getSnapshot().providers, ['agora']);
+  assert.equal(session.getSnapshot().backup, false);
+  assert.equal(session.getSnapshot().rtmToken, 'login');
+  // None picked: the form stays as it was.
+  assert.equal(session.toggleProvider('agora'), false);
+  assert.deepEqual(session.getSnapshot().providers, []);
+  // Stream first: the form and the test data start again for it.
+  assert.equal(session.toggleProvider('stream'), true);
+  assert.equal(session.toggleProvider('agora'), false);
+  assert.deepEqual(session.getSnapshot().providers, ['stream', 'agora']);
+  assert.equal(session.getSnapshot().backendMode, 'stream');
+  assert.equal(session.getSnapshot().rtmToken, '');
+  assert.deepEqual(session.documents.edits(), {});
+  const restored = new DemoSession('1001', JSON.parse(JSON.stringify(session.saved()))).getSnapshot();
+  assert.deepEqual(restored.providers, ['stream', 'agora']);
+  assert.equal(restored.backendMode, 'stream');
+  // An older build saved only the provider on screen.
+  assert.deepEqual(new DemoSession('1001', { backendMode: 'stream' }).getSnapshot().providers, ['stream', 'agora']);
+});

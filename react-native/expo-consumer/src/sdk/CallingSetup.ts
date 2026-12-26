@@ -7,10 +7,14 @@ import { DemoBackend } from '../backend/DemoBackend';
 import { CallController } from '../controller/CallController';
 import { DemoSession } from '../controller/DemoSession';
 import { InspectorController } from '../controller/InspectorController';
+import { SummaryStore } from '../controller/SummaryStore';
+import { summaryHead } from '../presentation/SummaryGuide';
+import { providerOfCode } from '../providers/DemoProvider';
 import { loadDemo, saveDemo } from '../storage/DemoStorage';
-import { isVendorTag, taggedMessage, DemoTimeline } from '../timeline/DemoTimeline';
+import { isVendorTag, logTitle, taggedMessage, DemoTimeline } from '../timeline/DemoTimeline';
 import { SetupController } from '../controller/SetupController';
 import { PermissionController } from '../controller/PermissionController';
+import { GameSoundController, type GameSoundPlayer } from '../controller/GameSoundController';
 import { localAgoraConfig } from '../providers/agora/LocalAgoraConfig.generated';
 import { issueToken } from '../providers/agora/LocalTokenSource';
 import { localStreamConfig } from '../providers/stream/LocalStreamConfig.generated';
@@ -20,6 +24,7 @@ import { answerStep } from './StepCheck';
 
 export const timeline = new DemoTimeline();
 export const inspector = new InspectorController();
+export const summaries = new SummaryStore();
 export const backend = new DemoBackend(timeline, { appId: localAgoraConfig.appId,
   token: (userId, channel, lifetimeSeconds) => issueToken({ ...localAgoraConfig, userId, channel, lifetimeSeconds }).token,
   stream: { apiKey: localStreamConfig.apiKey,
@@ -28,9 +33,10 @@ export const backend = new DemoBackend(timeline, { appId: localAgoraConfig.appId
 export const pushes = new DemoPushSimulation(timeline, { received: () =>
   requireNativeModule<{ lastPush(): Record<string, string> | null }>('SimulatedPush').lastPush() });
 export let demoSession = new DemoSession(Platform.OS === 'android' ? '1001' : '1002');
-export const callController = new CallController(() => demoSession, backend, timeline, inspector, LokalCalling, pushes);
+export const callController = new CallController(() => demoSession, backend, timeline, inspector, LokalCalling, pushes, undefined, summaries.newSession);
 export const setupController = new SetupController(() => demoSession, backend);
 export const permissions = new PermissionController(timeline);
+export const gameSound = new GameSoundController(timeline, () => requireNativeModule<GameSoundPlayer>('GameSound'));
 
 export function time(): string { return new Date().toTimeString().slice(0, 8); }
 export function log(text: string): void { console.log(`[${Platform.OS}] ${text}`); }
@@ -79,12 +85,15 @@ sdkLogger.onError((entry) => recordLog('e', entry.tag, entry.message, entry));
 sdkLogger.onNonFatal((entry) => recordLog('nonFatal', null, entry.message, entry));
 LokalCore.setLogger(sdkLogger);
 
-/** Every level is kept. A line's tag comes first, as `<tag>`. Stream's own lines go to their own list. */
-function recordLog(level: string, tag: string | null, text: string, details?: unknown): void {
+/**
+ * Every level is kept. A line's tag comes first, as `<tag>`. Stream's own lines go to their own list. A plain line
+ * has no data, so its entry offers no "Show raw": the message is all of it. An error keeps its details.
+ */
+function recordLog(level: Parameters<typeof logTitle>[0], tag: string | null, text: string, details?: unknown): void {
   const message = taggedMessage(tag, text);
   log(`SDK ${level}: ${message}${details ? ` ${JSON.stringify(details)}` : ''}`);
   const callId = /callId=([^,\s]+)/.exec(message)?.[1];
-  timeline.record('log', level, details ?? message, callId, { summary: message,
+  timeline.record('log', logTitle(level), details, callId, { summary: message,
     tone: level === 'e' || level === 'nonFatal' ? 'bad' : level === 'w' ? 'warn' : 'neutral', vendor: isVendorTag(tag) });
 }
 
@@ -92,6 +101,15 @@ function recordLog(level: string, tag: string | null, text: string, details?: un
 LokalCalling.addBackendMessageListener((message) => {
   log(`backend message: ${JSON.stringify(message)}`);
   timeline.record('answer', 'backend message', message, undefined, { summary: JSON.stringify(message.body), tone: 'good' });
+});
+
+// One summary per finished call. At the top level, as a summary isn't kept for a later listener. The log line is
+// the whole JSON, so two phones' summaries of one call can be compared.
+LokalCalling.addCallSummaryListener((summary) => {
+  summaries.show(summary);
+  log(`Call summary ${JSON.stringify(summary)}`);
+  const head = summaryHead(summary, providerOfCode(summary.provider)?.name ?? summary.provider);
+  timeline.record('event', 'call summary', summary, summary.call_id, { summary: `${head.title} · ${head.subtitle}`, tone: summary.error ? 'bad' : 'good' });
 });
 
 LokalCalling.setConnectRequestProvider(async (providers) => { await demoReady; return callController.connectData(providers); });
@@ -105,6 +123,8 @@ function trackCall(call: CallHandle | null): void {
   if (call === trackedCall) return;
   stopState?.(); stopCaller?.(); trackedCall = call;
   if (!call) return;
+  // Every call the app sees, by the current call or by an event, so the summary bar knows one from before a disconnect.
+  summaries.saw(call.callId);
   let previous = '';
   const record = (state: CallState) => {
     const key = JSON.stringify(state);
@@ -143,6 +163,8 @@ LokalCalling.addEventListener((event) => {
         .finally(() => callController.releaseOutgoing(callId));
     } else callController.releaseOutgoing(callId);
   }
+  // After the cancel push is asked for: the backend may now call again on the other provider.
+  callController.onEvent(event);
 });
 
 log(`JS started at ${time()}, app ${AppState.currentState}`);

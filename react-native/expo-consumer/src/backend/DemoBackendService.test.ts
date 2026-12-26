@@ -16,7 +16,9 @@ test('Agora connect data carries a number user ID, a fresh token and the chosen 
   assert.deepEqual(connect.providers, [{ provider: 'agora', provider_data: { app_id: 'test-app', user_id: 1001, rtm_token: '1001:rn-audio-demo:3600' } }]);
   assert.equal(connect.settings.call_step_mode, 'parallel');
   assert.equal((await service.connect({ ...setup, stepMode: 'sequential' })).settings.call_step_mode, 'sequential');
-  assert.equal((await service.call(setup)).provider_data.channel_name, 'rn-test-call');
+  // The setup's channel is the call's room, and the login token is for it.
+  assert.equal((await service.call(setup)).provider_data.channel_name, 'rn-audio-demo');
+  assert.deepEqual((await service.connect({ ...setup, channel: 'my-room' })).providers[0].provider_data.rtm_token, '1001:my-room:3600');
   await assert.rejects(service.call({ ...setup, partnerId: '1001' }), /another test user/);
 });
 
@@ -31,11 +33,11 @@ test('credentials use the requested media channel and reject a different user', 
   await assert.rejects(service.credentials(setup, { ...request, data: { ...request.data, user_id: 1002 } }), /connected user/);
 });
 
-test("repeated and parallel calls get their own rooms, and both peers get tokens for the invitation's room", async () => {
+test("with no channel set, repeated and parallel calls get their own rooms, and both peers get tokens for the invitation's room", async () => {
   let sequence = 0;
   const service = new DemoBackendService({ appId: 'test-app', callId: () => `rn-room-${++sequence}`, token: (user, channel) => `${user}:${channel}` });
-  const caller = { ...defaultSettings('1081'), partnerId: '1082' };
-  const callee = { ...defaultSettings('1082'), partnerId: '1081' };
+  const caller = { ...defaultSettings('1081'), partnerId: '1082', channel: '' };
+  const callee = { ...defaultSettings('1082'), partnerId: '1081', channel: '' };
   const first = await service.call(caller);
   const again = await service.call(caller);
   const parallel = await service.call({ ...caller, userId: '1082', partnerId: '1083' });
@@ -49,14 +51,14 @@ test("repeated and parallel calls get their own rooms, and both peers get tokens
   }
 });
 
-test('manual calls use the entered channel, or the call ID when it is empty', async () => {
+test('calls use the entered channel, manual or not, or the call ID when it is empty', async () => {
   const service = backend();
   const setup = { ...defaultSettings('1001'), partnerId: '1002', manualCredentials: true, rtcToken: 'manual-audio', channel: 'my-room' };
   const call = await service.call(setup);
   assert.deepEqual(call.provider_data, { peer_id: 1002, channel_name: 'my-room', rtc_token: 'manual-audio' });
   assert.equal(call.call_id, 'rn-test-call');
   assert.equal((await service.call({ ...setup, channel: '' })).provider_data.channel_name, 'rn-test-call');
-  assert.equal((await service.call({ ...setup, manualCredentials: false })).provider_data.channel_name, 'rn-test-call');
+  assert.deepEqual((await service.call({ ...setup, manualCredentials: false })).provider_data, { peer_id: 1002, channel_name: 'my-room' });
 });
 
 test('a user ID goes as a number only when the number is the same ID', async () => {
