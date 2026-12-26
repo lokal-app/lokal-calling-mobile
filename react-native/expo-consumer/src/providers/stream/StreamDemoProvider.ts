@@ -40,11 +40,13 @@ export const streamDemoProvider: DemoProvider = {
     return { streamApiKey: credentials.apiKey, streamUserToken: credentials.userToken };
   },
 
-  setupNote: () => 'This demo signs fresh Stream user tokens on the phone. You can also enter one by hand. ' +
-    'Stream creates a user when they first sign in: connect both users once before one calls the other.',
+  setupNote: 'Generate a user token here or enter your own for this user.',
+  manualNote: (userId) => `Use a token for user ${userId}. A manual token is used as entered; replace it when it expires.`,
+  summary: () => `call type ${STREAM_CALL_TYPE}`,
+  newUserNote: 'Stream creates a user when they first sign in. Sign both users in once before one calls the other.',
   fields: () => [
-    { key: 'streamApiKey', label: 'Stream API key', manualOnly: true },
-    { key: 'streamUserToken', label: 'User token', multiline: true },
+    { key: 'streamApiKey', label: 'Stream API key', generatedLabel: 'Stream API key' },
+    { key: 'streamUserToken', label: 'User token', multiline: true, generatedLabel: 'User token' },
   ],
 
   tokenTitle: () => 'user token',

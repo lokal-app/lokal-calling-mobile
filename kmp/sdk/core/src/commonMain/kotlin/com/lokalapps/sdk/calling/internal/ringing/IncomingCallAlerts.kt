@@ -5,6 +5,7 @@ import com.lokalapps.sdk.calling.Caller
 import com.lokalapps.sdk.core.logging.Log
 import com.lokalapps.sdk.calling.CallEndReason
 import com.lokalapps.sdk.calling.CallHandle
+import com.lokalapps.sdk.calling.CallingProvider
 import com.lokalapps.sdk.calling.CallPhase
 import com.lokalapps.sdk.calling.CallPush
 import com.lokalapps.sdk.calling.CallState
@@ -40,8 +41,17 @@ internal fun interface IncomingCallAlerts {
      */
     fun unreadablePushed() {}
 
-    /** A cancel push arrived for [callId], inside `handlePush`, ending it with [reason]. Only iOS uses it. */
-    fun cancelPushed(callId: String, reason: CallEndReason) {}
+    /**
+     * A cancel push arrived for [callId] over [provider], inside `handlePush`, ending it with [reason]. A call shown
+     * for another provider's push is left alone. Only iOS uses it.
+     */
+    fun cancelPushed(callId: String, reason: CallEndReason, provider: CallingProvider) {}
+
+    /**
+     * The SDK dropped a ring push: its call ID is another provider's. The call shown for this push ends. One shown
+     * for the owner's push, or for the owner's call, is left alone. Only iOS uses it.
+     */
+    fun pushNotOwned(push: CallPush) {}
 
     /** The SDK turned down [callId] without ringing it: busy, or a ring push whose call surely can't ring here. Only iOS uses it. */
     fun notRinging(callId: String) {}

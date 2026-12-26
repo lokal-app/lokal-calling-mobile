@@ -15,6 +15,7 @@ The controller sets both of the SDK's callbacks once, when it's created: tokens,
 The demo stands in for a backend that wakes the callee with a push, with adb instead of FCM.
 
 - **Caller side:** once the SDK reports `OutgoingCall`, the demo logs the push the backend would send, in the SDK's format (`push for the backend: {...}` in the timeline). It doesn't push at `call()`, because the microphone prompt may still be open then, or the call may fail. If the call then ends or fails before it's answered, for any reason, it logs a cancel. The connect data sets `push_wakes_callees`, so a call to a phone that can't be reached keeps ringing while the push wakes it. Set it to `false` in Test data to get `UNREACHABLE` at once. The ring push expires with the connected session's `invitation_timeout_millis` (Agora's 30 s by default). To ring longer, raise it in Test data on both phones: the callee caps the ring at its own timeout.
+- **Compare a call:** `python3 tools/compare_call.py <serial> <serial>` reads the last call's summary from both Android phones' logs, which the demo writes as one JSON line. It checks each summary against itself (the totals against the timeline, the bitrate against the bytes) and the two against each other (duration, bytes sent and received, talk time). Loss, delay and the network grade are each phone's own link, so they are shown side by side and not compared. Run it soon after the call: a phone's log rolls over.
 - **Relay:** `python3 tools/simulate_push.py <serial> <serial>` watches both phones' logs and delivers each push to the other phone. Before each delivery it puts the app on Android's temporary allowlist for 10 s, as a high-priority FCM message does, so a dozing phone can still connect.
 - **Callee side:** the debug-only `SimulatedPushReceiver` hands the push's data to `LokalCallingSdk.handlePush`, as an app's FCM service would.
 
@@ -76,11 +77,34 @@ Token serialization, signing-key derivation, and credential-request handling liv
 
 ## Providers
 
-The demo is written for any calling provider. Everything a provider decides is in one class per provider, under `shared/.../providers/`: its setup fields, how it makes tokens and answers the SDK's token requests, the data `connect()` and `call()` send, the ring push's data, how long a call rings, and how to read a call's partner. The rest of the demo (users, screens, Inspector, timeline, pushes, smoke tests) reaches a provider only through `DemoProvider`. There are two: **Agora** (`providers/agora/AgoraDemoProvider.kt`) and **Stream** (`providers/stream/StreamDemoProvider.kt`). The Inspector's State tab has a **Play game sound** button, which loops a game's music (on Android with the game usage; on iOS through an `AVAudioEngine` that leaves the audio session alone), to hear how a call meets an app's own sound. The user screen shows a **Provider** picker; both phones must pick the same one, and the choice is saved with the last user.
+The demo is written for any calling provider. Everything a provider decides is in one class per provider, under `shared/.../providers/`: its setup fields, how it makes tokens and answers the SDK's token requests, the data `connect()` and `call()` send, the ring push's data, how long a call rings, and how to read a call's partner. The rest of the demo (users, screens, Inspector, timeline, pushes, smoke tests) reaches a provider only through `DemoProvider`. There are two: **Agora** (`providers/agora/AgoraDemoProvider.kt`) and **Stream** (`providers/stream/StreamDemoProvider.kt`). The Inspector's State tab has a **Play game sound** button, which loops a game's music (on Android with the game usage; on iOS through an `AVAudioEngine` that leaves the audio session alone), to hear how a call meets an app's own sound. The user screen's **Providers** chips pick the providers this phone signs in to, and the choice is saved with the last user; see [Two providers at once](#two-providers-at-once).
 
 **The provider's backend.** The demo has no backend; each provider's `DemoBackend` plays it in the app: whether a user exists or needs creating, issuing credentials (and answering the SDK's token requests), and preparing a call, such as making a room. Every job may take time and fail. The credentials screen lists them as **Backend steps** (Retry on a failure, Create for a missing user), each job is in the timeline as a `backend` entry (filter **Backend**), and the provider's capabilities decide which controls show: user creation, token lifetimes, typing tokens by hand, invalid-token answers, and call preparation. Agora's backend needs no user setup and no room, and signs tokens locally, so its steps finish at once.
 
 A user's setup (`DemoSetup`) is the user, their partner, and the provider's field values by key. The credentials screen draws the provider's fields: **settings** (Agora's channel) are always editable, and changing one makes new credentials; **credentials** (Agora's App ID and tokens) are made by the demo, and editable only with **Enter tokens manually** on.
+
+### Two providers at once
+
+The home screen's **Providers** chips pick what this phone signs in to: each chip is on or off, and both start on. A connect signs the user in to every picked provider, with one connect document. With no chip on, the user rows are off. The first chip picked is the provider on screen: the credentials form and the test documents are its own, and the others use their defaults. To edit another provider's, drop the first chip and pick it again, so it goes last. The two phones may pick differently, to test a call on a provider one of them lacks.
+
+The lobby has a call button for each picked provider, **Call on Agora** and **Call on Stream**, each with its login under it. A tap plays a backend that picked that provider for the call. A button stays on while its provider is offline: that call shows the failure. With two providers the lobby also has:
+
+- **Backup call.** On: a call that fails on its provider before it connects is made again on the other, as a new call with a new call ID (`backend/CallRouter.kt`).
+- **Let the backend pick.** The backend's own A/B split: the chosen share of calls on Agora, the rest on Stream.
+
+The SDK never picks or switches provider itself.
+
+A failure shows as one red line above the Inspector. A tap opens the whole message on a page of its own, where it can be copied.
+
+After each call, a dark bar above that line shows how the call went: its length, provider, direction and end reason. **Details** opens the call's summary on a page of its own: the timings in words, the error if it failed, and then the `CallSummary` object that `LokalCallingSdk.callSummaries` gave the app, field by field. The bar stays until it is closed, the next call ends or the phone connects again.
+
+The summary page also draws the call's timeline as a line, from its start to its end: each event at its time, a coloured stretch while the call was muted, on hold or reconnecting, and a dot where packet loss began, was worst and cleared. Below it are the provider's own numbers (`providerStats`) as formatted JSON, with what each key means. A tap on a row says what the value is and names its SDK field.
+
+During a call, a bubble on the call screen shows the numbers so far, from `LokalCallingSdk.liveCallQuality`: the network grade, who is speaking, loss, delay and bitrate, with small graphs that can be touched to read a value at its time.
+
+The Inspector's **Backend switches** test one provider failing while the other works: **Agora gets a refused token** and **Stream gets a refused token** replace that provider's tokens in the connect data, a call's data and token answers.
+
+The Inspector's **State** tab has a login card for each picked provider, the providers and their status both as objects and as the JSON the backend reads, and a **Credential requests** card with how many token requests the SDK made and the last one. Its **Call options** card holds the same five switches as the credentials screen. The **Timeline** has an **Errors** filter. The connect data in **Test data** lists every calling setting, so each timeout can be edited. Token lifetimes go down to **1 min**, to test renewal fast.
 
 ## Opt-in Debug smoke test
 

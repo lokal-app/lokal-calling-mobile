@@ -27,6 +27,7 @@ Application logic, models, backend code, plugins and tests use TypeScript (`.ts`
 | `scripts` | Optional simulated-push relay for local devices. |
 | `app.config.ts` | Generates ignored test credentials from the workspace’s `local.properties` at build time. |
 | `plugins` | Bundles the iPhone test ringtone during prebuild. |
+| `modules` | Local native modules: `simulated-push` stands in for a push service, and `game-sound` plays a looping melody to test how a call mixes with other sound. |
 
 `index.ts` installs SDK callbacks and push handling before registering React. Callbacks wait for saved settings to load, including a headless push start. Token signing and backend scenarios run locally in TypeScript inside the demo app. Saved choices exclude tokens; automatic reconnects use the last connected identity.
 
@@ -43,7 +44,7 @@ The Inspector stays available on every screen:
 
 The Users screen offers two providers, Agora and Stream. The credentials screen shows the backend's steps, with Retry when one fails.
 
-**Agora.** The demo creates a fresh room for every call and passes it to the recipient in the invitation. There is no channel to type or match between phones. Channel-scoped manual RTC tokens can use an explicit `provider_data.channel` in the Inspector’s Call data; omitting it retains the automatically generated room.
+**Agora.** The credentials screen has an **RTC channel** field, which starts as `rn-audio-demo`. Left as it is, or cleared, every call gets a fresh room of its own, so two calls at once never share one. A channel you type is every call's room. Either way the room goes to the recipient in the invitation, so the two phones need not match. Changing the field makes new tokens. With tokens entered by hand, the channel on screen is always the room, as those tokens are for it. Channel-scoped manual RTC tokens can use an explicit `provider_data.channel` in the Inspector’s Call data; omitting it keeps the room above.
 
 **Stream.** The demo signs one user token for each user. A call needs nothing made first: its ID in Stream is the call's own ID. Stream creates a user when they first sign in, so connect both users once before one calls the other. User IDs go as text, where Agora's go as numbers. Calls use Stream's `default` call type. The call screen's **End as backend** plays the backend ending the call: it sends the call a custom event through Stream's server API, and both phones should end with `ENDED_BY_SERVER`. Set its ring times in Stream's dashboard as the [Stream guide](../../kmp/sdk/docs/stream.md) says, or calls answered late are dropped. Stream's JSON is not agreed with the backend yet. `src/providers/stream/StreamDocuments.ts` and the `stream` section of the package's `test-fixtures/backend-json.json` hold it, and `BackendJsonFixture.test.ts` fails when the two differ.
 
@@ -92,6 +93,8 @@ The demo logs ring/cancel payloads after the SDK emits the corresponding call ev
 
 After installing dependencies, rebuild the native app. For iOS, run `LANG=en_US.UTF-8 pod install` in `ios` first. Build simulators with normal signing: disabling signing can leave Agora’s embedded frameworks unsigned and cause a launch crash.
 
+After each call, a dark bar above the Inspector says how the call went: its length, provider, direction and end. **Details** opens the call's summary on a page of its own: its fields with the JSON key each comes from, the timeline, what the provider measured, the provider's own numbers and the whole JSON, which can be copied. The bar stays until it is closed or the next call ends. During a call, a bubble on the call screen shows the numbers so far, from `LokalCalling.liveCallQuality()`; a tap opens its rows and two small graphs. The app also logs each summary as one line, `Call summary {...}`.
+
 `npm run prebuild` applies the SDK plugins and copies `assets/test_ring.caf` into the iOS app. The test sound is the notification sound on Android and this bundled CAF on iPhone. `test_ring.caf` is a 3-second tone generated for this project, not a recording or a system sound.
 
 Caller photos in the test documents come from `https://ui-avatars.com`, a third-party service that draws a tile with the test user's initials. The app sends it the test user's name. It is here only to show the SDK loading a caller's photo.
@@ -113,4 +116,4 @@ npm --workspace @lokal-dev/react-native-calling test
 
 Tests cover saved identities, reconnect races, cancelled room preparation, edited JSON, token-answer modes, failed credentials and retry, Stream's data against the backend JSON fixture, local credentials without HTTP or Node globals, simulated push payloads and relay parsing, timeline filtering and lossless export. Tests use dummy keys.
 
-The demo has no HTTP backend routes. `src/backend` simulates backend operations on the phone: connect data, token answers and a new room per call.
+The demo has no HTTP backend routes. `src/backend` simulates backend operations on the phone: connect data, token answers and each call's room.

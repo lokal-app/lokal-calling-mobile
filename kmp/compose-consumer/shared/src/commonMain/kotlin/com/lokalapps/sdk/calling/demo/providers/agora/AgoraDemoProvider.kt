@@ -7,7 +7,7 @@ import com.lokalapps.sdk.calling.CallingProvider
 import kotlinx.serialization.json.*
 
 /** Agora: a channel to set, and an App ID and one combined RTC and RTM token, which [AgoraBackend] makes. */
-internal class AgoraDemoProvider(source: TokenSource) : DemoProvider {
+internal class AgoraDemoProvider(private val source: TokenSource) : DemoProvider {
     override val id = "agora"
     override val provider = CallingProvider.AGORA
     override val name = "Agora"
@@ -42,6 +42,18 @@ internal class AgoraDemoProvider(source: TokenSource) : DemoProvider {
         put("peer_id", agoraUserId(setup.peerId)); put("channel_name", setup[CHANNEL]); put("rtc_token", setup[RTC_TOKEN])
     }
 
+    /**
+     * With the channel the screen starts with, each call gets a room of its own, named by its call ID, and a token for
+     * it: two calls at once in one room would hear each other. A channel the tester typed is kept, and so is anything
+     * entered by hand or edited in the call document, as those tokens are for the channel they name.
+     */
+    override fun forCall(providerData: JsonObject, callId: String, setup: DemoSetup): JsonObject {
+        val untouched = setup[CHANNEL] == DEFAULT_CHANNEL && providerData["channel_name"] == JsonPrimitive(DEFAULT_CHANNEL) &&
+            providerData["rtc_token"] == JsonPrimitive(setup[RTC_TOKEN])
+        if (setup.manualCredentials || !untouched) return providerData
+        return JsonObject(providerData + ("channel_name" to JsonPrimitive(callId)) + ("rtc_token" to JsonPrimitive(source.issue(setup.userId, callId).token)))
+    }
+
     override fun tokenAnswer(setup: DemoSetup) = buildJsonObject { put("rtm_token", setup[RTM_TOKEN]); put("rtc_token", setup[RTC_TOKEN]) }
 
     override val invalidTokenAnswer = buildJsonObject { put("rtm_token", "invalid"); put("rtc_token", "invalid") }
@@ -62,7 +74,7 @@ internal class AgoraDemoProvider(source: TokenSource) : DemoProvider {
         const val RTM_TOKEN = "rtm_token"
         const val RTC_TOKEN = "rtc_token"
 
-        /** The channel both phones start in. */
+        /** The channel the credentials screen starts with. Left as it is, each call gets a room of its own. */
         const val DEFAULT_CHANNEL = "cmp-audio-poc"
         /** Agora's ring time when the connect data doesn't set `invitationTimeoutMillis`. */
 

@@ -58,6 +58,12 @@ internal class CallCoordinator(
     /** The incoming call whose RINGING was already sent again after the caller couldn't be reached. */
     private var ringingRetried: String? = null
     private val timing = CallTiming(clock)
+    /** The current call's numbers, for its summary. */
+    private val audioStats = AudioStatsCollector()
+    /** The active call's numbers so far, renewed with each of Agora's channel reports. Null with no call. */
+    val liveQuality = MutableStateFlow<CallQuality?>(null)
+    /** The active call's own Agora numbers so far, renewed with [liveQuality]. Null with no call. */
+    val liveProviderStats = MutableStateFlow<JsonObject?>(null)
     /** False until this phone joins the call's audio; settings chosen before then are applied on joining. */
     private var audioJoined = false
     /**
@@ -126,7 +132,7 @@ internal class CallCoordinator(
     }
     suspend fun awaitDisposed() = disposed.await()
 
-    private fun update(next: AgoraCallState, finalDurationSeconds: Int? = null) {
+    private fun update(next: AgoraCallState, finalDurationSeconds: Int? = null, stats: CallStats? = null) {
         val old = state.value
         val previous = handlerMutable.value
         mutable.value = next
@@ -139,8 +145,8 @@ internal class CallCoordinator(
             }
             old.active != null -> {
                 val retained = previous.context?.takeIf { it.callId == old.active.callId } ?: old.active.toProviderContext()
-                next.error?.let { SessionCallState.Failed(retained, it, finalDurationSeconds ?: timing.durationSeconds()) }
-                    ?: SessionCallState.Ended(retained, next.lastEndReason ?: CallEndReason.UNKNOWN, finalDurationSeconds ?: timing.durationSeconds())
+                next.error?.let { SessionCallState.Failed(retained, it, finalDurationSeconds ?: timing.durationSeconds(), stats) }
+                    ?: SessionCallState.Ended(retained, next.lastEndReason ?: CallEndReason.UNKNOWN, finalDurationSeconds ?: timing.durationSeconds(), stats)
             }
             // Listener updates and cleanup retain the last call outcome.
             else -> previous
@@ -296,6 +302,14 @@ internal class CallCoordinator(
                 val call = state.value.active?.takeIf { it.callId == callId && it.audioRoute != route } ?: return@dispatch
                 update(state.value.copy(active = call.copy(audioRoute = route)))
                 if (audioJoined) keepSpeakerSetting(call, route)
+            }
+            override fun onAudioStats(callId: String, stats: AudioStats) = dispatch {
+                val call = state.value.active?.takeIf { it.callId == callId } ?: return@dispatch
+                // The kind of network: 2 is Wi-Fi, 4 is 3G, 5 is 4G and 6 is 5G. On iOS the phone's answer replaces Agora's on a mobile network.
+                if (stats is AudioStats.NetworkType) Log.i { "Network kind: code=${stats.type}, Agora said ${stats.agora}, callId=$callId" }
+                audioStats.add(stats, silenced = call.microphoneMuted || call.onHold, held = call.onHold)
+                // About every two seconds. Who is speaking comes five times a second, too often to show.
+                if (stats is AudioStats.Channel) { liveQuality.value = audioStats.snapshot(); liveProviderStats.value = audioStats.liveProviderStats() }
             }
             override fun onAudioDevicesChanged(callId: String, devices: List<AudioDevice>) = dispatch {
                 val call = state.value.active?.takeIf { it.callId == callId && it.audioDevices != devices } ?: return@dispatch
@@ -626,7 +640,10 @@ internal class CallCoordinator(
             else -> {
                 Log.i { "Call push: callId=${signal.callId}, caller=$callerId, ringing once connected" }
                 prunePushes()
-                val remaining = signal.expiresAt - clock.wallMillis()
+                // As a connected phone would: a push a little past its time still rings, as this phone's clock may be fast.
+                // By this phone's clock the ring is over: the clock may be fast, so the push waits for what is left of the allowance.
+                val left = signal.expiresAt - clock.wallMillis()
+                val remaining = if (left > 0) left else left + clockSkewMillis
                 if (remaining <= 0) return@post
                 pushedInvites.remove(signal.callId)
                 if (pushedInvites.size >= MAX_PENDING_PUSHES) {
@@ -701,10 +718,13 @@ internal class CallCoordinator(
     /** The app disconnected: pushes still waiting for the connection don't ring. */
     fun dropPushes() = post { clearPushes() }
 
+    /** How far past its time a waiting ring push may be: what [invite] allows. Before the first connect, the default. */
+    private val clockSkewMillis get() = config?.options?.clockSkewMillis ?: RING_CLOCK_ALLOWANCE_MILLIS
+
     private fun prunePushes() {
         val wall = clock.wallMillis()
         val elapsed = clock.elapsedMillis()
-        pushedInvites.entries.removeAll { (_, entry) -> entry.signal.expiresAt <= wall || entry.deadline <= elapsed }
+        pushedInvites.entries.removeAll { (_, entry) -> entry.signal.expiresAt + clockSkewMillis <= wall || entry.deadline <= elapsed }
     }
 
     private fun clearPushes() {
@@ -716,7 +736,7 @@ internal class CallCoordinator(
     private fun schedulePushExpiry() {
         prunePushes()
         val wait = pushedInvites.values.minOfOrNull {
-            minOf(it.signal.expiresAt - clock.wallMillis(), it.deadline - clock.elapsedMillis())
+            minOf(it.signal.expiresAt + clockSkewMillis - clock.wallMillis(), it.deadline - clock.elapsedMillis())
         } ?: return timers.cancel(TimerKind.PENDING_PUSHES)
         timers.start(TimerKind.PENDING_PUSHES, wait.coerceAtLeast(1))
     }
@@ -900,6 +920,8 @@ internal class CallCoordinator(
     }
 
     val durationSeconds: Int get() = timing.durationSeconds()
+    /** The current call's numbers, taken out: for a shutdown, which ends the call before this coordinator can. */
+    fun takeStats(): CallStats? = audioStats.finish().also { liveQuality.value = null; liveProviderStats.value = null }
 
     private fun send(call: AgoraActiveCall, action: SignalAction, reason: CallEndReason? = null) = send(call.peerId, Signal(
         call.callId, action, call.channel, call.expiresAt, version = call.version,
@@ -982,12 +1004,14 @@ internal class CallCoordinator(
         tokens.cancelMedia()
         safely("stop watching audio devices") { bridge.stopWatchingAudioDevices() }
         safely("leave audio") { bridge.leaveAudio() }
+        val stats = audioStats.finish()
+        liveQuality.value = null; liveProviderStats.value = null
         callCredentials = null
         timing.reset()
         audioJoined = false
         headsetLeft = false
         chosenBeforeJoin = null
-        update(state.value.finish(reason, error), finalDurationSeconds)
+        update(state.value.finish(reason, error), finalDurationSeconds, stats)
         // Signaling failed while the call went on: the connection closes now, with that error.
         closingAfterCall?.let { closeConnection(error = it) }
     }

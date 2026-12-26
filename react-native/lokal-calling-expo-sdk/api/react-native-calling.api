@@ -14,6 +14,33 @@ calling field CallContext.callId: string
 calling field CallContext.callType: CallType
 calling field CallContext.direction: CallDirection
 calling field CallContext.metadata: Record<string, unknown> | null
+calling field CallMeasureJson.average: number | null
+calling field CallMeasureJson.latest: number | null
+calling field CallMeasureJson.worst: number | null
+calling field CallQualityJson.bytes_received: number | null
+calling field CallQualityJson.bytes_sent: number | null
+calling field CallQualityJson.downlink_loss_percent: CallMeasureJson | null
+calling field CallQualityJson.local_speaking: boolean | null
+calling field CallQualityJson.local_talk_millis: number | null
+calling field CallQualityJson.network_quality: NetworkQuality | null
+calling field CallQualityJson.notes: CallQualityNote[]
+calling field CallQualityJson.receive_kbps: number | null
+calling field CallQualityJson.remote_audio_received: boolean | null
+calling field CallQualityJson.remote_speaking: boolean | null
+calling field CallQualityJson.remote_talk_millis: number | null
+calling field CallQualityJson.round_trip_millis: CallMeasureJson | null
+calling field CallQualityJson.send_kbps: number | null
+calling field CallQualityJson.uplink_loss_percent: CallMeasureJson | null
+calling field CallQualityJson.worst_network_quality: NetworkQuality | null
+calling field CallSampleJson.at_millis: number
+calling field CallSampleJson.downlink_loss_percent: number | null
+calling field CallSampleJson.local_speaking: boolean | null
+calling field CallSampleJson.network_quality: NetworkQuality | null
+calling field CallSampleJson.receive_kbps: number | null
+calling field CallSampleJson.remote_speaking: boolean | null
+calling field CallSampleJson.round_trip_millis: number | null
+calling field CallSampleJson.send_kbps: number | null
+calling field CallSampleJson.uplink_loss_percent: number | null
 calling field CallState.audioDevices: AudioDevice[]
 calling field CallState.audioRoute: AudioRoute
 calling field CallState.connectedAtMillis: number | null
@@ -26,6 +53,39 @@ calling field CallStep.call: CallContext
 calling field CallStep.error: CallingError | null
 calling field CallStep.kind: 'ACCEPT' | 'NOT_CONNECTED'
 calling field CallStep.reason: CallEndReason | null
+calling field CallSummaryJson.audio_route: AudioRoute
+calling field CallSummaryJson.audio_route_changes: number
+calling field CallSummaryJson.call_id: string
+calling field CallSummaryJson.connected: boolean
+calling field CallSummaryJson.direction: CallDirection
+calling field CallSummaryJson.duration_seconds: number
+calling field CallSummaryJson.end_reason: CallEndReason | null
+calling field CallSummaryJson.ended_at_epoch_millis: number
+calling field CallSummaryJson.ended_in: CallPhase
+calling field CallSummaryJson.error: { code: CallingErrorCode; message: string; provider_code: string | null; } | null
+calling field CallSummaryJson.from_push: boolean
+calling field CallSummaryJson.held_millis: number
+calling field CallSummaryJson.hold_count: number
+calling field CallSummaryJson.longest_reconnect_millis: number
+calling field CallSummaryJson.mute_count: number
+calling field CallSummaryJson.muted_millis: number
+calling field CallSummaryJson.provider: CallingProvider
+calling field CallSummaryJson.provider_stats: Record<string, unknown> | null
+calling field CallSummaryJson.quality: CallQualityJson | null
+calling field CallSummaryJson.reconnect_count: number
+calling field CallSummaryJson.reconnect_millis: number
+calling field CallSummaryJson.ring_millis: number | null
+calling field CallSummaryJson.started_at_epoch_millis: number
+calling field CallSummaryJson.time_to_connect_millis: number | null
+calling field CallSummaryJson.time_to_ring_millis: number | null
+calling field CallSummaryJson.timeline: CallTimelineJson
+calling field CallTimelineEventJson.at_millis: number
+calling field CallTimelineEventJson.audio_route: AudioRoute | null
+calling field CallTimelineEventJson.type: CallTimelineEventType
+calling field CallTimelineEventJson.value: number | null
+calling field CallTimelineJson.events: CallTimelineEventJson[]
+calling field CallTimelineJson.sample_interval_millis: number
+calling field CallTimelineJson.samples: CallSampleJson[]
 calling field Caller.imageUrl: string | null
 calling field Caller.name: string | null
 calling field CallingError.code: CallingErrorCode
@@ -73,10 +133,13 @@ calling field UnavailableProvider.provider: CallingProvider
 calling field UnavailableProvider.reasonCode: string
 calling field UnavailableProvider.reasonMessage: string
 calling function useCallState(call: CallHandle | null): CallState | null
+calling function useCallSummaries(listener: (summary: CallSummaryJson) => void): void
 calling function useCaller(call: CallHandle | null): Caller | null
 calling function useCallingEvents(listener: (event: CallingEvent) => void): void
 calling function useConnections(): Record<CallingProvider, ProviderConnection>
 calling function useCurrentCall(): CallHandle | null
+calling function useLiveCallQuality(): CallQualityJson | null
+calling function useLiveProviderStats(): Record<string, unknown> | null
 calling function useOpenedForCall(listener: (call: CallHandle) => void): void
 calling member CallHandle.accept(): Promise<CommandResult>
 calling member CallHandle.addCallerListener(listener: (caller: Caller) => void): LokalSubscription
@@ -90,9 +153,12 @@ calling member CallHandle.readonly microphone: { setMuted(muted: boolean): Promi
 calling member CallHandle.reject(): Promise<CommandResult>
 calling member CallHandle.state(): CallState
 calling member LokalCalling.addBackendMessageListener(listener: (message: BackendMessage) => void): LokalSubscription
+calling member LokalCalling.addCallSummaryListener(listener: (summary: CallSummaryJson) => void): LokalSubscription
 calling member LokalCalling.addConnectionsListener(listener: (connections: Record<CallingProvider, ProviderConnection>) => void): LokalSubscription
 calling member LokalCalling.addCurrentCallListener(listener: (call: CallHandle | null) => void): LokalSubscription
 calling member LokalCalling.addEventListener(listener: (event: CallingEvent) => void): LokalSubscription
+calling member LokalCalling.addLiveCallQualityListener(listener: (quality: CallQualityJson | null) => void): LokalSubscription
+calling member LokalCalling.addLiveProviderStatsListener(listener: (stats: Record<string, unknown> | null) => void): LokalSubscription
 calling member LokalCalling.addOpenedForCallListener(listener: (call: CallHandle) => void): LokalSubscription
 calling member LokalCalling.call(callData: Record<string, unknown>): CallHandle
 calling member LokalCalling.configurableProviders(): ConfigurableProviders
@@ -103,6 +169,8 @@ calling member LokalCalling.connections(): Record<CallingProvider, ProviderConne
 calling member LokalCalling.currentCall(): CallHandle | null
 calling member LokalCalling.disconnect(provider: CallingProvider): Promise<CommandResult>
 calling member LokalCalling.handlePush(data: Record<string, string>): boolean
+calling member LokalCalling.liveCallQuality(): CallQualityJson | null
+calling member LokalCalling.liveProviderStats(): Record<string, unknown> | null
 calling member LokalCalling.providerStatus(): ProviderStatusReport
 calling member LokalCalling.providerStatusJson(): ProviderStatusReportJson
 calling member LokalCalling.readonly canRingInBackground: boolean
@@ -119,12 +187,20 @@ calling type BackendMessage
 calling type CallContext
 calling type CallDirection
 calling type CallEndReason
+calling type CallMeasureJson
 calling type CallPhase
+calling type CallQualityJson
+calling type CallQualityNote
+calling type CallSampleJson
 calling type CallState
 calling type CallStatus
 calling type CallStep
 calling type CallStepHandler = (step: CallStep) => Promise<StepAnswer>
 calling type CallStepMode
+calling type CallSummaryJson
+calling type CallTimelineEventJson
+calling type CallTimelineEventType
+calling type CallTimelineJson
 calling type CallType = 'audio'
 calling type Caller
 calling type CallingConnectData = Record<string, unknown> & { settings?: CallingSettings; }
@@ -143,6 +219,7 @@ calling type ConnectResult
 calling type ConnectionState
 calling type CredentialProvider = (request: CredentialRequest) => Promise<Record<string, unknown>>
 calling type CredentialRequest
+calling type NetworkQuality
 calling type PeerStatus
 calling type ProviderConnection
 calling type ProviderMetadata
@@ -178,12 +255,35 @@ calling variant CallPhase = 'IN_CALL'
 calling variant CallPhase = 'OUTGOING'
 calling variant CallPhase = 'PREPARING'
 calling variant CallPhase = 'RECONNECTING'
+calling variant CallQualityNote = 'BYTES_UP_TO_LAST_REPORT'
+calling variant CallQualityNote = 'RECEIVE_LOSS_INCLUDES_SENDER'
+calling variant CallQualityNote = 'REMOTE_TALK_BY_VOLUME'
+calling variant CallQualityNote = 'SPEECH_BY_SERVER'
 calling variant CallStatus = { type: 'ended'; reason: CallEndReason; }
 calling variant CallStatus = { type: 'failed'; error: CallingError; }
 calling variant CallStatus = { type: 'idle'; }
 calling variant CallStatus = { type: 'ongoing'; phase: CallPhase; }
 calling variant CallStepMode = 'parallel'
 calling variant CallStepMode = 'sequential'
+calling variant CallTimelineEventType = 'ANSWERED'
+calling variant CallTimelineEventType = 'AUDIO_ARRIVING'
+calling variant CallTimelineEventType = 'AUDIO_ROUTE_CHANGED'
+calling variant CallTimelineEventType = 'CONNECTED'
+calling variant CallTimelineEventType = 'DELAY_NORMAL'
+calling variant CallTimelineEventType = 'HELD'
+calling variant CallTimelineEventType = 'HIGH_DELAY'
+calling variant CallTimelineEventType = 'HIGH_LOSS'
+calling variant CallTimelineEventType = 'LOSS_NORMAL'
+calling variant CallTimelineEventType = 'MUTED'
+calling variant CallTimelineEventType = 'NETWORK_RECOVERED'
+calling variant CallTimelineEventType = 'NO_AUDIO_ARRIVING'
+calling variant CallTimelineEventType = 'POOR_NETWORK'
+calling variant CallTimelineEventType = 'RECONNECTED'
+calling variant CallTimelineEventType = 'RECONNECTING'
+calling variant CallTimelineEventType = 'RESUMED'
+calling variant CallTimelineEventType = 'RINGING'
+calling variant CallTimelineEventType = 'SLOW_CONNECT'
+calling variant CallTimelineEventType = 'UNMUTED'
 calling variant CallingErrorCode = 'CONNECTION_LOST'
 calling variant CallingErrorCode = 'CREDENTIAL_FAILURE'
 calling variant CallingErrorCode = 'DISPOSED'
@@ -210,6 +310,9 @@ calling variant ConnectionState = 'CONNECTED'
 calling variant ConnectionState = 'CONNECTING'
 calling variant ConnectionState = 'DISCONNECTED'
 calling variant ConnectionState = 'RECONNECTING'
+calling variant NetworkQuality = 'EXCELLENT'
+calling variant NetworkQuality = 'GOOD'
+calling variant NetworkQuality = 'POOR'
 calling variant PeerStatus = 'NONE'
 calling variant PeerStatus = 'ON_HOLD'
 calling variant PeerStatus = 'RECONNECTING'

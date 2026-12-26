@@ -12,6 +12,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 
 /**
  * Backend-driven entry point. The SDK owns execution; providers own native sessions.
@@ -33,6 +34,30 @@ public object LokalCallingSdk {
     /** Lifecycle events, delivered in order to every active subscriber. Events are not replayed, so
      * subscribe before calling; use [currentCall] and [CallHandle.state] to recover the latest state. */
     public val events: SharedFlow<CallingEvent> get() = runtime.events
+    /**
+     * One [CallSummary] per finished call, for your own analytics: its provider, how long it took to ring and to
+     * connect, its reconnects, and how it ended. Each comes after the call's last event and isn't replayed, so
+     * collect at app level, from start-up.
+     */
+    public val callSummaries: SharedFlow<CallSummary> get() = runtime.callSummaries
+    /**
+     * The call in progress, measured so far: the numbers its [CallSummary.quality] will end with, for showing during
+     * the call. Null with no call, and until the provider measured something. It changes about every two seconds
+     * at best, and how often depends on the provider: see its guide.
+     */
+    public val liveCallQuality: StateFlow<CallQuality?> get() = runtime.liveCallQuality
+    /**
+     * The call in progress, in its provider's own numbers so far: what its [CallSummary.providerStats] will end
+     * with, such as jitter on Stream or the quality score on Agora. The provider owns the keys and its guide lists
+     * them. Null with no call, until the provider measured something, and for a provider that has none. It
+     * changes with [liveCallQuality].
+     */
+    public val liveProviderStats: StateFlow<JsonObject?> get() = runtime.liveProviderStats
+    /**
+     * [liveProviderStats] as JSON text, for code that can't read a `JsonObject`. Swift is one: it sees a `JsonObject`
+     * as a dictionary it can't fill when a value is a list, and the dictionary's own text isn't JSON.
+     */
+    public val liveProviderStatsJson: StateFlow<String?> get() = runtime.liveProviderStatsJson
     /**
      * Messages your backend sends the app over a provider's connection, such as "game switched" or "balance
      * recharged": see [BackendMessage]. They come only while the provider is connected. Each goes to whoever

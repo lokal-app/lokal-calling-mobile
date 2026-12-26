@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +36,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -45,6 +47,7 @@ import com.lokalapps.sdk.calling.CallDirection
 import com.lokalapps.sdk.calling.CallPhase
 import com.lokalapps.sdk.calling.CallState
 import com.lokalapps.sdk.calling.CallStatus
+import com.lokalapps.sdk.calling.LokalCallingSdk
 import com.lokalapps.sdk.calling.Caller
 
 /** What the call screen's buttons do. */
@@ -88,6 +91,11 @@ internal fun ActiveCallScreen(state: CallState, call: CallContext?, caller: Call
                 Text(phase?.let { phaseText(it, seconds, state.peer, state.onHold) } ?: "Call ended",
                     Modifier.padding(top = 8.dp), color = DemoColors.OnNavy, fontSize = 16.sp, textAlign = TextAlign.Center)
                 if (phase != null && state.microphoneMuted) Text("Microphone muted", Modifier.padding(top = 6.dp), color = Color(0xFFFFD58A), fontSize = 14.sp)
+                // The provider that carries this call, from the ring to the end.
+                call?.call?.let { DemoProviders.of(it.provider)?.name }?.let {
+                    Text("on $it", Modifier.padding(top = 10.dp).clip(RoundedCornerShape(50)).background(DemoColors.NavyRaised)
+                        .padding(horizontal = 12.dp, vertical = 4.dp), color = DemoColors.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
                 call?.let {
                     Text("${if (incoming) "incoming" else "outgoing"} call ${it.callId}", Modifier.padding(top = 12.dp), color = DemoColors.OnNavyMuted,
                         fontFamily = FontFamily.Monospace, fontSize = 11.sp, textAlign = TextAlign.Center)
@@ -116,12 +124,27 @@ internal fun ActiveCallScreen(state: CallState, call: CallContext?, caller: Call
                 }
                 // Plays the backend, for providers whose backend can end a call. Shown while the call rings too, but not
                 // while it is being created: the provider has no call yet for the backend to end.
-                if (phase != null && phase != CallPhase.PREPARING && DemoProviders.selected.backend.capabilities.endsCalls) {
+                if (phase != null && phase != CallPhase.PREPARING && (call?.call?.let { DemoProviders.of(it.provider) } ?: DemoProviders.selected).backend.capabilities.endsCalls) {
                     TextButton(onClick = actions.endAsBackend, Modifier.padding(top = 12.dp)) {
                         Text("End as backend", color = DemoColors.OnNavy, fontSize = 14.sp)
                     }
                 }
             }
+        }
+        // Floats over the screen, below the top row, so it never pushes the call's buttons off it.
+        val statsOpen by LiveStats.sheetOpen.collectAsState(false)
+        var scrub by remember { mutableStateOf<Float?>(null) }
+        // Back closes the sheet from the app's root, so the pressed point is cleared here.
+        if (!statsOpen) scrub = null
+        val trouble = troubleText(phase, state.peer)
+        if (phase != null) LiveStatsPill(trouble, LiveStats::openSheet, Modifier.align(Alignment.TopCenter).padding(top = 46.dp))
+        if (phase != null && statsOpen) {
+            // A tap outside the sheet closes it.
+            Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { LiveStats.closeSheet() })
+            LiveStatsSheet(
+                provider = call?.call?.let { DemoProviders.of(it.provider)?.name } ?: "", trouble = trouble, scrub = scrub, onScrub = { scrub = it },
+                onClose = { LiveStats.closeSheet() }, modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
     }
 }

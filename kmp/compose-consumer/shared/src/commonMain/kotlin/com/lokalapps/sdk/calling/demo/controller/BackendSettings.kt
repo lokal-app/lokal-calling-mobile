@@ -33,7 +33,11 @@ class BackendSettings internal constructor(private val session: DemoSession, pri
         DemoTimeline.answer("token lifetime", JsonPrimitive("$seconds s"), true)
     }
     /** Another provider was picked: its own lifetime applies. */
-    internal fun providerChanged() { lifetime.value = backend.lifetimeSeconds }
+    internal fun providerChanged() {
+        lifetime.value = backend.lifetimeSeconds
+        // Until a call button says otherwise, a call uses the provider on screen.
+        session.router.routing = CallRouting.Only(session.provider.provider)
+    }
 
     private val renewalChoice = MutableStateFlow(TokenRenewal())
     /** How the demo answers the SDK's token requests. Changeable mid-call, to test renewal and its failures. */
@@ -41,6 +45,23 @@ class BackendSettings internal constructor(private val session: DemoSession, pri
     fun setTokenRenewal(renewal: TokenRenewal) {
         renewalChoice.value = renewal
         DemoTimeline.answer("token answers", JsonPrimitive("${renewal.answer.label}, lasting ${renewal.lifetimeSeconds?.let { "$it s" } ?: "as the first token"}"), true)
+    }
+
+    private val backupChoice = MutableStateFlow(session.router.backup)
+    /** Whether the backend makes a call again on the other provider when it fails on its own. */
+    val backup: StateFlow<Boolean> = backupChoice.asStateFlow()
+    fun setBackup(on: Boolean) {
+        session.router.backup = on
+        backupChoice.value = on
+        DemoTimeline.answer("backup call", JsonPrimitive(if (on) "on" else "off"), true)
+    }
+
+    private val splitChoice = MutableStateFlow(50)
+    /** The share of calls on Agora, in percent, when the backend picks each call's provider itself. */
+    val splitPercent: StateFlow<Int> = splitChoice.asStateFlow()
+    fun setSplitPercent(agoraPercent: Int) {
+        splitChoice.value = agoraPercent
+        DemoTimeline.answer("backend's split", JsonPrimitive(CallRouting.Split(agoraPercent).label), true)
     }
 
     private val cancelChoice = MutableStateFlow(CancelReason.CANCELLED)
@@ -61,9 +82,20 @@ class BackendSettings internal constructor(private val session: DemoSession, pri
 
     /** The selected backend's test switches, such as making a job fail. */
     internal val switches: StateFlow<List<BackendSwitch>> = DemoProviders.selection.flatMapLatest { it.backend.switches }
+        .combine(session.badTokens) { others, bad ->
+            DemoProviders.all.map { BackendSwitch(BAD_TOKEN + it.id, "${it.name} gets a refused token", it.id in bad) } + others
+        }
         .stateIn(session.scope, SharingStarted.Eagerly, emptyList())
     internal fun setSwitch(key: String, on: Boolean) {
-        backend.setSwitch(key, on)
+        when {
+            key.startsWith(BAD_TOKEN) -> session.badTokens.update { if (on) it + key.removePrefix(BAD_TOKEN) else it - key.removePrefix(BAD_TOKEN) }
+            else -> backend.setSwitch(key, on)
+        }
         DemoTimeline.answer("backend switch", JsonPrimitive("$key = $on"), true)
+    }
+
+    private companion object {
+        /** Starts the key of each provider's bad-token switch; its demo provider's ID follows. Takes effect at the next connect, call or token request. */
+        const val BAD_TOKEN = "bad_token:"
     }
 }

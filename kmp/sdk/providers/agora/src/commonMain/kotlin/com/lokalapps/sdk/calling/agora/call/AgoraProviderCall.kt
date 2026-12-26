@@ -1,7 +1,10 @@
 package com.lokalapps.sdk.calling.agora.call
 
 import com.lokalapps.sdk.calling.*
+import com.lokalapps.sdk.calling.agora.media.CallStats
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.Job
+import kotlinx.serialization.json.JsonObject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,6 +23,12 @@ internal class AgoraProviderCall(
         private set
     /** Outgoing setup task; null for invitations. */
     var setup: Job? = null
+    /** The finished call's numbers. Set just before the call's last state. */
+    @Volatile var stats: CallStats? = null
+    override val quality: CallQuality? get() = stats?.quality
+    override val providerStats: JsonObject? get() = stats?.providerStats
+    override val liveQuality: StateFlow<CallQuality?> get() = handler.liveQuality
+    override val liveProviderStats: StateFlow<JsonObject?> get() = handler.liveProviderStats
 
     /** Applies a session snapshot or a setup outcome. Ignored once the call has finished. */
     fun publish(next: ProviderCallState) {

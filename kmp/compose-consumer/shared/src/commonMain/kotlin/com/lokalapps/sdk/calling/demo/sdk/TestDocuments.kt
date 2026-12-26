@@ -4,7 +4,9 @@ import com.lokalapps.sdk.calling.demo.data.*
 import com.lokalapps.sdk.calling.demo.providers.*
 import com.lokalapps.sdk.calling.demo.push.CALL_DATA_PHOTO
 import com.lokalapps.sdk.calling.demo.push.avatarUrl
+import com.lokalapps.sdk.calling.CallStepMode
 import com.lokalapps.sdk.calling.CallType
+import com.lokalapps.sdk.calling.demo.backend.withStepModeChanged
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,11 +23,23 @@ internal enum class TestDocument(val title: String, val about: String) {
     CALL("Call data", "What the backend answers for a call: the provider's data, whether a push wakes the callee, and metadata for the other phone. A fresh call ID and the provider are added each time."),
     TOKENS("Token answer", "What the demo answers when the SDK asks for fresh tokens.");
 
-    /** This document's default for [provider] and [config], as indented JSON. */
-    fun defaultFor(provider: DemoProvider, config: DemoSetup): String = when (this) {
+    /**
+     * This document's default for [provider] and [config], as indented JSON. [stepMode] is the backend's
+     * `call_step_mode`, which the Accept check's switch chooses.
+     */
+    fun defaultFor(provider: DemoProvider, config: DemoSetup, stepMode: String = CallStepMode.PARALLEL.code): String = when (this) {
         CONNECT -> buildJsonObject {
-            // The defaults, written out so they can be edited.
-            putJsonObject("settings") { put("incoming_call_ring_timeout_millis", 30_000); put("call_reconnect_timeout_millis", 30_000) }
+            // Every setting the SDK reads, with its default, written out so each can be edited.
+            putJsonObject("settings") {
+                put("incoming_call_ring_timeout_millis", 30_000)
+                put("call_reconnect_timeout_millis", 30_000)
+                put("disconnect_detection_timeout_millis", 10_000)
+                put("provider_connection_timeout_millis", 15_000)
+                put("call_media_connection_timeout_millis", 20_000)
+                put("credential_request_timeout_millis", 10_000)
+                put("call_step_timeout_millis", 10_000)
+                put("call_step_mode", stepMode)
+            }
             putJsonArray("providers") {
                 addJsonObject { put("provider", provider.provider.code); put("provider_data", provider.connectData(config)) }
             }
@@ -56,6 +70,8 @@ internal enum class TestDocument(val title: String, val about: String) {
             val metadata = root["metadata"]
             require(metadata == null || metadata is JsonNull || metadata is JsonObject) { "\"metadata\" must be a JSON object or null." }
         }
+        // The demo adds the other picked providers to this list, so it must be one.
+        if (this == CONNECT) root["providers"].let { require(it == null || it is JsonArray) { "\"providers\" must be a JSON array." } }
         return root
     }
 
@@ -71,7 +87,11 @@ internal enum class TestDocument(val title: String, val about: String) {
  * The test documents as edited. A document that wasn't edited reads as its default for the config it's read with;
  * this class keeps no user of its own. Main thread only.
  */
-internal class TestDocuments(private val currentProvider: () -> DemoProvider) {
+internal class TestDocuments(
+    /** The backend's `call_step_mode` now, which the connect document's default carries. */
+    private val stepMode: () -> String = { CallStepMode.PARALLEL.code },
+    private val currentProvider: () -> DemoProvider,
+) {
     private val provider get() = currentProvider()
     private val edited = MutableStateFlow<Map<TestDocument, String>>(emptyMap())
 
@@ -87,5 +107,19 @@ internal class TestDocuments(private val currentProvider: () -> DemoProvider) {
     /** Reads [document] for [config]. Throws [IllegalArgumentException] with a readable message if it's invalid. */
     fun read(document: TestDocument, config: DemoSetup): JsonObject = document.read(textOf(document, config))
 
-    private fun textOf(document: TestDocument, config: DemoSetup) = edited.value[document] ?: document.defaultFor(provider, config)
+    /** [document]'s default for [config], with the step mode chosen now. */
+    fun defaultFor(document: TestDocument, config: DemoSetup): String = document.defaultFor(provider, config, stepMode())
+
+    /**
+     * The Accept check's switch chose [mode]. An edited connect document that names a mode gets the new one, so the
+     * switch still applies to it. An unedited one follows by its default; one that can't be read is left as typed.
+     */
+    fun stepModeChanged(mode: String) {
+        val text = edited.value[TestDocument.CONNECT] ?: return
+        val document = try { TestDocument.CONNECT.read(text) } catch (_: IllegalArgumentException) { return }
+        val changed = withStepModeChanged(document, mode)
+        if (changed !== document) save(TestDocument.CONNECT, changed.pretty())
+    }
+
+    private fun textOf(document: TestDocument, config: DemoSetup) = edited.value[document] ?: defaultFor(document, config)
 }

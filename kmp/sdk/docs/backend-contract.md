@@ -52,6 +52,8 @@ Two lists, for two questions. Both use the provider code (`agora`) and snake_cas
 
 The JSON is under [What your backend receives](#what-your-backend-receives).
 
+**With two providers.** Connect data may list both, and the user is then signed in to both, so a call on either can ring. Your backend picks the provider for each call. A call stays on that provider for its whole life: its push, its ring and its messages. The SDK allows one call at a time across both, and never moves a call to the other provider. To try the other provider after a call fails, make a new call with a new `call_id`. A call ID belongs to the first provider the phone sees it on. A ring, a push or a call with that ID on the other provider is dropped and reported as `call_id_on_two_providers`.
+
 **Which providers can take a call right now: `LokalCallingSdk.providerStatus()`.** Send it when starting a call, so the backend picks a provider this phone can use now. Don't send it for connect data: at that moment providers are usually not connected yet, so they show as unavailable.
 
 Query `LokalCallingSdk.providerStatus()` for a fresh `ProviderStatusReport`. It contains `callingSdkVersion`, `available` and `unavailable`. Both entry types include the typed provider and `ProviderMetadata(moduleVersion, vendorSdkVersions, extras)`. Unavailable entries also include a stable `reasonCode` and human-readable `reasonMessage`. `report.toJson()` uses the provider code (`agora`) and snake_case keys.

@@ -7,6 +7,8 @@ import { LokalCalling } from '@lokal-dev/react-native-calling';
 import { callController, inspector, setupController } from '../sdk/CallingSetup';
 import { useDemo } from '../ui/CallingDemoContext';
 import { CallingHeader } from '../ui/components/CallingHeader';
+import { SummaryBar } from '../ui/components/SummaryBar';
+import { StatusLine } from '../ui/components/StatusLine';
 import { UsersScreen } from '../ui/screens/UsersScreen';
 import { CredentialsScreen } from '../ui/screens/CredentialsScreen';
 import { ConnectingScreen } from '../ui/screens/ConnectingScreen';
@@ -42,7 +44,7 @@ function DemoScene({ route, navigation }: NativeStackScreenProps<DemoRoutes, Dem
           const call = LokalCalling.currentCall();
           if (wasPreparing && inspector.getSnapshot().preparingCall && call?.state().status.type !== 'ongoing') callController.cancelPreparation();
           else if (call && call.callId === callId && call.state().status.type === 'ongoing') void vm.run('hangup()', () => call.hangup(), callId);
-        } else if (LokalCalling.connections()[vm.provider.code]?.state === 'CONNECTED') void vm.run(`disconnect(${vm.provider.code})`, callController.disconnect);
+        } else if (Object.values(LokalCalling.connections()).some((each) => each.state === 'CONNECTED')) void vm.run('disconnect()', callController.disconnect);
       };
       Alert.alert(action === 'disconnect' ? 'Disconnect this device?' : incoming ? 'Decline this call?' : 'End this call?',
         action === 'disconnect' ? 'This device will stop receiving calls until you connect again.' : 'Going back ends the current call.',
@@ -76,8 +78,8 @@ function DemoScene({ route, navigation }: NativeStackScreenProps<DemoRoutes, Dem
       <View style={{ flex: 1, flexDirection: 'row', paddingLeft: insets.left, paddingRight: insets.right }}>
         <ScrollView style={{ width: '43%', flexGrow: 0, flexShrink: 0, backgroundColor: colors.navy }}><CallingHeader route={route.name} onBack={requestBack} compact /></ScrollView>{scroll}
       </View></> : <><CallingHeader route={route.name} onBack={requestBack} collapsed={vm.keyboardVisible} />{scroll}</>}
-    {!vm.keyboardVisible ? <Text numberOfLines={1} style={{ fontSize: 11, color: route.name === 'call' ? colors.onNavyMuted : colors.muted, paddingHorizontal: 18, paddingVertical: 8 }}>
-      {vm.inspection.message || `Calling SDK ${LokalCalling.sdkVersion()} · ${vm.connection.state.toLowerCase()}`}</Text> : null}
+    {!vm.keyboardVisible && route.name !== 'call' && focused ? <SummaryBar /> : null}
+    {!vm.keyboardVisible ? <StatusLine errorsOnly={route.name === 'call'} focused={focused} /> : null}
   </View>;
 }
 

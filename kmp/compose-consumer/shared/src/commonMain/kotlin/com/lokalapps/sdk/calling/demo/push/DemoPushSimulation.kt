@@ -12,8 +12,8 @@ import kotlinx.serialization.json.JsonPrimitive
 internal class DemoPushSimulation(
     /** How long a ring push rings, read when it goes out: the connected session's invitation timeout. */
     private val ringMillis: () -> Long,
-    /** The ring push's `providerData` for a call's `provider_data` and its caller: the provider's own. */
-    private val pushData: (providerData: JsonObject, callerId: String) -> JsonObject,
+    /** The ring push's `providerData` for a call's provider, its `provider_data` and its caller: the provider's own. */
+    private val pushData: (provider: CallingProvider, providerData: JsonObject, callerId: String) -> JsonObject,
     private val send: (BackendPush) -> Unit,
     /** The cancel push's reason, read when it goes out: see [CancelReason]. */
     private val cancelReason: () -> String? = { null },
@@ -37,7 +37,7 @@ internal class DemoPushSimulation(
         val providerData = callData["provider_data"] as? JsonObject ?: return
         waitingRings[callId] = BackendPush(
             CallPushAction.RING, callId, provider,
-            providerData = pushData(providerData, callerId),
+            providerData = pushData(provider, providerData, callerId),
             metadata = callData["metadata"] as? JsonObject,
             callType = callData.text("call_type")?.let { CallType.fromCode(it) } ?: CallType.AUDIO,
             title = caller(callerId).first,

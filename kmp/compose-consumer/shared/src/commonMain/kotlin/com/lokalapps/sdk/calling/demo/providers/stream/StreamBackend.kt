@@ -7,6 +7,8 @@ import com.lokalapps.sdk.calling.demo.providers.stream.StreamDemoProvider.Compan
 
 import com.lokalapps.sdk.calling.CallingProvider
 import com.lokalapps.sdk.calling.CredentialRequest
+import com.lokalapps.sdk.core.logging.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -56,12 +58,19 @@ internal class StreamBackend(private val tokens: StreamTokens) : DemoBackend {
         return event
     }
 
-    /** Calls Stream's server API as the backend. */
+    /** Calls Stream's server API as the backend. A request that can't reach Stream is an ordinary failure, such as no network. */
     private suspend fun post(path: String, body: JsonObject) {
-        val answer = postJson(
-            "https://video.stream-io-api.com/api/v2/$path?api_key=${tokens.apiKey}",
-            mapOf("Authorization" to tokens.server(), "stream-auth-type" to "jwt"), body.toString(),
-        )
+        val answer = try {
+            postJson(
+                "https://video.stream-io-api.com/api/v2/$path?api_key=${tokens.apiKey}",
+                mapOf("Authorization" to tokens.server(), "stream-auth-type" to "jwt"), body.toString(),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(throwable = e) { "The demo's request to Stream failed: $path" }
+            throw BackendException("Stream couldn't be reached" + (e.message?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "."))
+        }
         if (answer.status !in 200..299) throw BackendException("Stream answered ${answer.status} to $path: ${answer.body}")
     }
 

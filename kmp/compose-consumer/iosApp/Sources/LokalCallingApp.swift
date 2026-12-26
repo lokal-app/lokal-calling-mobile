@@ -59,7 +59,7 @@ final class CallingSession: ObservableObject {
         #endif
         controller.restoreUsers(saved: saved.string(forKey: "users"))
         controller.onUsersChanged = { saved.set($0, forKey: "users") }
-        controller.restoreProvider(id: saved.string(forKey: "provider"))
+        controller.restoreProvider(saved: saved.string(forKey: "provider"))
         controller.onProviderChanged = { saved.set($0, forKey: "provider") }
         controller.restoreUser(userId: saved.string(forKey: "last_user"))
         controller.onUserConnected = { saved.set($0, forKey: "last_user") }

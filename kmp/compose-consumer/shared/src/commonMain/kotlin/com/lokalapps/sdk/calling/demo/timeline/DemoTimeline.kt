@@ -105,11 +105,18 @@ internal object DemoTimeline {
             buildJsonObject { put("output", answer) }.pretty())
     }
 
-    /** Records an SDK call that threw instead of answering. */
-    fun threw(name: String, input: JsonElement?, error: Throwable, callId: String? = null) {
+    /**
+     * Records a call that threw instead of answering. An SDK call answers with a result, so its throw is
+     * [unexpected] and is reported. The demo's own token answer may throw on purpose: the tester picks a refused
+     * token, or edits a test document until it is invalid. The entry's raw text holds the stack trace, with the
+     * error's class.
+     */
+    fun threw(name: String, input: JsonElement?, error: Throwable, callId: String? = null, unexpected: Boolean = true) {
         if (error is CancellationException) return
-        add(EntryKind.COMMAND, name, "Threw ${error::class.simpleName}", Tone.BAD, callId,
-            (input?.let { "input:\n${it.pretty()}\n\n" } ?: "") + error.stackTraceToString())
+        // The entry's title is the name already.
+        val summary = error.message?.takeIf { it.isNotBlank() }?.let { "Threw: $it" } ?: "Threw with no message"
+        add(EntryKind.COMMAND, name, summary, Tone.BAD, callId, (input?.let { "input:\n${it.pretty()}\n\n" } ?: "") + error.stackTraceToString())
+        if (unexpected) Log.unexpected("demo_sdk_call_threw", mapOf("call" to name) + (callId?.let { mapOf("call_id" to it) } ?: emptyMap()), error) { "The demo's SDK call threw: $name" }
     }
 
     /** Records an SDK call the demo didn't make, because its test document is invalid. */
@@ -151,7 +158,7 @@ internal object DemoTimeline {
             is CallingEvent.CallEnded -> Tone.NEUTRAL
             else -> Tone.INFO
         }
-        add(EntryKind.EVENT, event::class.simpleName ?: "event", summary, tone, event.callId, event.toJson().pretty())
+        add(EntryKind.EVENT, event.typeName, summary, tone, event.callId, event.toJson().pretty())
     }
 
     private fun add(kind: EntryKind, title: String, summary: String, tone: Tone, callId: String? = null, raw: String? = null,

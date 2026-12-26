@@ -34,6 +34,27 @@ class AgoraDemoProviderTest {
         assertEquals("Enter a channel of 1–64 UTF-8 bytes.", agora.problem(good.with(CHANNEL, "")))
     }
 
+    @Test fun aCallGetsARoomOfItsOwnUnlessTheTesterChoseOne() {
+        val made = setup()
+        val sent = agora.forCall(agora.callData(made), "call-7", made)
+        // The channel the screen starts with: the room is the call's ID, with a token made for it.
+        assertEquals(JsonPrimitive("call-7"), sent["channel_name"])
+        assertNotEquals(JsonPrimitive("t"), sent["rtc_token"])
+        assertEquals(JsonPrimitive(1002), agora.forCall(agora.callData(made.copy(peerId = "1002")), "call-7", made)["peer_id"])
+        // A typed channel is the room.
+        val typed = made.with(CHANNEL, "my-room")
+        assertEquals(agora.callData(typed), agora.forCall(agora.callData(typed), "call-7", typed))
+        // Tokens entered by hand are for the channel on screen.
+        val byHand = made.copy(manualCredentials = true)
+        assertEquals(agora.callData(byHand), agora.forCall(agora.callData(byHand), "call-7", byHand))
+        // A token edited in the call document is kept with its channel.
+        val edited = JsonObject(agora.callData(made) + ("rtc_token" to JsonPrimitive("edited")))
+        assertEquals(edited, agora.forCall(edited, "call-7", made))
+        // So is the starting channel's name, when the tester wrote it into the call document of another setup.
+        val named = JsonObject(agora.callData(typed) + ("channel_name" to JsonPrimitive(AgoraDemoProvider.DEFAULT_CHANNEL)))
+        assertEquals(named, agora.forCall(named, "call-7", typed))
+    }
+
     @Test fun theDataSentCarriesTheSetupsTokensChannelAndPartner() {
         val setup = DemoSetup("1001", "1002", mapOf(APP_ID to "a".repeat(32), RTM_TOKEN to "rtm", RTC_TOKEN to "rtc", CHANNEL to "room"))
         assertEquals(JsonPrimitive("rtm"), agora.connectData(setup)["rtm_token"])

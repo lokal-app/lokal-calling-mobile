@@ -1,11 +1,11 @@
 import type { DemoBackend } from '../backend/DemoBackend';
-import { NO_CREDENTIALS, type CredentialKey, type DemoSettings } from '../data/DemoSettings.ts';
+import { lifetimeText, NO_CREDENTIALS, type CredentialKey, type DemoSettings } from '../data/DemoSettings.ts';
 import { providerFor } from '../providers/DemoProvider.ts';
 import { isObject } from '../sdk/TestDocuments.ts';
 import type { DemoSession } from './DemoSession';
 
 export type StepState = 'waiting' | 'working' | 'done' | 'failed';
-export type BackendStep = { kind: 'user' | 'credentials' | 'call'; title: string; state: StepState; detail: string };
+export type BackendStep = { kind: 'user' | 'credentials'; title: string; state: StepState; detail: string };
 type SetupState = { selected: boolean; steps: BackendStep[] };
 type SetupBackend = Pick<DemoBackend, 'connect'>;
 
@@ -41,6 +41,12 @@ export class SetupController {
     this.update({ selected: false, steps: [] });
   };
 
+  /** Picks a provider, or drops it. When the one on screen changes, the user is chosen again, with no credentials. */
+  toggleProvider = (mode: DemoSettings['backendMode']): void => {
+    // Another provider on screen drops the credentials being made. A second provider leaves them alone.
+    if (this.session().toggleProvider(mode)) { this.generation++; this.update({ selected: false, steps: [] }); }
+  };
+
   prepare = async (): Promise<void> => {
     const setup = this.session().getSnapshot();
     const epoch = ++this.generation;
@@ -48,7 +54,6 @@ export class SetupController {
     this.update({ steps: [
       { kind: 'user', title: `User on ${provider.name}`, state: 'done', detail: 'No setup needed' },
       { kind: 'credentials', title: 'Token', state: 'waiting', detail: 'Waiting for the user' },
-      { kind: 'call', title: 'Room', state: 'waiting', detail: 'Made automatically when you call' },
     ] });
     try {
       if (setup.manualCredentials) { this.step('credentials', 'done', 'Entered by hand'); return; }
@@ -58,7 +63,7 @@ export class SetupController {
       const entry = Array.isArray(result.providers) ? result.providers[0] : null;
       const data = isObject(entry) && isObject(entry.provider_data) ? entry.provider_data : {};
       this.session().update(provider.readCredentials(data));
-      this.step('credentials', 'done', `Issued, lasts ${Math.round(setup.lifetime / 60)} min`);
+      this.step('credentials', 'done', `Issued, lasts ${lifetimeText(setup.lifetime)}`);
     } catch (error) {
       if (epoch === this.generation) this.step('credentials', 'failed', String(error));
     }
@@ -78,8 +83,13 @@ export class SetupController {
     this.session().update({ manualCredentials });
     void this.prepare();
   };
+  /** Changes one field. A changed setting, such as Agora's channel, asks the backend for new credentials. */
   edit = (key: CredentialKey, value: string): void => {
-    this.session().update({ [key]: value });
+    const session = this.session();
+    session.update({ [key]: value });
+    const setup = session.getSnapshot();
+    const setting = providerFor(setup.backendMode).fields(setup).some((field) => field.key === key && field.setting);
+    if (setting && this.state.selected && !setup.manualCredentials) void this.prepare();
   };
   problem = (): string | null => {
     const setup = this.session().getSnapshot();
