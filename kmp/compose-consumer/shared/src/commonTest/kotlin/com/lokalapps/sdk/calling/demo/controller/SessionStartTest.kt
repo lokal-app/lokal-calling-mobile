@@ -5,17 +5,27 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SessionStartTest {
-    @Test fun aCallFromBeforeTheLastConnectOrDisconnectIsNotThisSessions() {
-        var now = 1_000L
-        val session = SessionStart { now }
-        // Nothing connected yet: every call counts.
-        assertTrue(session.has(500))
-        now = 5_000; session.restart()
-        // It began before the disconnect, and its summary comes after it.
-        assertFalse(session.has(3_000))
-        assertFalse(session.has(5_000))
-        assertTrue(session.has(5_001))
-        now = 9_000; session.restart()
-        assertFalse(session.has(5_001))
+    @Test fun aCallSeenBeforeTheLastConnectOrDisconnectIsNotThisSessions() {
+        val session = SessionStart()
+        session.saw("first")
+        // Still this session's: its summary shows.
+        assertTrue(session.has("first"))
+        session.restart()
+        // The disconnect ended it, and its summary comes after.
+        assertFalse(session.has("first"))
+        // A late event of the same call changes nothing.
+        session.saw("first")
+        session.restart()
+        assertFalse(session.has("first"))
+        session.saw("next")
+        assertTrue(session.has("next"))
+    }
+
+    @Test fun theRuleDoesNotGoByThePhonesClock() {
+        // No time goes in, so a clock set back during a call can't make an old call look new.
+        val session = SessionStart()
+        session.saw("started-before-the-clock-went-back")
+        session.restart()
+        assertFalse(session.has("started-before-the-clock-went-back"))
     }
 }

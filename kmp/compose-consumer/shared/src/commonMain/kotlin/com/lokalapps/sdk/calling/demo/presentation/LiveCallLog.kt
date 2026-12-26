@@ -78,6 +78,7 @@ internal class LiveCallLog {
         if (was != null && moment.muted != was.muted) { say(if (moment.muted) "Muted" else "Unmuted"); if (moment.muted) next = next.copy(mutes = next.mutes + 1) }
         if (was != null && moment.held != was.held) { say(if (moment.held) "On hold" else "Hold ended"); if (moment.held) next = next.copy(holds = next.holds + 1) }
         if (was != null && moment.peer != was.peer && moment.peer == PeerStatus.ON_HOLD) say("They put the call on hold")
+        if (was?.peer == PeerStatus.ON_HOLD && moment.peer != PeerStatus.ON_HOLD && moment.phase == CallPhase.IN_CALL) say("They took the call off hold")
         if (was != null && moment.route != was.route) { say("Sound moved to ${routeText(moment.route)}"); next = next.copy(routeChanges = next.routeChanges + 1) }
         before = moment
         log = next.copy(
@@ -104,7 +105,7 @@ internal fun liveFacts(log: LiveLog, quality: CallQuality?): List<LiveFact> = li
     log.timeToConnectMillis?.let { LiveFact("Time to connect", millisText(it)) },
     LiveFact("Reconnects", countAndTime(log.reconnects, log.reconnectMillis), bad = log.reconnects > 0),
     LiveFact("Mutes · holds", "${log.mutes} · ${log.holds}"),
-    log.route?.let { LiveFact("Sound plays on", routeText(it) + if (log.routeChanges > 0) " · ${log.routeChanges} changes" else "") },
+    log.route?.let { LiveFact("Sound plays on", routeText(it) + if (log.routeChanges > 0) " · ${log.routeChanges} ${if (log.routeChanges == 1) "change" else "changes"}" else "") },
     quality?.roundTripMillis?.let { LiveFact("Delay", "${it.average.rounded()} ms · worst ${it.worst.rounded()} ms") },
     quality?.uplinkLossPercent?.let { LiveFact("Sending loss", percentText(it), bad = it.worst >= BAD_LOSS_PERCENT) },
     quality?.downlinkLossPercent?.let { LiveFact("Receiving loss", percentText(it), bad = it.worst >= BAD_LOSS_PERCENT) },

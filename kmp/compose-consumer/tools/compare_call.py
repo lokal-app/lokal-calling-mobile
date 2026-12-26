@@ -79,10 +79,11 @@ def timeline_events(summary):
     return summary.get("events") or (summary.get("timeline") or {}).get("events") or []
 
 
-def span(events, on, off, end):
-    """The time between each [on] event and the [off] after it, in all. One still on at the end lasts until [end].
+def span(events, on, off):
+    """The time between each [on] event and the [off] after it, in all.
 
-    None when one is still on and the end isn't known.
+    None when one is still on at the end. The summary doesn't say when the call was over: `duration_seconds` can stop
+    earlier, as Agora's does when the other person leaves and the call waits two more seconds for the END message.
     """
     total, since = 0, None
     for event in events:
@@ -91,9 +92,7 @@ def span(events, on, off, end):
         elif event["type"] == off and since is not None:
             total += event["at_millis"] - since
             since = None
-    if since is None:
-        return total
-    return None if end is None else total + max(0, end - since)
+    return total if since is None else None
 
 
 def itself(report, name, s):
@@ -103,20 +102,19 @@ def itself(report, name, s):
     # A long call's timeline is full: later events are missing, so it can't be set against the totals.
     full = len(events) >= MAX_EVENTS
     connected_at = next((event["at_millis"] for event in events if event["type"] == "CONNECTED"), None)
-    # The call's end on the timeline's own steady clock. The epoch times follow the phone's clock, which can be changed
-    # during a call, so they aren't used to measure with.
+    # About when the call ended, on the timeline's own steady clock. The epoch times follow the phone's clock, which can
+    # be changed during a call, so they aren't used to measure with. The call can go on a little past this.
     end = connected_at + s["duration_seconds"] * 1000 if connected_at is not None and s["duration_seconds"] is not None else None
     for label, on, off, key in (("muted", "MUTED", "UNMUTED", "muted_millis"), ("on hold", "HELD", "RESUMED", "held_millis"),
                                 ("reconnecting", "RECONNECTING", "RECONNECTED", "reconnect_millis")):
         name = f"time {label}: the total and the timeline"
-        timed = span(events, on, off, end)
+        timed = span(events, on, off)
         if full:
             report.check(name, None, f"the timeline is full at {MAX_EVENTS} events")
         elif timed is None:
-            report.check(name, None, "it lasted until the call ended, and the timeline doesn't say when that was")
+            report.check(name, None, f"{s[key]} ms in all; it lasted until the call ended, and the summary doesn't say when that was")
         else:
-            # The end is known to the second only.
-            report.near(name, s[key], timed, 2_500, " ms")
+            report.near(name, s[key], timed, 1_500, " ms")
     for label, kind, key in (("mutes", "MUTED", "mute_count"), ("holds", "HELD", "hold_count"), ("reconnects", "RECONNECTING", "reconnect_count")):
         counted = sum(1 for event in events if event["type"] == kind)
         if full:
@@ -126,7 +124,8 @@ def itself(report, name, s):
     report.check("connected: the summary and the timeline", s["connected"] == (connected_at is not None), f"{s['connected']} and an event at {connected_at}")
     if end is not None and events:
         last = max(event["at_millis"] for event in events)
-        report.check("duration: no event comes after the call's end", last <= end + 1_500, f"the last event at {last} ms, the end at {end} ms")
+        # The duration is in whole seconds, and the call can wait two more for the other side's END.
+        report.check("duration: no event comes long after the call's end", last <= end + 3_500, f"the last event at {last} ms, the end at {end} ms")
         # By the phone's clock. A difference here is shown, not failed: the clock may have been changed during the call.
         by_clock = s["ended_at_epoch_millis"] - s["started_at_epoch_millis"]
         apart = abs(by_clock - end)
@@ -151,7 +150,8 @@ def itself(report, name, s):
 def both(report, a, b):
     """Checks what the two phones should agree on."""
     print("\nThe two phones, against each other")
-    report.check("provider", a["provider"] == b["provider"], f"{a['provider']} and {b['provider']}")
+    # The SDK's own JSON has "agora" where the demo's log line has "AGORA".
+    report.check("provider", a["provider"].lower() == b["provider"].lower(), f"{a['provider']} and {b['provider']}")
     report.check("one called and one was called", {a["direction"], b["direction"]} == {"OUTGOING", "INCOMING"}, f"{a['direction']} and {b['direction']}")
     report.check("connected", a["connected"] == b["connected"], f"{a['connected']} and {b['connected']}")
     report.near("duration", a["duration_seconds"], b["duration_seconds"], 3, " s")

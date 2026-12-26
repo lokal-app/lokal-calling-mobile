@@ -1,15 +1,20 @@
 package com.lokalapps.sdk.calling.demo.controller
 
 /**
- * Tells a call of this session from one that began before the last connect or disconnect. A call ended by a
+ * Tells a call of this session from one that the app saw before the last connect or disconnect. A call ended by a
  * disconnect sends its summary after it, at no set moment, so the summary bar asks here before it shows one.
+ * It goes by call ID, not by time: the phone's clock can be changed during a call.
  */
-internal class SessionStart(private val now: () -> Long) {
-    private var at = Long.MIN_VALUE
+internal class SessionStart {
+    private val seen = mutableSetOf<String>()
+    private val earlier = mutableSetOf<String>()
 
-    /** A connect or a disconnect: every call begun up to now is the old session's. */
-    fun restart() { at = now() }
+    /** The app saw this call: it became the current call, or sent an event. */
+    fun saw(callId: String) { seen += callId }
 
-    /** Whether a call that began at [callStartedAt], by the phone's clock, is this session's. */
-    fun has(callStartedAt: Long) = callStartedAt > at
+    /** A connect or a disconnect: every call seen up to now is an earlier session's. */
+    fun restart() { earlier += seen; seen.clear() }
+
+    /** Whether the call is this session's. */
+    fun has(callId: String) = callId !in earlier
 }

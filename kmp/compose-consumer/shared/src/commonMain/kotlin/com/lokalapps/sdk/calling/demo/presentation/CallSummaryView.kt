@@ -71,7 +71,7 @@ internal fun CallSummary.view(providerName: String): CallSummaryView = summaryVi
         SummaryFact("Ended at step", endedIn.toString()),
         SummaryFact("Muted", countAndTime(muteCount, mutedMillis)),
         SummaryFact("On hold", countAndTime(holdCount, heldMillis)),
-        SummaryFact("Sound at the end", audioRoute.toString().lowercase().replaceFirstChar { it.uppercase() } + if (audioRouteChanges == 0) "" else " · $audioRouteChanges changes"),
+        SummaryFact("Sound at the end", audioRoute.toString().lowercase().replaceFirstChar { it.uppercase() } + if (audioRouteChanges == 0) "" else " · $audioRouteChanges ${if (audioRouteChanges == 1) "change" else "changes"}"),
         SummaryFact("Longest reconnect", if (reconnectCount == 0) "None" else millisText(longestReconnectMillis)),
     ) + listOfNotNull(SummaryFact("Woken by push", if (fromPush) "Yes" else "No").takeIf { direction == com.lokalapps.sdk.calling.CallDirection.INCOMING }) +
         qualityFacts(quality),

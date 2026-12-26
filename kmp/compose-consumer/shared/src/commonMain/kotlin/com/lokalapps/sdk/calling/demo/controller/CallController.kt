@@ -59,12 +59,13 @@ class CallController {
         pushData = { callProvider, call, callerId -> (DemoProviders.of(callProvider) ?: provider).ringPushData(call, callerId) }, send = DemoTimeline::push,
         cancelReason = { backendSettings.cancelReason.value.code },
         caller = { callerId -> backendSettings.pushCaller.value.forCaller(userName(callerId)) })
-    init { session.scope.launch { LokalCallingSdk.events.collect { pushes.onEvent(it); backUp(it) } } }
+    /** Which calls are this session's, for the summary bar. */
+    private val summarySession = SessionStart()
+    init { session.scope.launch { LokalCallingSdk.events.collect { summarySession.saw(it.callId); pushes.onEvent(it); backUp(it) } } }
     private val shownSummary = MutableStateFlow<CallSummary?>(null)
     /** The last finished call's summary, for the bar under the pages. Null before the first call, and once the tester closes the bar. */
     val lastSummary: StateFlow<CallSummary?> = shownSummary.asStateFlow()
     fun dismissSummary() { shownSummary.value = null }
-    private val summarySession = SessionStart(::wallMillis)
     /** A connect or a disconnect: the bar is cleared, and a summary that comes late for an earlier call stays off it. */
     private fun newSummarySession() { summarySession.restart(); dismissSummary() }
     // Each finished call's summary, as an app would send it to its analytics. The demo shows it in the timeline and in a bar.
@@ -72,8 +73,10 @@ class CallController {
         DemoTimeline.answer("call summary", JsonPrimitive(it.toString()), it.error == null, callId = it.callId)
         // The same as JSON on one log line, which tools/compare_call.py reads from both phones.
         DemoTimeline.answer("call summary json", it.logJson(), it.error == null, callId = it.callId)
-        if (summarySession.has(it.startedAtEpochMillis)) shownSummary.value = it
+        if (summarySession.has(it.callId)) shownSummary.value = it
     } } }
+    // Every call the app sees, so one from before a disconnect is known when its summary comes late.
+    init { session.scope.launch { LokalCallingSdk.currentCall.collect { call -> call?.let { summarySession.saw(it.callId) } } } }
     // The call in progress, read every two seconds, for the call screen's live graphs.
     init { session.scope.launch { LiveStats.follow() } }
     // Its state changes, as they happen, for the live call log.
@@ -503,6 +506,3 @@ class CallController {
         return (connectWith(request, connectData) as? ConnectResult.Applied)?.providers?.get(provider.provider)
     }
 }
-
-@OptIn(kotlin.time.ExperimentalTime::class)
-private fun wallMillis(): Long = kotlin.time.Clock.System.now().toEpochMilliseconds()

@@ -71,7 +71,7 @@ private const val NO_SOUND_KBPS = 0.3
  * Stream on Android. Between two renewals the last rate stands. A count that stays the same for well over the
  * provider's pace means nothing flows.
  */
-private class Rate {
+internal class Rate {
     private var bytes: Long? = null
     private var changedAt = 0L
     /** How long the count last took to change. */
@@ -88,7 +88,8 @@ private class Rate {
             before == null || now < before -> { bytes = now; changedAt = time; if (before != null) kbps = null }
             now > before -> {
                 val millis = time - changedAt
-                if (millis > 0) { kbps = (now - before) * 8.0 / millis; pace = millis }
+                // After a stall the gap is the stall, not the provider's pace: the pace it had stands.
+                if (millis > 0) { if (kbps != 0.0 || pace == 0L) pace = millis; kbps = (now - before) * 8.0 / millis }
                 bytes = now; changedAt = time
             }
             // Before the first change the pace isn't known, so a slow provider gets its ten seconds.

@@ -77,6 +77,14 @@ class LiveCallLogTest {
         assertEquals(listOf("Call started", "Connected"), log.add(LiveMoment(CallPhase.IN_CALL), now = 9_000).entries.map { it.text })
     }
 
+    @Test fun theOtherPersonsHoldIsToldWhenItBeginsAndWhenItEnds() {
+        val log = LiveCallLog()
+        log.add(LiveMoment(CallPhase.IN_CALL), now = 0)
+        log.add(LiveMoment(CallPhase.IN_CALL, peer = PeerStatus.ON_HOLD), now = 1_000)
+        val told = log.add(LiveMoment(CallPhase.IN_CALL), now = 4_000)
+        assertEquals(listOf("They put the call on hold", "They took the call off hold"), told.entries.takeLast(2).map { it.text })
+    }
+
     @Test fun theFactsSayTheAverageAndTheWorstAndMarkWhatIsBad() {
         val facts = liveFacts(
             LiveLog(timeToConnectMillis = 1_800, reconnects = 2, reconnectMillis = 4_200, route = AudioRoute.EARPIECE),

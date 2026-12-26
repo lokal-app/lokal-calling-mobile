@@ -69,7 +69,7 @@ internal fun CallSummary.sections(providerName: String): List<SummarySection> {
             SummaryRow("Longest reconnect", if (reconnectCount == 0) "None" else millisText(longestReconnectMillis), "longestReconnectMillis", "The longest single wait for the connection to come back."),
             SummaryRow("Muted", countAndTime(muteCount, mutedMillis), "muteCount, mutedMillis", "How many times this phone's user muted, and for how long in all."),
             SummaryRow("On hold", countAndTime(holdCount, heldMillis), "holdCount, heldMillis", "How many times this phone put the call on hold, and for how long in all."),
-            SummaryRow("Sound at the end", audioRoute.toString().capitalized() + if (audioRouteChanges == 0) "" else " · $audioRouteChanges changes", "audioRoute, audioRouteChanges",
+            SummaryRow("Sound at the end", audioRoute.toString().capitalized() + if (audioRouteChanges == 0) "" else " · $audioRouteChanges ${if (audioRouteChanges == 1) "change" else "changes"}", "audioRoute, audioRouteChanges",
                 "Where the sound played when the call ended, and how many times it moved during the call."),
         )),
     )

@@ -48,6 +48,16 @@ class LiveStatsTest {
         assertEquals(16.0, between.kbpsDown); assertTrue(!between.noSoundArriving)
     }
 
+    @Test fun aStallIsNotTakenForTheProvidersPace() {
+        val rate = Rate()
+        rate.at(0, 0); rate.at(2_000, 2_000)
+        // Nothing for 20 s, then bytes again: the pace is still 2 s.
+        assertEquals(0.0, rate.at(2_000, 6_000))
+        rate.at(4_000, 22_000)
+        // So the next stall shows after 3 s, not after 30.
+        assertEquals(0.0, rate.at(4_000, 25_500))
+    }
+
     @Test fun nothingArrivingIsMarkedAndItsLossIsNotDrawn() {
         val history = LiveStatsHistory()
         fun at(bytes: Long, now: Long, held: Boolean = false) =

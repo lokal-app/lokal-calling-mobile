@@ -125,10 +125,10 @@ internal fun LiveStatsSheet(provider: String, trouble: String?, scrub: Float?, o
         Graph("Delay", points, range.millis, scrub, onScrub, listOf(Series(LineBlue, "to the server") { it.delayMillis }),
             shown?.delayMillis?.let { "${it.rounded()} ms" })
         Graph("Loss", points, range.millis, scrub, onScrub, listOf(Series(LineCoral, "sending") { it.lossSending }, Series(LineAmber, if (CallQualityNote.RECEIVE_LOSS_INCLUDES_SENDER in quality?.notes.orEmpty()) "receiving, with their network" else "receiving") { it.lossReceiving }),
-            shown?.let { p -> listOfNotNull(p.lossSending, p.lossReceiving).takeIf { it.isNotEmpty() }?.joinToString(" / ") { "${it.rounded()}%" } },
+            shown?.let { p -> bothWays(p.lossSending, p.lossReceiving) { "${it.rounded()}%" } },
         )
         Graph("Bitrate", points, range.millis, scrub, onScrub, listOf(Series(LineBlue, "up, kbps") { it.kbpsUp }, Series(LineGreen, "down, kbps") { it.kbpsDown }),
-            shown?.let { p -> listOfNotNull(p.kbpsUp, p.kbpsDown).takeIf { it.isNotEmpty() }?.joinToString(" / ") { it.rounded() } },
+            shown?.let { p -> bothWays(p.kbpsUp, p.kbpsDown) { it.rounded() } },
         )
         Strips(points, range.millis, scrub)
         Text("Press a graph to read a moment.", Modifier.padding(top = 10.dp), color = DemoColors.OnNavyMuted, fontSize = 12.sp)
@@ -289,3 +289,7 @@ private fun Strips(points: List<LivePoint>, windowMillis: Long, scrub: Float?) {
         Spacer(Modifier.width(76.dp))
     }
 }
+
+/** Two readings as "sent / received". A dash keeps each on its own side when only one was measured. Null when neither was. */
+private fun bothWays(first: Double?, second: Double?, text: (Double) -> String): String? =
+    if (first == null && second == null) null else listOf(first, second).joinToString(" / ") { it?.let(text) ?: "–" }
