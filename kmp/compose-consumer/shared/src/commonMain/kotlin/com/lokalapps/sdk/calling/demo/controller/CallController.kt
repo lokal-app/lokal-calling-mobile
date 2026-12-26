@@ -43,47 +43,82 @@ class CallController {
         // Set once for the app's whole life, so the SDK can connect and renew tokens with no screen open
         // (Android keeps the controller in its Application). The app's connect hands over its connect document,
         // edits included, as a backend fetch would; the SDK's own connects use the last connected user.
-        LokalCallingSdk.setCredentialProvider { request -> tokenAnswer(request)?.let { CredentialAnswer.fromJson(it) } ?: error("No user has connected yet") }
-        LokalCallingSdk.setConnectRequestProvider { appRequest?.also { appRequest = null; DemoTimeline.answer("connect data for the SDK", it.toJson(), true) } ?: connectRequestForLastUser() }
+        LokalCallingSdk.setCredentialProvider { request ->
+            inspector.credentialRequested(request.toJsonObject().pretty())
+            tokenAnswer(request)?.let { CredentialAnswer.fromJson(it) } ?: error("No user has connected yet")
+        }
+        LokalCallingSdk.setConnectRequestProvider {
+            inspector.connectRequested()
+            appRequest?.also { appRequest = null; DemoTimeline.answer("connect data for the SDK", it.toJson(), true) } ?: connectRequestForLastUser()
+        }
     }
     /** The connected session's invitation timeout, which the ring push's expiry follows. */
     private val connectedOptions = ConnectedOptions()
     /** Stands in for the backend's ring and cancel pushes. */
     private val pushes = DemoPushSimulation(ringMillis = { connectedOptions.invitationTimeoutMillis },
-        pushData = { call, callerId -> provider.ringPushData(call, callerId) }, send = DemoTimeline::push,
+        pushData = { callProvider, call, callerId -> (DemoProviders.of(callProvider) ?: provider).ringPushData(call, callerId) }, send = DemoTimeline::push,
         cancelReason = { backendSettings.cancelReason.value.code },
         caller = { callerId -> backendSettings.pushCaller.value.forCaller(userName(callerId)) })
-    init { session.scope.launch { LokalCallingSdk.events.collect { pushes.onEvent(it) } } }
+    init { session.scope.launch { LokalCallingSdk.events.collect { pushes.onEvent(it); backUp(it) } } }
+    private val shownSummary = MutableStateFlow<CallSummary?>(null)
+    /** The last finished call's summary, for the bar under the pages. Null before the first call, and once the tester closes the bar. */
+    val lastSummary: StateFlow<CallSummary?> = shownSummary.asStateFlow()
+    fun dismissSummary() { shownSummary.value = null }
+    // Each finished call's summary, as an app would send it to its analytics. The demo shows it in the timeline and in a bar.
+    init { session.scope.launch { LokalCallingSdk.callSummaries.collect {
+        DemoTimeline.answer("call summary", JsonPrimitive(it.toString()), it.error == null, callId = it.callId)
+        // The same as JSON on one log line, which tools/compare_call.py reads from both phones.
+        DemoTimeline.answer("call summary json", it.logJson(), it.error == null, callId = it.callId)
+        shownSummary.value = it
+    } } }
+    // The call in progress, read every two seconds, for the call screen's live graphs.
+    init { session.scope.launch { LiveStats.follow() } }
+    // Its state changes, as they happen, for the live call log.
+    init { session.scope.launch { LiveStats.followLog() } }
     // What the backend sent the app over the provider's connection, shown as it came.
     init { session.scope.launch { LokalCallingSdk.backendMessages.collect { DemoTimeline.answer("backend message", it.body, good = true) } } }
 
     // The provider to test.
 
     val configurationError: String? get() = provider.configurationError
-    /** The provider the demo tests now. */
+    /** The provider on screen: the first one picked. */
     val selectedProvider: StateFlow<String> = DemoProviders.selection.map { it.id }
         .stateIn(session.scope, SharingStarted.Eagerly, DemoProviders.selected.id)
+    /** The providers this phone signs in to, by ID, in the order they were picked. None: nothing can connect. */
+    val pickedProviders: StateFlow<List<String>> = DemoProviders.picked.map { picked -> picked.map { it.id } }
+        .stateIn(session.scope, SharingStarted.Eagerly, DemoProviders.picked.value.map { it.id })
     /** Every provider the demo has, with why it can't be used in this build, if it can't. */
     val providerChoices: List<ProviderChoice> get() = DemoProviders.all.map { ProviderChoice(it.id, it.name, it.configurationError) }
-    /** Called with the provider's ID after the tester picks one, so the platform can save it for [restoreProvider]. */
+    /** Called with the picked providers after the tester changes them, so the platform can save them for [restoreProvider]. */
     var onProviderChanged: ((String) -> Unit)? = null
-    /** After a restart, before [restoreUser]: the provider picked last. */
-    fun restoreProvider(id: String?) { id?.let { DemoProviders.select(it) }; backendSettings.providerChanged() }
+    /** After a restart, before [restoreUser]: the providers picked last. */
+    fun restoreProvider(saved: String?) {
+        val ids = readPick(saved, DemoProviders.all.map { it.id })
+        DemoProviders.pick(ids)
+        ids.firstOrNull()?.let { DemoProviders.select(it) }
+        backendSettings.providerChanged()
+    }
     /**
-     * Picks the provider to test. Only between connections: the setup, test data and last user belong to one
-     * provider, so they start again from the new provider's defaults.
+     * Picks the provider with [id], or drops it if it was picked. Only between connections. The first one picked is
+     * the one on screen. The setup, test data and last user belong to it, so when it changes they start again from
+     * the new one's defaults.
      */
-    fun selectProvider(id: String) {
-        if (connection.value.state != ConnectionState.DISCONNECTED && connection.value.state != ConnectionState.CLOSED) {
-            message.value = "Disconnect before picking another provider."; return
+    fun toggleProvider(id: String) {
+        if (LokalCallingSdk.connections.value.values.any { it.state != ConnectionState.DISCONNECTED && it.state != ConnectionState.CLOSED }) {
+            message.value = DemoStatus("Disconnect before changing the providers."); return
         }
-        if (!DemoProviders.select(id)) return
+        val ids = toggledPick(pickedProviders.value, id)
+        DemoProviders.pick(ids)
+        // The backup switch is only on screen with two providers.
+        if (ids.size < 2 && backendSettings.backup.value) backendSettings.setBackup(false)
+        onProviderChanged?.invoke(savedPick(ids))
+        DemoTimeline.answer("providers", JsonPrimitive(ids.joinToString().ifEmpty { "none" }), true)
+        val first = ids.firstOrNull() ?: return
+        if (!DemoProviders.select(first)) return
         setup.clear()
         session.documents.resetAll()
         session.callConfig = null
         backendSettings.providerChanged()
-        onProviderChanged?.invoke(id)
-        DemoTimeline.answer("provider", JsonPrimitive(id), true)
     }
 
     // Saved between launches by the platform.
@@ -104,14 +139,28 @@ class CallController {
     val startOnSpeaker = onSpeaker.asStateFlow()
     fun setStartOnSpeaker(enabled: Boolean) {
         LokalCallingSdk.configure { startOnSpeaker = enabled }; onSpeaker.value = LokalCallingSdk.options.startOnSpeaker
+        optionsNow.value = LokalCallingSdk.options
         DemoTimeline.command("configure { startOnSpeaker = $enabled }", null, JsonPrimitive(onSpeaker.value))
     }
+    private val optionsNow = MutableStateFlow(LokalCallingSdk.options)
+    /** The SDK's app-wide options, as it holds them now. */
+    val callOptions = optionsNow.asStateFlow()
+    private fun optionSet(name: String, value: Boolean) { optionsNow.value = LokalCallingSdk.options; DemoTimeline.command("configure { $name = $value }", null, JsonPrimitive(value)) }
+    /** Whether an incoming call rings while the app is on screen. */
+    fun setForegroundRinging(on: Boolean) { LokalCallingSdk.configure { foregroundRingingEnabled = on }; optionSet("foregroundRingingEnabled", on) }
+    /** Whether a call ends when the user swipes the app away. */
+    fun setEndCallWhenAppClosed(on: Boolean) { LokalCallingSdk.configure { endCallWhenAppClosed = on }; optionSet("endCallWhenAppClosed", on) }
+    /** Whether the call's notification has a hang-up button. */
+    fun setHangUpInNotification(on: Boolean) { LokalCallingSdk.configure { showHangUpInNotification = on }; optionSet("showHangUpInNotification", on) }
+    /** The app's call step handler and the backend's `call_step_mode`. */
+    val acceptCheck = AcceptCheck(session)
     private val ring = MutableStateFlow(LokalCallingSdk.options.ringtone)
     /** The SDK's saved ringtone: null for the phone's. */
     val ringtone = ring.asStateFlow()
     /** Rings with [TEST_RINGTONE], or with the phone's ringtone. */
     fun setTestRingtone(enabled: Boolean) {
         LokalCallingSdk.configure { ringtone = TEST_RINGTONE.takeIf { enabled } }; ring.value = LokalCallingSdk.options.ringtone
+        optionsNow.value = LokalCallingSdk.options
         DemoTimeline.command("configure { ringtone = ${ring.value} }", null, JsonPrimitive(ring.value))
     }
     val currentCall = LokalCallingSdk.currentCall
@@ -120,15 +169,34 @@ class CallController {
     /** The current call's caller, as the SDK shows it: the ring push's name and photo, else the metadata's name. */
     val caller = currentCall.flatMapLatest { it?.caller ?: flowOf(Caller()) }
         .stateIn(session.scope, SharingStarted.Eagerly, currentCall.value?.caller?.value ?: Caller())
-    /** The selected provider's connection. */
-    val connection = combine(LokalCallingSdk.connections, DemoProviders.selection) { all, selected -> all[selected.provider] ?: ProviderConnection() }
-        .stateIn(session.scope, SharingStarted.Eagerly, LokalCallingSdk.connections.value[provider.provider] ?: ProviderConnection())
-    val status = session.message.asStateFlow()
-    init { session.scope.launch { combine(state, connection) { call, listener -> call.displayMessage(listener) }.collect { message.value = it } } }
+    /**
+     * The session's connection, which the screens follow: the provider on screen's, or another picked provider's
+     * while that one is offline. So a phone signed in to one provider of two still reaches the lobby.
+     */
+    val connection = combine(LokalCallingSdk.connections, DemoProviders.selection, DemoProviders.picked) { all, selected, picked -> sessionConnection(all, selected, picked) }
+        .stateIn(session.scope, SharingStarted.Eagerly, sessionConnection(LokalCallingSdk.connections.value, provider, DemoProviders.picked.value))
+    private fun sessionConnection(all: Map<CallingProvider, ProviderConnection>, selected: DemoProvider, picked: List<DemoProvider>): ProviderConnection {
+        val own = all[selected.provider] ?: ProviderConnection()
+        if (own.ready) return own
+        // One that is online comes before one still on its way.
+        val others = picked.mapNotNull { all[it.provider] }
+        return others.firstOrNull { it.ready } ?: own.takeIf { it.connecting } ?: others.firstOrNull { it.connecting } ?: own
+    }
+    /** Each picked provider's connection, in the order picked, for the lobby's call buttons. */
+    val connections: StateFlow<List<ProviderStatus>> = combine(LokalCallingSdk.connections, DemoProviders.selection, DemoProviders.picked) { all, selected, picked -> statuses(all, selected, picked) }
+        .stateIn(session.scope, SharingStarted.Eagerly, statuses(LokalCallingSdk.connections.value, provider, DemoProviders.picked.value))
+    private fun statuses(all: Map<CallingProvider, ProviderConnection>, selected: DemoProvider, picked: List<DemoProvider>) =
+        picked.map { ProviderStatus(it.name, all[it.provider] ?: ProviderConnection(), it === selected, it.configurationError, it.provider) }
+    internal val status = session.message.asStateFlow()
+    init { session.scope.launch { combine(state, connection) { call, listener -> call.displayStatus(listener) }.collect { message.value = it } } }
     init { session.scope.launch { connection.collect { connectedOptions.connectionChanged(it.state) } } }
 
+    /** Connects again as the last connected user, so that changed connect data, such as the step mode, applies. */
+    fun reconnect() { session.callConfig?.let(::connect) ?: DemoTimeline.answer("reconnect", JsonPrimitive("No user has connected yet."), false) }
     fun connect(selection: DemoSetup) {
         if (session.disposed) return
+        // A call ended by a disconnect or a shutdown sends its summary after it. No session starts with an old one.
+        dismissSummary()
         session.scope.launch {
             val config = session.freshConfig(selection) ?: return@launch
             session.form.fill(config)
@@ -137,15 +205,15 @@ class CallController {
             // Asks for the microphone early, as an app may. Connecting doesn't need it, so the demo connects
             // whatever the answer. If it's still missing, the SDK asks again when calling or answering.
             inspector.requestMicrophone()
-            val connectData = session.readOrReport(TestDocument.CONNECT, config, "connect()") ?: return@launch
+            val connectData = session.connectDocument(config, "connect()") ?: return@launch
             // Read as an app does, where the backend's answer arrives.
             val request = readConnectData(connectData, "connect()") ?: return@launch
             val result = try { connectWith(request, connectData) } catch (e: CancellationException) { throw e }
                 catch (e: Exception) {
-                    inspector.connected(SdkExchange(null, JsonPrimitive("Threw ${e::class.simpleName}: ${e.message}")))
+                    inspector.connected(SdkExchange(null, JsonPrimitive(failureText("connect()", e))))
                     DemoTimeline.threw("connect()", null, e); return@launch
                 }
-            result.error?.let { message.value = it.message }
+            result.error?.let { message.value = DemoStatus(it.message, isError = true) }
         }
     }
     /**
@@ -170,11 +238,15 @@ class CallController {
         ConnectRequest.fromJson(connectData)
     } catch (e: InvalidBackendDataException) {
         DemoTimeline.notSent(call, TestDocument.CONNECT.title, e.message.orEmpty())
-        message.value = "The connect data can't be read, so $call wasn't sent: ${e.message}"
+        message.value = DemoStatus("The connect data can't be read, so $call wasn't sent: ${e.message}", isError = true)
         null
     }
     /** Automatic requests get new tokens from the provider; manual ones keep the entered tokens. */
     private suspend fun tokenAnswer(request: CredentialRequest): JsonObject? {
+        // The request names its provider: each has its own backend and its own setup for the user.
+        val asked = DemoProviders.of(request.provider) ?: return null
+        if (asked.id in session.badTokens.value) return asked.invalidTokenAnswer.also { DemoTimeline.token(request, it) }
+        if (asked !== provider) return otherTokenAnswer(asked, request)
         val connected = session.callConfig ?: return null
         val renewal = backendSettings.tokenRenewal.value
         when (renewal.answer) {
@@ -182,7 +254,7 @@ class CallController {
             TokenAnswer.NOTHING -> return JsonObject(emptyMap()).also { DemoTimeline.token(request, it) }
             TokenAnswer.INVALID -> return provider.invalidTokenAnswer.also { DemoTimeline.token(request, it) }
             TokenAnswer.ERROR -> IllegalStateException("The demo is set to fail token requests (Inspector, State, Token answers).")
-                .also { DemoTimeline.threw("token answer", request.toJsonObject(), it) }.let { throw it }
+                .also { DemoTimeline.threw("token answer", request.toJsonObject(), it, unexpected = false) }.let { throw it }
         }
         return try {
             val fresh = session.backend.answer(request, connected, renewal.lifetimeSeconds ?: session.backend.lifetimeSeconds)
@@ -194,55 +266,133 @@ class CallController {
             session.documents.read(TestDocument.TOKENS, fresh).also { DemoTimeline.token(request, it) }
         }
         catch (e: CancellationException) { throw e }
-        catch (e: Exception) { DemoTimeline.threw("token answer", request.toJsonObject(), e); throw e }
+        catch (e: Exception) { DemoTimeline.threw("token answer", request.toJsonObject(), e, unexpected = false); throw e }
+    }
+    /** A token answer for a provider other than the selected one. It has no test document, so the answer is never edited. */
+    private suspend fun otherTokenAnswer(asked: DemoProvider, request: CredentialRequest): JsonObject? {
+        // Only the connected user's own setup is used. A provider with none kept starts from its defaults.
+        val connected = session.callConfig?.let { session.configFor(asked, it) } ?: return null
+        val renewal = backendSettings.tokenRenewal.value
+        when (renewal.answer) {
+            TokenAnswer.FRESH -> Unit
+            TokenAnswer.NOTHING -> return JsonObject(emptyMap()).also { DemoTimeline.token(request, it) }
+            TokenAnswer.INVALID -> return asked.invalidTokenAnswer.also { DemoTimeline.token(request, it) }
+            TokenAnswer.ERROR -> IllegalStateException("The demo is set to fail token requests (Inspector, State, Token answers).")
+                .also { DemoTimeline.threw("token answer", request.toJsonObject(), it, unexpected = false) }.let { throw it }
+        }
+        return try {
+            val fresh = asked.backend.answer(request, connected, renewal.lifetimeSeconds ?: asked.backend.lifetimeSeconds)
+            if (asked.sameSettings(fresh, connected)) session.otherConfigs[asked.id] = fresh
+            asked.tokenAnswer(fresh).also { DemoTimeline.token(request, it) }
+        }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { DemoTimeline.threw("token answer", request.toJsonObject(), e, unexpected = false); throw e }
     }
     /** For the SDK's own connects, with no screen open: the last connected user's connect document. */
     private suspend fun connectRequestForLastUser(): ConnectRequest? {
+        // With no provider picked there is nothing to sign in to. No data tells the SDK the user is logged out.
+        if (DemoProviders.picked.value.isEmpty()) return null
         val config = session.callConfig?.let { session.freshConfig(it) } ?: return null
         session.callConfig = config
-        val data = session.readOrReport(TestDocument.CONNECT, config, "connect() by the SDK") ?: return null
+        val data = session.connectDocument(config, "connect() by the SDK") ?: return null
         // A parse failure here is the SDK's to report, as for any app.
         return ConnectRequest.fromJson(data).also {
             connectedOptions.handedOver(data)
             DemoTimeline.answer("connect data for the SDK", it.toJson(), true)
         }
     }
-    /** Calls the partner: new credentials, then whatever the backend makes for a call (a room, say), then `call()`. */
+    /** Calls the partner on [provider], as a backend that picked it for this call would. */
+    fun call(provider: CallingProvider) { session.router.routing = CallRouting.Only(provider); call() }
+    /** Calls the partner on the provider the backend's own split picks. */
+    fun callAsBackendPicks() { session.router.routing = CallRouting.Split(backendSettings.splitPercent.value); call() }
+
+    /**
+     * Calls the partner on the provider the last routing gives: new credentials, then whatever the backend makes for
+     * a call (a room, say), then `call()`.
+     */
     @OptIn(ThrowsInvalidBackendData::class)
     fun call() {
         if (session.disposed) return
         val last = session.callConfig ?: return
+        // The backend picks the provider for each call; the app only passes its answer on.
+        val callId = newCallId()
+        val picked = session.router.newCall(callId)
+        val target = DemoProviders.of(picked) ?: run { message.value = DemoStatus("The demo has no ${picked.code} provider.", isError = true); return }
+        session.scope.launch { makeCall(target, callId, last) }
+    }
+
+    /** A fresh call ID for every attempt, a backup call included. */
+    private fun newCallId() = "demo-${Random.nextLong().toULong()}"
+
+    /**
+     * Makes the call [callId] on [target] for [last]'s user. The selected provider uses the form's setup and the call
+     * document, edits included. Another provider uses its own setup for the same user, and its default call data.
+     */
+    @OptIn(ThrowsInvalidBackendData::class)
+    private suspend fun makeCall(target: DemoProvider, callId: String, last: DemoSetup) {
+        val own = target === provider
         val steps = session.backendSteps
+        val selected = if (own) (session.freshConfig(last) ?: return).also { session.callConfig = it; session.form.fill(it) }
+            else session.issueFor(target, last) { message.value = DemoStatus(target.configurationError ?: "Couldn't get ${target.name} credentials: $it", isError = true) } ?: return
+        val prepared = if (!target.backend.capabilities.preparesCalls) selected else {
+            message.value = DemoStatus("Making the call on ${target.name}…")
+            if (own) steps.set(BackendStep.Kind.CALL, BackendStep.State.RUNNING, "Making a room…")
+            steps.run("prepare call", selected.toJson(), { why ->
+                message.value = DemoStatus("Couldn't prepare the call: $why", isError = true)
+                if (own) steps.set(BackendStep.Kind.CALL, BackendStep.State.FAILED, why)
+            }, job = { target.backend.prepareCall(selected) }, output = { it.toJson() })?.also {
+                if (own) steps.set(BackendStep.Kind.CALL, BackendStep.State.DONE, "Made for the last call")
+            } ?: return
+        }
+        val data = if (own) session.readOrReport(TestDocument.CALL, prepared, "call()") ?: return
+            else TestDocument.CALL.read(TestDocument.CALL.defaultFor(target, prepared))
+        // What the backend answers: the call ID, the provider it picked, and the call document.
+        // The call ID comes last: an edited document can't replace it, or the backup call would lose track of this one.
+        val callData = JsonObject(mapOf("provider" to JsonPrimitive(target.provider.code)) + data + ("call_id" to JsonPrimitive(callId))).let { made ->
+            val providerData = made["provider_data"] as? JsonObject
+            if (target.id !in session.badTokens.value || providerData == null) made
+            else JsonObject(made + ("provider_data" to withBadTokens(providerData, target.invalidTokenAnswer)))
+        }
+        // The push that wakes the other phone. It goes out once the call rings.
+        pushes.callMade(callData, callerId = selected.userId)
+        // Passed on as an app does, where the backend's answer arrives.
+        val handle = try { LokalCallingSdk.call(callData) } catch (e: InvalidBackendDataException) {
+            pushes.callNotMade(callData)
+            DemoTimeline.notSent("call()", "Call data", e.message.orEmpty())
+            message.value = DemoStatus("The call data can't be read, so no call started: ${e.message}", isError = true)
+            return
+        }
+        val output = buildJsonObject { put("handle", handle.callId) }
+        inspector.called(SdkExchange(callData, output))
+        DemoTimeline.command("call()", callData, output, callId = handle.callId)
+    }
+
+    /** The calls that connected, so a call that drops later gets no backup. */
+    private val connectedCalls = mutableSetOf<String>()
+
+    /**
+     * Plays the backend's backup: when a call it made fails on its provider before connecting, it makes a new call,
+     * with a new call ID, on the other provider. The SDK never does this itself. The failed call's cancel push has
+     * already gone out by now, so the other phone stops ringing the old call.
+     */
+    private fun backUp(event: CallingEvent) {
+        val status = when (event) {
+            is CallingEvent.CallConnected -> { connectedCalls += event.callId; return }
+            is CallingEvent.CallEnded -> CallStatus.Ended(event.reason)
+            is CallingEvent.CallFailed -> CallStatus.Failed(event.error)
+            else -> return
+        }
+        val finished = FinishedCall(event.callId, connectedCalls.remove(event.callId), status)
+        // A backup needs a second picked provider to call on.
+        if (DemoProviders.picked.value.size < 2) return
+        val callId = newCallId()
+        val target = session.router.backupCall(finished, callId)?.let { DemoProviders.of(it) }?.takeIf { it in DemoProviders.picked.value } ?: return
+        val user = session.callConfig ?: return
+        DemoTimeline.answer("backup call", JsonPrimitive("${event.callId} failed on ${event.call.provider.code}; calling again on ${target.provider.code} as $callId"), true, callId = callId)
         session.scope.launch {
-            val selected = session.freshConfig(last) ?: return@launch
-            session.callConfig = selected
-            session.form.fill(selected)
-            val prepared = if (!session.capabilities.preparesCalls) selected else {
-                message.value = "Making the call on ${provider.name}…"
-                steps.set(BackendStep.Kind.CALL, BackendStep.State.RUNNING, "Making a room…")
-                steps.run("prepare call", selected.toJson(), { why ->
-                    message.value = "Couldn't prepare the call: $why"
-                    steps.set(BackendStep.Kind.CALL, BackendStep.State.FAILED, why)
-                }, job = { session.backend.prepareCall(selected) }, output = { it.toJson() })?.also {
-                    steps.set(BackendStep.Kind.CALL, BackendStep.State.DONE, "Made for the last call")
-                } ?: return@launch
-            }
-            val data = session.readOrReport(TestDocument.CALL, prepared, "call()") ?: return@launch
-            // What the backend answers: a fresh call ID for every attempt, the provider, and the call document.
-            val callData = JsonObject(mapOf("call_id" to JsonPrimitive("demo-${Random.nextLong().toULong()}"),
-                "provider" to JsonPrimitive(provider.provider.code)) + data)
-            // The push that wakes the other phone. It goes out once the call rings.
-            pushes.callMade(callData, callerId = selected.userId)
-            // Passed on as an app does, where the backend's answer arrives.
-            val handle = try { LokalCallingSdk.call(callData) } catch (e: InvalidBackendDataException) {
-                pushes.callNotMade(callData)
-                DemoTimeline.notSent("call()", "Call data", e.message.orEmpty())
-                message.value = "The call data can't be read, so no call started: ${e.message}"
-                return@launch
-            }
-            val output = buildJsonObject { put("handle", handle.callId) }
-            inspector.called(SdkExchange(callData, output))
-            DemoTimeline.command("call()", callData, output, callId = handle.callId)
+            // Said first: a backup call that can't be made then writes its own error over this.
+            message.value = DemoStatus("The call failed on ${event.call.provider.code}. The backend called again on ${target.provider.code}.")
+            makeCall(target, callId, user)
         }
     }
 
@@ -267,9 +417,11 @@ class CallController {
     /** Plays the backend ending the call: the SDK should end it with ENDED_BY_SERVER on both phones. */
     fun endAsBackend() {
         val call = ongoingCall() ?: return
+        // The call's own provider, which need not be the one on screen.
+        val backend = (DemoProviders.of(call.context.call.provider) ?: return).backend
         session.scope.launch {
-            session.backendSteps.run("end call", JsonPrimitive(call.callId), { why -> message.value = "The backend couldn't end the call: $why" },
-                job = { session.backend.endCall(call.callId, call.context.call.providerData) }, output = { it })
+            session.backendSteps.run("end call", JsonPrimitive(call.callId), { why -> message.value = DemoStatus("The backend couldn't end the call: $why", isError = true) },
+                job = { backend.endCall(call.callId, call.context.call.providerData) }, output = { it })
         }
     }
     fun mute() = onCall("microphone.toggle()") { it.microphone.toggle() }
@@ -283,7 +435,7 @@ class CallController {
     /** Back from the call screen: declines a ringing call, else hangs up. Only if [id] is still the call. */
     fun endCall(id: String) {
         val call = currentCall.value?.takeIf { it.callId == id }
-        if (call == null) { message.value = "Call is no longer active."; return }
+        if (call == null) { message.value = DemoStatus("Call is no longer active."); return }
         if ((call.state.value.status as? CallStatus.Ongoing)?.phase == CallPhase.INCOMING) session.command("reject()", callId = id) { call.reject() }
         else session.command("hangup()", callId = id) { call.hangup() }
     }
@@ -291,10 +443,16 @@ class CallController {
     // Disconnecting and shutting down.
 
     fun cancelConnection() = disconnect()
-    /** Like logging out: the SDK stops reconnecting by itself until the next connect. */
+    /** Like logging out, of every provider: the SDK stops reconnecting by itself until the next connect. */
     fun disconnect() {
         connectedOptions.cleared()
-        session.command("disconnect(${provider.provider.code})") { LokalCallingSdk.disconnect(provider.provider) }
+        dismissSummary()
+        // Every picked one, even one that is offline: the SDK may still be trying to sign it in. Another only when it's signed in or on its way.
+        val up = LokalCallingSdk.connections.value.filterValues { it.state != ConnectionState.DISCONNECTED && it.state != ConnectionState.CLOSED }.keys
+        val picked = DemoProviders.picked.value.map { it.provider }
+        DemoProviders.all.map { it.provider }.distinct().filter { it == provider.provider || it in picked || it in up }.forEach { each ->
+            session.command("disconnect(${each.code})") { LokalCallingSdk.disconnect(each) }
+        }
     }
     /** Leaving the app stops a running device smoke test. Calls and the connection carry on. */
     fun onBackground() { smoke?.cancel() }
@@ -303,7 +461,7 @@ class CallController {
     fun dispose() {
         if (session.disposed) return
         inspector.setGameSound(false)
-        session.disposed = true; session.form.clear(); session.callConfig = null; session.scope.cancel(); LokalCallingSdk.shutdown()
+        session.disposed = true; session.form.clear(); session.callConfig = null; session.otherConfigs.clear(); session.scope.cancel(); LokalCallingSdk.shutdown()
     }
 
     // Device tests, started by the platform with a launch argument.
@@ -336,7 +494,7 @@ class CallController {
         val config = session.freshConfig(selection) ?: return null
         session.form.fill(config)
         session.callConfig = config
-        val connectData = session.readOrReport(TestDocument.CONNECT, config, "connect()") ?: return null
+        val connectData = session.connectDocument(config, "connect()") ?: return null
         val request = readConnectData(connectData, "connect()") ?: return null
         return (connectWith(request, connectData) as? ConnectResult.Applied)?.providers?.get(provider.provider)
     }

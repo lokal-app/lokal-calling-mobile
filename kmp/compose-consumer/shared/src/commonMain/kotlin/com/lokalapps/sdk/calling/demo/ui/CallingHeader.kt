@@ -31,8 +31,8 @@ internal fun CallingHeader(
     when (route) {
         DemoRoute.USERS -> DemoHeader("Two phones, one call", "Choose this device’s user.")
         DemoRoute.CREDENTIALS -> DemoHeader("${userName(userId)} · $userId", "Review or edit the credentials before connecting.", onBack)
-        DemoRoute.CONNECTING -> DemoHeader("Connecting ${userName(userId)}", "Signing in to ${DemoProviders.selected.name}…", onBack)
-        DemoRoute.LOBBY -> DemoHeader("${userName(userId)} · $userId", "${DemoProviders.selected.name} · $setupSummary", onBack, backLabel = "Disconnect",
+        DemoRoute.CONNECTING -> DemoHeader("Connecting ${userName(userId)}", "Signing in to ${DemoProviders.picked.value.joinToString(" and ") { it.name }.ifEmpty { DemoProviders.selected.name }}…", onBack)
+        DemoRoute.LOBBY -> DemoHeader("${userName(userId)} · $userId", setupSummary, onBack, backLabel = "Disconnect",
             metrics = listOf(
                 HeaderMetric(if (connection.ready) "Online" else connection.state.name.lowercase(), "connection"),
                 HeaderMetric(timeline.mapNotNull { it.callId.takeIf { _ -> it.kind == EntryKind.EVENT } }.distinct().size.toString(), "calls"),
