@@ -570,7 +570,7 @@ internal class CallingRuntime(
         try {
             when (push.action) {
                 CallPushAction.RING -> incomingAlerts()?.ringPushed(push, expired = wallMillis() - (push.expiresAt ?: 0) >= RING_CLOCK_ALLOWANCE_MILLIS)
-                CallPushAction.CANCEL -> incomingAlerts()?.cancelPushed(push.callId, push.cancelReason)
+                CallPushAction.CANCEL -> incomingAlerts()?.cancelPushed(push.callId, push.cancelReason, push.provider)
             }
         } catch (e: Exception) {
             Log.unexpected("push_alert_failed", mapOf("provider" to push.provider.code, "call_id" to push.callId, "action" to push.action.name.lowercase()), e) {
@@ -580,10 +580,10 @@ internal class CallingRuntime(
     }
 
     private fun receivePush(push: CallPush, arrived: Long) {
-        // Not handed to either provider. What iOS shows for the call ID is left alone: the call's own provider may
-        // still ring it. Only a call that already ended here has nothing left to ring.
+        // Not handed to either provider. What iOS shows for the call's own provider is left alone: it may still ring.
+        // What it showed for this push goes. A call that already ended here has nothing left to ring at all.
         if (!owns(push.provider, push.callId, "${push.action.name.lowercase()} push")) {
-            if (push.callId in finishedCalls) pushCantRing(push, "the call already ended")
+            if (push.callId in finishedCalls) pushCantRing(push, "the call already ended") else pushNotOwned(push)
             return
         }
         if (push.action == CallPushAction.RING) {
@@ -634,6 +634,18 @@ internal class CallingRuntime(
     }
 
     /** A ring push's call surely won't ring: iOS ends the CallKit call it showed for the push, instead of ringing for nothing. */
+    /** A ring push for another provider's call: iOS ends the call it showed for this push, and only that one. */
+    private fun pushNotOwned(push: CallPush) {
+        if (push.action != CallPushAction.RING) return
+        try {
+            incomingAlerts()?.pushNotOwned(push)
+        } catch (e: Exception) {
+            Log.unexpected("push_alert_failed", mapOf("provider" to push.provider.code, "call_id" to push.callId, "action" to "not_owned"), e) {
+                "Incoming call alert failed for a push of another provider's call: callId=${push.callId}"
+            }
+        }
+    }
+
     private fun pushCantRing(push: CallPush, why: String) {
         if (push.action != CallPushAction.RING) return
         Log.i { "The pushed call can't ring: $why, callId=${push.callId}" }
@@ -749,8 +761,16 @@ internal class CallingRuntime(
     /** Shows the provider's numbers for [call] as [liveCallQuality] until the call ends. */
     private suspend fun followQuality(call: RuntimeCall, providerCall: ProviderCall) = coroutineScope {
         liveQuality.value = null; setLiveStats(null)
-        val following = launch { providerCall.liveQuality.collect { if (active === call) liveQuality.value = it; if (it != null) call.sample(it) } }
-        // The provider's own numbers never stop a call: a fault in them ends only this watcher.
+        // A provider's numbers never stop a call: a fault in them ends only its watcher.
+        val following = launch {
+            try {
+                providerCall.liveQuality.collect { if (active === call) liveQuality.value = it; if (it != null) call.sample(it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.unexpected("live_quality_failed", mapOf("call_id" to call.callId), e) { "The provider's live quality stopped: callId=${call.callId}, problem=$e" }
+            }
+        }
         val followingStats = launch {
             try {
                 providerCall.liveProviderStats.collect { if (active === call) setLiveStats(it) }

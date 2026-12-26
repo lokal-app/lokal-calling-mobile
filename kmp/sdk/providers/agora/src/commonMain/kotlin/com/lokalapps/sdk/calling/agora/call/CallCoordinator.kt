@@ -640,7 +640,10 @@ internal class CallCoordinator(
             else -> {
                 Log.i { "Call push: callId=${signal.callId}, caller=$callerId, ringing once connected" }
                 prunePushes()
-                val remaining = signal.expiresAt - clock.wallMillis()
+                // As a connected phone would: a push a little past its time still rings, as this phone's clock may be fast.
+                // By this phone's clock the ring is over: the clock may be fast, so the push waits for what is left of the allowance.
+                val left = signal.expiresAt - clock.wallMillis()
+                val remaining = if (left > 0) left else left + clockSkewMillis
                 if (remaining <= 0) return@post
                 pushedInvites.remove(signal.callId)
                 if (pushedInvites.size >= MAX_PENDING_PUSHES) {
@@ -715,10 +718,13 @@ internal class CallCoordinator(
     /** The app disconnected: pushes still waiting for the connection don't ring. */
     fun dropPushes() = post { clearPushes() }
 
+    /** How far past its time a waiting ring push may be: what [invite] allows. Before the first connect, the default. */
+    private val clockSkewMillis get() = config?.options?.clockSkewMillis ?: RING_CLOCK_ALLOWANCE_MILLIS
+
     private fun prunePushes() {
         val wall = clock.wallMillis()
         val elapsed = clock.elapsedMillis()
-        pushedInvites.entries.removeAll { (_, entry) -> entry.signal.expiresAt <= wall || entry.deadline <= elapsed }
+        pushedInvites.entries.removeAll { (_, entry) -> entry.signal.expiresAt + clockSkewMillis <= wall || entry.deadline <= elapsed }
     }
 
     private fun clearPushes() {
@@ -730,7 +736,7 @@ internal class CallCoordinator(
     private fun schedulePushExpiry() {
         prunePushes()
         val wait = pushedInvites.values.minOfOrNull {
-            minOf(it.signal.expiresAt - clock.wallMillis(), it.deadline - clock.elapsedMillis())
+            minOf(it.signal.expiresAt + clockSkewMillis - clock.wallMillis(), it.deadline - clock.elapsedMillis())
         } ?: return timers.cancel(TimerKind.PENDING_PUSHES)
         timers.start(TimerKind.PENDING_PUSHES, wait.coerceAtLeast(1))
     }

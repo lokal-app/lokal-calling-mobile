@@ -37,10 +37,11 @@ internal class TimelineRecorder(private val startedAt: Long) {
     fun event(type: CallTimelineEventType, now: Long, route: AudioRoute? = null) {
         when (type) {
             CallTimelineEventType.HELD -> held = true
-            // Nothing arrived while on hold or reconnecting. That is no silence from here on: the wait starts again.
-            CallTimelineEventType.RESUMED -> { held = false; received.restart() }
+            // Nothing went either way while on hold or reconnecting. That is no silence from here on, and no slow
+            // rate: both counts start again.
+            CallTimelineEventType.RESUMED -> { held = false; sent.restart(); received.restart() }
             CallTimelineEventType.RECONNECTING -> reconnecting = true
-            CallTimelineEventType.RECONNECTED -> { reconnecting = false; received.restart() }
+            CallTimelineEventType.RECONNECTED -> { reconnecting = false; sent.restart(); received.restart() }
             else -> Unit
         }
         // A call that flaps for hours keeps its first events, which say how it began.

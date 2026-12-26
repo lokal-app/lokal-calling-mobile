@@ -291,7 +291,7 @@ The call's clock runs from `connectedAtMillis` on the app's own timer. `call_end
 
 ## A summary of each call
 
-`LokalCalling.addCallSummaryListener` gives one summary per finished call, after the call's last event. Send it to your analytics, to compare providers and watch call quality. A summary isn't kept for a later listener, so listen at the top level of `index.ts`.
+`LokalCalling.addCallSummaryListener` gives one summary per finished call, after the call's last event. It waits for that event for two seconds at most, so a summary is never held back for good: match the two by call ID, not by their order. Send it to your analytics, to compare providers and watch call quality. A summary isn't kept for a later listener, so listen at the top level of `index.ts`.
 
 ```ts
 LokalCalling.addCallSummaryListener((summary) => {

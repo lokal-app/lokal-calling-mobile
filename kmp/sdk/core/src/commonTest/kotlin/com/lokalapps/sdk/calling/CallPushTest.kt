@@ -171,7 +171,7 @@ class CallPushTest {
         override fun ringing(call: CallHandle) { heard += "ringing ${call.callId}" }
         override fun ringPushed(push: CallPush, expired: Boolean) { heard += "ring push ${push.callId}, expired=$expired" }
         override fun unreadablePushed() { heard += "unreadable push" }
-        override fun cancelPushed(callId: String, reason: CallEndReason) { heard += "cancel push $callId" }
+        override fun cancelPushed(callId: String, reason: CallEndReason, provider: CallingProvider) { heard += "cancel push $callId" }
         override fun notRinging(callId: String) { heard += "not ringing $callId" }
     }
 

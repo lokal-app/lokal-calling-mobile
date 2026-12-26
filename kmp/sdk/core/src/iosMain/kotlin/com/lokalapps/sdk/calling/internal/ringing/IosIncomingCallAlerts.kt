@@ -5,6 +5,7 @@ import com.lokalapps.sdk.calling.RING_CLOCK_ALLOWANCE_MILLIS
 import com.lokalapps.sdk.calling.Call
 import com.lokalapps.sdk.calling.CallContext
 import com.lokalapps.sdk.calling.CallDirection
+import com.lokalapps.sdk.calling.CallingProvider
 import com.lokalapps.sdk.calling.CallEndReason
 import com.lokalapps.sdk.calling.CallHandle
 import com.lokalapps.sdk.calling.CallPhase
@@ -66,7 +67,8 @@ internal object IosIncomingCallAlerts : IncomingCallAlerts {
     override fun ringing(call: CallHandle) = alerts.ringing(call)
     override fun ringPushed(push: CallPush, expired: Boolean) = alerts.ringPushed(push, expired)
     override fun unreadablePushed() = alerts.unreadablePushed()
-    override fun cancelPushed(callId: String, reason: CallEndReason) = alerts.cancelPushed(callId, reason)
+    override fun cancelPushed(callId: String, reason: CallEndReason, provider: CallingProvider) = alerts.cancelPushed(callId, reason, provider)
+    override fun pushNotOwned(push: CallPush) = alerts.pushNotOwned(push)
     override fun notRinging(callId: String) = alerts.notRinging(callId)
     fun owns(uuid: NSUUID): Boolean = alerts.owns(uuid)
 }
@@ -90,7 +92,8 @@ internal class IosCallAlerts(
      */
     private val declinedEarly = mutableMapOf<String, Job>()
 
-    private class Shown(val callId: String) {
+    /** [provider] is the provider whose push showed the call, or null for a call that rang with no push. */
+    private class Shown(val callId: String, val provider: CallingProvider? = null) {
         /** Null while a pushed call waits for its call to ring. */
         var call: CallHandle? = null
         /** CallKit's Answer took the call, so CallKit keeps it until it ends. */
@@ -185,15 +188,17 @@ internal class IosCallAlerts(
                 Log.i { "CallKit already shows the pushed call; reported it again: callId=${push.callId}, error=${error?.localizedDescription}" }
             }
         }
+        // The call rings already, as another provider's: this push isn't its push, and must not join it.
+        val ringing = ringingCalls[push.callId]
+        if (ringing != null && ringing.context.call.provider != push.provider) return placeholder("a push for another provider's call, callId=${push.callId}")
         val uuid = NSUUID()
-        val entry = Shown(push.callId)
+        val entry = Shown(push.callId, push.provider)
         report(uuid, entry, callerOf(CallContext(push.callId, Call(push.provider, push.providerData), CallDirection.INCOMING, push.metadata), push).name) {
             // iOS still requires the call to be shown; it goes again at once.
             if (expired) endPushed(uuid, CXCallEndedReasonUnanswered, "the call already stopped ringing")
         }
         if (expired) return
-        val call = ringingCalls[push.callId]
-        if (call != null) return attach(uuid, entry, call)
+        if (ringing != null) return attach(uuid, entry, ringing)
         val left = (push.expiresAt ?: 0) - (NSDate().timeIntervalSince1970 * 1000).toLong()
         // By this phone's clock the ring is over, yet it was let through: the clock is fast. The allowance is the wait.
         val waitMillis = (if (left > 0) left else left + RING_CLOCK_ALLOWANCE_MILLIS).coerceIn(0, MAX_PUSH_WAIT_MILLIS)
@@ -221,10 +226,17 @@ internal class IosCallAlerts(
         }
     }
 
-    override fun cancelPushed(callId: String, reason: CallEndReason) = onMain {
+    override fun cancelPushed(callId: String, reason: CallEndReason, provider: CallingProvider) = onMain {
         shownFor(callId)?.let { (uuid, entry) ->
-            // A call that rang is ended through its own state, which follow() reports.
-            if (entry.call == null) endPushed(NSUUID(uuid), endedReason(CallStatus.Ended(reason)), "a cancel push came, $reason")
+            // A call that rang is ended through its own state, which follow() reports. One shown for another
+            // provider's push isn't this cancel's call.
+            if (entry.call == null && entry.provider == provider) endPushed(NSUUID(uuid), endedReason(CallStatus.Ended(reason)), "a cancel push came, $reason")
+        }
+    }
+
+    override fun pushNotOwned(push: CallPush) = onMain {
+        shownFor(push.callId)?.let { (uuid, entry) ->
+            if (entry.call == null && entry.provider == push.provider) endPushed(NSUUID(uuid), CXCallEndedReasonFailed, "its call ID is another provider's")
         }
     }
 

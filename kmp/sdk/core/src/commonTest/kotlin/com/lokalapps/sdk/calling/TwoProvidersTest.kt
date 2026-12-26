@@ -37,6 +37,8 @@ class TwoProvidersTest : CallingRuntimeTestBase() {
         override fun ringing(call: CallHandle) { heard += "ringing ${call.callId}" }
         override fun ringPushed(push: CallPush, expired: Boolean) { heard += "ring push ${push.callId}" }
         override fun notRinging(callId: String) { heard += "not ringing $callId" }
+        override fun cancelPushed(callId: String, reason: CallEndReason, provider: CallingProvider) { heard += "cancel push $callId over ${provider.code}" }
+        override fun pushNotOwned(push: CallPush) { heard += "push not owned ${push.callId} over ${push.provider.code}" }
     }
 
     private class Two internal constructor(
@@ -272,8 +274,8 @@ class TwoProvidersTest : CallingRuntimeTestBase() {
         t.runtime.handlePush(ringPush(CallingProvider.STREAM, "same").toData()); runCurrent()
         assertTrue(t.stream.pushes.isEmpty())
         assertTrue(t.agora.pushes.isEmpty())
-        // The ringing call is left alone.
-        assertEquals(listOf("ringing same", "ring push same"), t.alerts.heard)
+        // The ringing call is left alone. The platform hears whose push it was, to end only what it showed for it.
+        assertEquals(listOf("ringing same", "ring push same", "push not owned same over stream"), t.alerts.heard)
         assertEquals(CallPhase.INCOMING, assertNotNull(t.runtime.currentCall.value).phase)
     }
 

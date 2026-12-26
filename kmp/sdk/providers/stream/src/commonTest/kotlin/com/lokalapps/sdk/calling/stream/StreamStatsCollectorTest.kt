@@ -206,6 +206,15 @@ class StreamStatsCollectorTest {
         assertEquals(CallMeasure(2.0, 4.0, 0.0), assertNotNull(stats.finish(20_000)).quality.downlinkLossPercent)
     }
 
+    @Test fun aLostCountThatStepsBackAndRisesAgainIsCountedOnce() {
+        val stats = StreamStatsCollector()
+        stats.add(StreamStats.Sample(packetsLost = 10, packetsReceived = 90), 10_000)
+        stats.add(StreamStats.Sample(packetsLost = 9, packetsReceived = 91), 20_000)
+        stats.add(StreamStats.Sample(packetsLost = 10, packetsReceived = 100), 30_000)
+        // 10 lost of 110, not 11 of 111.
+        assertEquals(10 * 100.0 / 110, assertNotNull(assertNotNull(stats.finish(30_000)).quality.downlinkLossPercent).average, 0.0001)
+    }
+
     @Test fun aReportThatSaysNothingCameMeansNoSoundArrived() {
         val stats = StreamStatsCollector()
         stats.add(StreamStats.Sample(bytesSent = 0, bytesReceived = 0, packetsReceived = 0), 100)

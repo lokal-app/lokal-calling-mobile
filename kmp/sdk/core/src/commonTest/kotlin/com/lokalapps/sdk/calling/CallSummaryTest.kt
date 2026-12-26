@@ -474,6 +474,18 @@ class CallSummaryTest : CallingRuntimeTestBase() {
         assertTrue(heard.single().timeline.events.none { it.type == CallTimelineEventType.NO_AUDIO_ARRIVING })
     }
 
+    @Test fun theSendRateAfterAHoldOrAReconnectLeavesTheGapOut() {
+        val recorder = TimelineRecorder(startedAt = 0)
+        recorder.sample(CallQuality(bytesSent = 1_000), now = 0)
+        recorder.event(CallTimelineEventType.HELD, 3_000); recorder.event(CallTimelineEventType.RESUMED, 13_000)
+        // The first count after the hold is only what to compare with: a rate from it would spread over the hold.
+        recorder.sample(CallQuality(bytesSent = 9_000), now = 14_000)
+        recorder.sample(CallQuality(bytesSent = 11_000), now = 19_000)
+        recorder.event(CallTimelineEventType.RECONNECTING, 20_000); recorder.event(CallTimelineEventType.RECONNECTED, 30_000)
+        recorder.sample(CallQuality(bytesSent = 12_000), now = 31_000)
+        assertEquals(listOf(null, null, 3.2, null), recorder.timeline().samples.map { it.sendKbps })
+    }
+
     @Test fun aRateAfterAHoldCountsOnlyWhatCameAfterIt() {
         val rate = ByteRate()
         rate.at(1_000, 0); assertEquals(16.0, rate.at(5_000, 2_000))

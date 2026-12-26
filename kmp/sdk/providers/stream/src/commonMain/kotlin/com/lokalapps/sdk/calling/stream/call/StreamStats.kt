@@ -142,7 +142,8 @@ internal class StreamStatsCollector(private val guard: CallStatsGuard = CallStat
             val arrived = got - receivedBefore
             lostInAll += lost; receivedInAll += arrived
             if (lost + arrived > 0) (lost * 100.0 / (lost + arrived)).let { latestDownlink = it; worstDownlink = maxOf(worstDownlink ?: it, it) }
-            receivedBefore = got; lostBefore = lostNow
+            // The highest count stays what to compare with, so a count that steps back and rises again adds nothing twice.
+            receivedBefore = got; lostBefore = maxOf(lostBefore, lostNow)
         }
         // Both come from the server's report on this phone's sound, and its last one stays in place while nothing is sent.
         if (!silenced) {
