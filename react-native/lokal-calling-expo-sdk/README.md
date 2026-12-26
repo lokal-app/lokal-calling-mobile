@@ -265,6 +265,9 @@ React hooks over the listeners above. Each one subscribes while the component is
 | `useCaller(call)` | Who is calling: the name and photo, which can change while it rings. Null without a call. |
 | `useConnections()` | Every provider's login status. |
 | `useCallingEvents(listener)` | Calls `listener` with each event. |
+| `useLiveCallQuality()` | The numbers so far of the call in progress, as `liveCallQuality()`. Null with no call. |
+| `useLiveProviderStats()` | The provider's own numbers so far of the call in progress, as `liveProviderStats()`. Null with no call. |
+| `useCallSummaries(listener)` | Calls `listener` with each finished call's summary. |
 | `useOpenedForCall(listener)` | Android: calls `listener(call)` when the call notification opened the app, also for the start by a push (`addOpenedForCallListener`). Use it in a component that stays mounted. |
 
 ```tsx
@@ -285,6 +288,26 @@ function CallScreen() {
 ```
 
 The call's clock runs from `connectedAtMillis` on the app's own timer. `call_ended` and `call_failed` give the final `durationSeconds`.
+
+## A summary of each call
+
+`LokalCalling.addCallSummaryListener` gives one summary per finished call, after the call's last event. Send it to your analytics, to compare providers and watch call quality. A summary isn't kept for a later listener, so listen at the top level of `index.ts`.
+
+```ts
+LokalCalling.addCallSummaryListener((summary) => {
+  analytics.send('call_summary', summary);
+});
+```
+
+The summary has snake_case keys and can go to your backend as it is. The Kotlin SDK writes it (`CallSummary.toJson()`), so it is the same on Android, iOS and React Native. A value the call did not measure is null.
+
+- **The call:** `call_id`, `provider`, `direction`, `connected`, `duration_seconds`, `end_reason`, `ended_in`, `error`, `from_push`, and its start and end times.
+- **Its timings and counts:** time to ring and to connect, how long it rang, reconnects, mutes, holds and audio route changes.
+- **`quality`:** talk time, whether the other person's sound arrived, packet loss, round trip, bitrate, bytes and the network grade. Its `notes` say how a number was measured where that matters.
+- **`provider_stats`:** the provider's own numbers. Their keys differ by provider: the Agora and Stream guides list them.
+- **`timeline`:** the call's events, and a sample of its numbers every five seconds. The events include the unusual moments, each with its time: `HIGH_LOSS`, `HIGH_DELAY`, `POOR_NETWORK`, `NO_AUDIO_ARRIVING` and `SLOW_CONNECT`, and the event that ends each stretch.
+
+`LokalCalling.liveCallQuality()` gives the same `quality` so far, during the call, and `addLiveCallQualityListener` hears its changes. `useLiveCallQuality()` is the hook. `LokalCalling.liveProviderStats()` gives the provider's own numbers so far, what `provider_stats` will hold, with `addLiveProviderStatsListener` and `useLiveProviderStats()`. The [Calls guide](../../kmp/sdk/docs/calls.md#a-summary-of-each-call) says what each field means.
 
 ## Permissions and audio
 

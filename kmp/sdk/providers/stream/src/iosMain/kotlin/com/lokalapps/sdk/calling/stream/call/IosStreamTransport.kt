@@ -5,6 +5,7 @@ import com.lokalapps.sdk.calling.AudioRoute
 import com.lokalapps.sdk.calling.CallingError
 import com.lokalapps.sdk.calling.CallingErrorCode
 import com.lokalapps.sdk.calling.CommandResult
+import com.lokalapps.sdk.calling.NetworkQuality
 import com.lokalapps.sdk.calling.stream.common.*
 import com.lokalapps.sdk.calling.stream.shim.LKStreamBridgeListenerProtocol
 import com.lokalapps.sdk.calling.stream.shim.LKStreamBridgeProtocol
@@ -53,13 +54,14 @@ internal class IosStreamTransport : StreamTransport {
     }
 
     private inner class Listener(private val events: StreamTransportEvents) : NSObject(), LKStreamBridgeListenerProtocol {
-        override fun onConnectionState(state: String, error: String?) {
-            Log.d { "Stream connection: $state${error?.let { ", $it" }.orEmpty()}" }
+        override fun onConnectionState(state: String, error: String?, code: String?, detail: String?) {
+            // The whole error goes to the log. The app's error has Stream's own short message and code, as on Android.
+            Log.d { "Stream connection: $state${error?.let { ", $it" }.orEmpty()}${code?.let { ", code=$it" }.orEmpty()}${detail?.let { ", detail=$it" }.orEmpty()}" }
             when (state) {
                 "connected" -> events.onConnected()
                 "reconnecting" -> events.onReconnecting()
                 // The shim found a token error in Stream's own error.
-                "unauthorized" -> events.onDisconnected(streamTokenRefused(error))
+                "unauthorized" -> events.onDisconnected(streamTokenRefused(error, code))
                 else -> events.onDisconnected(CallingError(CallingErrorCode.PROVIDER_FAILURE, "Stream did not connect" + (error?.let { ": $it" } ?: ".")))
             }
         }
@@ -87,6 +89,26 @@ internal class IosStreamTransport : StreamTransport {
             "reconnecting" -> events.onCallReconnecting(callId)
             "connected" -> events.onCallReconnected(callId)
             else -> events.onCallFailed(callId, CallingError(CallingErrorCode.CONNECTION_LOST, "Audio connection lost."))
+        }
+
+        override fun onSpeakingWithCallId(callId: String, local: Boolean, speaking: Boolean) =
+            events.onCallStats(callId, StreamStats.Speaking(local, speaking))
+        override fun onNetworkQualityWithCallId(callId: String, quality: String) {
+            val grade = when (quality) {
+                "poor" -> NetworkQuality.POOR
+                "good" -> NetworkQuality.GOOD
+                "excellent" -> NetworkQuality.EXCELLENT
+                else -> return
+            }
+            events.onCallStats(callId, StreamStats.Network(grade))
+        }
+        override fun onStatsWithCallId(callId: String, json: String) {
+            // The numbers are for reading later: a report that can't be read is left out, and the call goes on.
+            try {
+                streamStatsOf(readCustom(json, callId)).forEach { events.onCallStats(callId, it) }
+            } catch (e: Exception) {
+                reportUnexpected("stats_not_read", mapOf("call_id" to callId), e) { "Stream's call numbers could not be read: callId=$callId, problem=$e" }
+            }
         }
 
         override fun onTokenNeeded(answer: ((String?) -> Unit)?) {

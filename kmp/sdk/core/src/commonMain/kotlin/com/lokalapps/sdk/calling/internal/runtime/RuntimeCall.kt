@@ -44,6 +44,14 @@ internal class RuntimeCall(
     /** Checks microphone permission before answering, asking the user if it's missing. */
     private val allowMicrophone: suspend (RuntimeCall) -> PermissionState = { PermissionState.GRANTED },
     startOnSpeaker: Boolean = false,
+    /** Milliseconds on a clock that never jumps, for the call's [CallSummary]. */
+    private val elapsedMillis: () -> Long = { 0 },
+    /** The phone's own clock, in milliseconds since 1970, for the summary's start and end. */
+    private val wallMillis: () -> Long = { 0 },
+    /** When an incoming call's ring push arrived, by [elapsedMillis], or null with no push before the call. */
+    private var pushedAt: Long? = null,
+    /** Gets the call's summary once, after its last event. */
+    private val onSummary: (CallSummary) -> Unit = {},
     caller: Caller = Caller(),
     /** How the invitation asked to show the caller. A later ring push's name and photo come before it. */
     val invited: Caller = Caller(),
@@ -83,6 +91,25 @@ internal class RuntimeCall(
     private var connectedAnnounced = false
     /** Whether the call ever reached IN_CALL. */
     val connected get() = connectedAnnounced
+    // Times for the summary, by [elapsedMillis]. A call starts when call() is made, or when it rings here.
+    private val startedAt = elapsedMillis()
+    private var rangAt: Long? = null
+    private var answeredAt: Long? = null
+    private var connectedAt: Long? = null
+    private val startedAtWall = wallMillis()
+    /** When an outgoing call was answered, or an incoming one stopped ringing here without [accept]. */
+    private var ringEndedAt: Long? = null
+    /** The step the call was at when it finished. */
+    private var endedIn = firstPhase
+    private val reconnects = Spans()
+    private val mutes = Spans()
+    private val holds = Spans()
+    /** The provider's last audio route, or null before it gave one. */
+    private var lastRoute: AudioRoute? = null
+    private var routeChanges = 0
+    // An incoming call rings here from its start.
+    private val timeline = TimelineRecorder(startedAt).also { if (context.direction == CallDirection.INCOMING) it.event(CallTimelineEventType.RINGING, startedAt) }
+
     private val commands = Mutex()
     private val confined = scope.coroutineContext.minusKey(Job)
 
@@ -97,9 +124,16 @@ internal class RuntimeCall(
         override suspend fun select(route: AudioRoute) = command("audio route $route") { it.selectAudioRoute(route) }
     }
 
+    /** The call's ring push arrived at [at], and is handled only now, after the call rang. A push that came after the ring isn't what rang it. */
+    fun pushArrived(at: Long) { if (isIncoming && pushedAt == null && at <= startedAt) pushedAt = at }
+
     override suspend fun accept(): CommandResult {
         if (waitingForCheck) return invalid()
-        if (ringing) withContext(confined) { onRingHandled(this@RuntimeCall) }
+        if (ringing) withContext(confined) {
+            // Still ringing: the provider may have answered by itself while this waited for its turn.
+            if (answeredAt == null && ringing) elapsedMillis().let { answeredAt = it; timeline.event(CallTimelineEventType.ANSWERED, it) }
+            onRingHandled(this@RuntimeCall)
+        }
         if (ringing) allowMicrophone(this).let { if (it != PermissionState.GRANTED) return withContext(confined) { declineWithoutMicrophone(it) } }
         if (ringing && waitsForCheck(this)) return withContext(confined) { waitForCheck() }
         // In the SDK's scope, not the caller's: the provider may answer although the caller was cancelled while it
@@ -206,14 +240,53 @@ internal class RuntimeCall(
             audioDevices = snapshot.audioDevices.ifEmpty { BUILT_IN_DEVICES },
         )
 
+        val now = elapsedMillis()
+        val wasReconnecting = reconnects.on; val wasMuted = mutes.on; val wasHeld = holds.on
+        reconnects.set(snapshot.phase == CallPhase.RECONNECTING, now)
+        if (reconnects.on != wasReconnecting) timeline.event(if (wasReconnecting) CallTimelineEventType.RECONNECTED else CallTimelineEventType.RECONNECTING, now)
+        // Only once the two phones are in the call: before that, a provider may still be finding the real route.
+        if (connectedAt != null && lastRoute != null && lastRoute != snapshot.audioRoute) {
+            routeChanges++
+            timeline.event(CallTimelineEventType.AUDIO_ROUTE_CHANGED, now, snapshot.audioRoute)
+        }
+        lastRoute = snapshot.audioRoute
         if (wasPreparing && snapshot.phase != CallPhase.PREPARING) {
+            rangAt = now
+            timeline.event(CallTimelineEventType.RINGING, now)
             Log.i { "Ringing the other phone: $about" }
             notify(CallingEvent.OutgoingCall(this))
         }
         if (snapshot.phase == CallPhase.IN_CALL && !connectedAnnounced) {
             connectedAnnounced = true
+            connectedAt = now
+            timeline.event(CallTimelineEventType.CONNECTED, now)
+            // From the answer, where this phone saw one. The time the other person took to answer is no fault.
+            (answeredAt ?: ringEndedAt)?.let { answered ->
+                if (now - answered >= TimelineRecorder.SLOW_CONNECT_MILLIS) timeline.unusual(CallTimelineEventType.SLOW_CONNECT, now, (now - answered).toDouble())
+            }
             Log.i { "Call connected: $about" }
             notify(CallingEvent.CallConnected(this))
+        }
+        // The ring is over once the call moves on: the other phone answered, or this one did without accept().
+        val stillRinging = if (isIncoming) snapshot.phase == CallPhase.INCOMING else snapshot.phase == CallPhase.PREPARING || snapshot.phase == CallPhase.OUTGOING
+        if (!stillRinging && ringEndedAt == null) ringEndedAt = now
+        // Mute and hold count only once the two phones are in the call.
+        mutes.set(connectedAt != null && snapshot.microphoneMuted, now)
+        holds.set(connectedAt != null && snapshot.onHold, now)
+        if (mutes.on != wasMuted) timeline.event(if (wasMuted) CallTimelineEventType.UNMUTED else CallTimelineEventType.MUTED, now)
+        if (holds.on != wasHeld) timeline.event(if (wasHeld) CallTimelineEventType.RESUMED else CallTimelineEventType.HELD, now)
+    }
+
+    /** Takes the provider's numbers so far as a sample for the summary's timeline, once the two phones are in the call. */
+    fun sample(quality: CallQuality) {
+        if (connectedAt == null || completed) return
+        // The timeline is for reading later: a fault in it is reported and never reaches the call.
+        try {
+            timeline.sample(quality, elapsedMillis())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.unexpected("timeline_sample_failed", mapOf("call_id" to callId), e) { "A timeline sample was left out: callId=$callId, problem=$e" }
         }
     }
 
@@ -223,17 +296,55 @@ internal class RuntimeCall(
         if (!finish(CallStatus.Ended(reason))) return
         Log.i { "Call ended: $about, reason=$reason, duration=${durationSeconds}s" }
         notify(CallingEvent.CallEnded(this, reason, durationSeconds))
+        summarize(reason, null, durationSeconds)
     }
 
     fun fail(error: CallingError, durationSeconds: Int = 0) {
         if (!finish(CallStatus.Failed(error))) return
         Log.w { "Call failed: $about, error=$error, duration=${durationSeconds}s" }
         notify(CallingEvent.CallFailed(this, error, durationSeconds))
+        summarize(null, error, durationSeconds)
+    }
+
+    /** Sends the finished call's summary: its provider, its times, and how it ended. */
+    private fun summarize(reason: CallEndReason?, error: CallingError?, durationSeconds: Int) {
+        // A call that ended while reconnecting, muted or on hold was so until now.
+        val now = elapsedMillis()
+        reconnects.stop(now); mutes.stop(now); holds.stop(now)
+        // An incoming call is answered through accept(). One a provider answers by itself counts from when it stopped ringing.
+        val connectFrom = if (isIncoming) answeredAt ?: ringEndedAt else startedAt
+        // An incoming call rings from its start. An unanswered ring lasted until now.
+        val rangFrom = if (isIncoming) startedAt else rangAt
+        val rangUntil = listOfNotNull(answeredAt, ringEndedAt).minOrNull() ?: now
+        // The summary is for reading later: a fault in it is reported, and the call still ends as it should.
+        try {
+            onSummary(CallSummary(
+                callId, provider, context.direction,
+                timeToRingMillis = if (isIncoming) pushedAt?.let { startedAt - it } else rangAt?.let { it - startedAt },
+                timeToConnectMillis = connectedAt?.let { connected -> connectFrom?.let { connected - it } },
+                reconnectCount = reconnects.count, reconnectMillis = reconnects.millis, durationSeconds = durationSeconds,
+                endReason = reason, error = error,
+                ringMillis = rangFrom?.let { rangUntil - it },
+                endedIn = endedIn,
+                muteCount = mutes.count, mutedMillis = mutes.millis, holdCount = holds.count, heldMillis = holds.millis,
+                audioRoute = lastRoute ?: state.value.audioRoute, audioRouteChanges = routeChanges,
+                longestReconnectMillis = reconnects.longest,
+                fromPush = pushedAt != null,
+                startedAtEpochMillis = startedAtWall, endedAtEpochMillis = wallMillis(),
+                quality = providerCall?.quality, providerStats = providerCall?.providerStats,
+                timeline = timeline.timeline(),
+            ))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.unexpected("call_summary_failed", mapOf("call_id" to callId), e) { "The call's summary was not sent: callId=$callId, problem=$e" }
+        }
     }
 
     /** Records the outcome once; returns false if the call had already finished. */
     private fun finish(status: CallStatus): Boolean {
         if (completed) return false
+        (mutableState.value.status as? CallStatus.Ongoing)?.let { endedIn = it.phase }
         mutableState.value = mutableState.value.copy(status = status, systemIncomingCallVisible = false)
         onFinished(this)
         return true
@@ -317,3 +428,29 @@ internal class RuntimeCall(
 
 /** What every phone has, offered until the provider lists the real devices. */
 private val BUILT_IN_DEVICES = listOf(AudioDevice(AudioRoute.EARPIECE), AudioDevice(AudioRoute.SPEAKER))
+
+/** Counts the times something was on, such as the microphone being muted, with how long in all and the longest time. */
+private class Spans {
+    var count = 0
+        private set
+    var millis = 0L
+        private set
+    var longest = 0L
+        private set
+    private var since: Long? = null
+    val on get() = since != null
+
+    /** Whether it is [on] at [now]. Turning on counts once, until it is off again. */
+    fun set(on: Boolean, now: Long) {
+        if (!on) return stop(now)
+        if (since == null) { count++; since = now }
+    }
+
+    /** It is off at [now], if it was on. */
+    fun stop(now: Long) {
+        val from = since ?: return
+        since = null
+        millis += now - from
+        if (now - from > longest) longest = now - from
+    }
+}

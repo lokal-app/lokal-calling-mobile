@@ -1,5 +1,6 @@
 package com.lokalapps.sdk.calling.agora.call
 
+import kotlinx.serialization.json.jsonPrimitive
 import com.lokalapps.sdk.calling.agora.*
 import com.lokalapps.sdk.calling.agora.signaling.*
 import com.lokalapps.sdk.calling.agora.media.*
@@ -428,5 +429,42 @@ class CallCoordinatorMediaTest : CallCoordinatorTestBase() {
         assertIs<CommandResult.Accepted>(s.accept("incoming")); runCurrent()
         b.events.onLocalJoined("incoming"); runCurrent()
         assertTrue(b.routes.isEmpty())
+    }
+
+    @Test fun aFinishedCallCarriesWhatAgoraReported() = runTest {
+        val (s, b) = ready(); val id = accepted(s, b)
+        b.events.onLocalJoined(id); b.events.onRemoteJoined(id, "1002"); runCurrent()
+        b.events.onAudioStats(id, AudioStats.AgoraCallId("agora-1"))
+        b.events.onAudioStats(id, AudioStats.RemoteAudioPlaying)
+        b.events.onAudioStats(id, AudioStats.Speaking(local = true, millis = 200))
+        b.events.onAudioStats(id, AudioStats.Speaking(local = false, millis = 200))
+        // Another call's report is dropped.
+        b.events.onAudioStats("old-call", AudioStats.Speaking(local = false, millis = 200)); runCurrent()
+        // Muted, this phone's user doesn't count as speaking. The other person still does.
+        s.setMicrophoneMuted(id, true)
+        b.events.onAudioStats(id, AudioStats.Speaking(local = true, millis = 200))
+        b.events.onAudioStats(id, AudioStats.Speaking(local = false, millis = 200)); runCurrent()
+        s.hangup(id)
+        val stats = assertNotNull(assertIs<SessionCallState.Ended>(s.callState.value).stats)
+        assertEquals(200, stats.quality.localTalkMillis)
+        assertEquals(400, stats.quality.remoteTalkMillis)
+        assertEquals(true, stats.quality.remoteAudioReceived)
+        assertEquals("agora-1", stats.providerStats?.get("agora_call_id")?.jsonPrimitive?.content)
+    }
+
+    @Test fun eachCallStartsItsNumbersAfresh() = runTest {
+        val (s, b) = ready(); val first = accepted(s, b)
+        b.events.onAudioStats(first, AudioStats.Speaking(local = false, millis = 200)); runCurrent()
+        s.hangup(first)
+        val second = accepted(s, b)
+        b.events.onAudioStats(second, AudioStats.RemoteAudioPlaying); runCurrent()
+        s.hangup(second)
+        assertEquals(0, assertNotNull(assertIs<SessionCallState.Ended>(s.callState.value).stats).quality.remoteTalkMillis)
+    }
+
+    @Test fun aCallAgoraReportedNothingAboutHasNoNumbers() = runTest {
+        val (s, b) = ready(); val id = accepted(s, b)
+        s.hangup(id)
+        assertNull(assertIs<SessionCallState.Ended>(s.callState.value).stats)
     }
 }

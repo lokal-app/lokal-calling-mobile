@@ -5,6 +5,8 @@ import kotlinx.serialization.json.Json
 import com.lokalapps.sdk.calling.CallPush
 import com.lokalapps.sdk.calling.*
 import com.lokalapps.sdk.calling.stream.call.StreamCallingHandler
+import com.lokalapps.sdk.calling.stream.call.StreamStats
+import kotlinx.serialization.json.jsonPrimitive
 import com.lokalapps.sdk.calling.stream.common.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -77,6 +79,59 @@ class StreamCallingHandlerTest {
         f.stream.events.onRing(ring("call-5")); runCurrent()
         assertEquals(emptyList(), f.incoming)
         assertEquals(StreamCallRef("default", "call-5") to StreamRejectReason.BUSY, f.stream.rejects.single())
+    }
+
+    @Test fun whenCallsCrossAndTheirsHasTheSmallerIdOursIsCancelledAndTheirsRings() = streamTest { f ->
+        // Once with the ring request still out (PREPARING), once after it returned (OUTGOING).
+        for ((index, waiting) in listOf(true, false).withIndex()) {
+            f.stream.ringGate = if (waiting) CompletableDeferred() else null
+            val sentBefore = f.stream.rejects.size
+            val ours = f.handler.startCall("call-b$index", callData); runCurrent()
+            assertEquals(if (waiting) CallPhase.PREPARING else CallPhase.OUTGOING, assertIs<ProviderCallState.Ongoing>(ours.state.value).phase)
+            f.stream.events.onRing(ring("call-a$index")); runCurrent()
+            assertEquals(CallEndReason.CANCELLED, assertIs<ProviderCallState.Ended>(ours.state.value).reason)
+            // Our ring is withdrawn, and theirs isn't answered busy.
+            assertEquals(listOf(StreamCallRef("default", "call-b$index") to StreamRejectReason.CANCEL), f.stream.rejects.drop(sentBefore))
+            val theirs = f.incoming[index]
+            assertEquals("call-a$index", theirs.context.callId)
+            assertEquals(CallPhase.INCOMING, assertIs<ProviderCallState.Ongoing>(theirs.state.value).phase)
+            // The other phone answers our cancelled call busy. That comes too late to change anything.
+            f.stream.events.onRejected("call-b$index", StreamRejectReason.BUSY); runCurrent()
+            assertEquals(CallEndReason.CANCELLED, assertIs<ProviderCallState.Ended>(ours.state.value).reason)
+            assertIs<CommandResult.Accepted>(theirs.reject()); runCurrent()
+        }
+    }
+
+    @Test fun whenCallsCrossAndOursHasTheSmallerIdTheirsIsAnsweredBusyAndOursGoesOn() = streamTest { f ->
+        val ours = f.handler.startCall("call-a", callData); runCurrent()
+        f.stream.events.onRing(ring("call-b")); runCurrent()
+        assertEquals(emptyList(), f.incoming)
+        assertEquals(StreamCallRef("default", "call-b") to StreamRejectReason.BUSY, f.stream.rejects.single())
+        assertEquals(CallPhase.OUTGOING, assertIs<ProviderCallState.Ongoing>(ours.state.value).phase)
+    }
+
+    @Test fun aCrossedRingThatIsRefusedLeavesOurCallAlone() = streamTest { f ->
+        val ours = f.handler.startCall("call-b", callData); runCurrent()
+        // Theirs has the smaller ID, but its call data can't be read.
+        val custom = buildJsonObject { put("call_type", "video"); put("metadata", 123) }
+        f.stream.events.onRing(StreamInvitation(StreamCallRef("default", "call-a"), "1002", custom)); runCurrent()
+        assertEquals(emptyList(), f.incoming)
+        assertEquals(listOf(StreamCallRef("default", "call-a") to StreamRejectReason.DECLINE), f.stream.rejects)
+        assertEquals(CallPhase.OUTGOING, assertIs<ProviderCallState.Ongoing>(ours.state.value).phase)
+    }
+
+    @Test fun aSmallerIdOnlyWinsOverARingingCallToTheSameUser() = streamTest { f ->
+        // A ring from someone else.
+        val ours = f.handler.startCall("call-m", callData); runCurrent()
+        val other = StreamInvitation(StreamCallRef("default", "call-a"), "1003", StreamPayloadReader.write(StreamCallCustom.serializer(), StreamCallCustom()))
+        f.stream.events.onRing(other); runCurrent()
+        assertEquals(StreamCallRef("default", "call-a") to StreamRejectReason.BUSY, f.stream.rejects.single())
+        // A ring from the same user, after they answered our call.
+        f.stream.events.onAccepted("call-m"); runCurrent()
+        f.stream.events.onRing(ring("call-b")); runCurrent()
+        assertEquals(StreamCallRef("default", "call-b") to StreamRejectReason.BUSY, f.stream.rejects.last())
+        assertEquals(emptyList(), f.incoming)
+        assertEquals(CallPhase.CONNECTING, assertIs<ProviderCallState.Ongoing>(ours.state.value).phase)
     }
 
     @Test fun aRingAnsweredOnAnotherDeviceStopsHereAndSendsNothing() = streamTest { f ->
@@ -161,6 +216,48 @@ class StreamCallingHandlerTest {
     }
 
     /** A call this phone made, answered and connected on both phones. */
+    @Test fun aFinishedCallCarriesWhatStreamReported() = streamTest { f ->
+        val call = connectedCall(f, "call-stats")
+        assertNull(call.quality)
+        f.stream.events.onCallStats("call-stats", StreamStats.Network(NetworkQuality.GOOD))
+        f.stream.events.onCallStats("call-stats", StreamStats.Server("sfu-made-up.example", "session-1"))
+        f.stream.events.onCallStats("call-stats", StreamStats.Sample(bytesSent = 4_000, bytesReceived = 6_000, packetsLost = 0, packetsReceived = 50))
+        // Another call's report is dropped.
+        f.stream.events.onCallStats("other", StreamStats.Network(NetworkQuality.POOR))
+        // The numbers so far, during the call.
+        assertEquals(6_000, assertNotNull(call.liveQuality.value).bytesReceived)
+        assertEquals(NetworkQuality.GOOD, call.liveQuality.value?.worstNetworkQuality)
+        // Stream's own numbers so far come with them.
+        assertEquals("session-1", assertNotNull(call.liveProviderStats.value)["session_id"]?.jsonPrimitive?.content)
+        call.hangup(); runCurrent()
+        assertNull(call.liveQuality.value)
+        assertNull(call.liveProviderStats.value)
+        val quality = assertNotNull(call.quality)
+        assertEquals(NetworkQuality.GOOD, quality.worstNetworkQuality)
+        assertEquals(6_000, quality.bytesReceived)
+        assertEquals(true, quality.remoteAudioReceived)
+        assertEquals("session-1", call.providerStats?.get("session_id")?.jsonPrimitive?.content)
+    }
+
+    @Test fun aCallStreamReportedNothingAboutHasNoNumbers() = streamTest { f ->
+        val call = connectedCall(f, "call-quiet")
+        call.hangup(); runCurrent()
+        assertNull(call.quality); assertNull(call.providerStats)
+    }
+
+    @Test fun aShutdownDuringACallKeepsItsNumbers() = runTest {
+        val stream = RecordingTransport()
+        val handler = StreamCallingHandler({ stream }, backgroundScope)
+        assertIs<CommandResult.Accepted>(handler.connect(connectData, { null }, CallingSettings()))
+        val call = handler.startCall("call-shut", callData); runCurrent()
+        stream.events.onAccepted("call-shut"); runCurrent()
+        stream.events.onRemoteJoined("call-shut"); runCurrent()
+        stream.events.onCallStats("call-shut", StreamStats.Network(NetworkQuality.EXCELLENT))
+        handler.dispose(); runCurrent()
+        assertIs<ProviderCallState.Ended>(call.state.value)
+        assertEquals(NetworkQuality.EXCELLENT, assertNotNull(call.quality).worstNetworkQuality)
+    }
+
     private fun TestScope.connectedCall(f: Fixture, callId: String): ProviderCall {
         val call = f.handler.startCall(callId, callData); runCurrent()
         f.stream.events.onAccepted(callId); runCurrent()
@@ -469,6 +566,10 @@ class StreamCallingHandlerTest {
         f.stream.refusesMute = true
         joining.complete(Unit); runCurrent()
         assertEquals(false, assertIs<ProviderCallState.Ongoing>(call.state.value).microphoneMuted)
+        // The numbers follow: this phone's speech counts, since it isn't muted.
+        f.stream.events.onConnected(); runCurrent()
+        f.stream.events.onCallStats("call-52", StreamStats.Speaking(local = true, speaking = true)); runCurrent()
+        assertEquals(true, assertNotNull(call.liveQuality.value).localSpeaking)
     }
 
     @Test fun noCallStartsWhileADisconnectIsClosingTheConnection() = streamTest { f ->

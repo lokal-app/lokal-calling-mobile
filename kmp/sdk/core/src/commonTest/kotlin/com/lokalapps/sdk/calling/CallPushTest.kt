@@ -112,16 +112,30 @@ class CallPushTest {
         val log = RecordingLogger().also { Log.setLogger(it) }
         try {
             val (runtime, provider) = setup()
-            assertTrue(runtime.handlePush(ring.copy(expiresAt = now - 4_000).toData())); runCurrent()
+            // Over by more than a wrong clock would explain.
+            assertTrue(runtime.handlePush(ring.copy(expiresAt = now - 64_000).toData())); runCurrent()
             assertTrue(provider.pushes.isEmpty())
             // A missed call: how late it came tells a slow push from a wrong clock.
             val report = log.entries.single { it.level == RecordingLogger.Level.NON_FATAL }
             assertEquals("ring_push_expired", report.extras["event"])
             assertEquals("call-1", report.extras["call_id"])
             assertEquals("agora", report.extras["provider"])
-            assertEquals("${now - 4_000}", report.extras["expires_at"])
+            assertEquals("${now - 64_000}", report.extras["expires_at"])
             assertEquals("$now", report.extras["now"])
-            assertEquals("4000", report.extras["late_by_millis"])
+            assertEquals("64000", report.extras["late_by_millis"])
+        } finally {
+            Log.setLogger(null)
+        }
+    }
+
+    @Test fun aRingThatIsOverOnlyByAFastClockStillReachesItsProvider() = runTest {
+        val log = RecordingLogger().also { Log.setLogger(it) }
+        try {
+            val (runtime, provider) = setup()
+            // Dated 30 s ahead by the backend, on a phone whose clock is nearly a minute and a half fast.
+            assertTrue(runtime.handlePush(ring.copy(expiresAt = now - 59_000).toData())); runCurrent()
+            assertEquals(1, provider.pushes.size)
+            assertTrue(log.entries.none { it.level == RecordingLogger.Level.NON_FATAL })
         } finally {
             Log.setLogger(null)
         }
@@ -167,10 +181,12 @@ class CallPushTest {
         runtime.register(FakeCallingProvider(backgroundScope))
         // No runCurrent: iOS must show a VoIP push's call before the app's push callback returns.
         runtime.handlePush(ring.toData())
+        // Just over by this phone's clock, which may be fast: not expired. Over by a minute: expired.
         runtime.handlePush(ring.copy(expiresAt = now).toData())
+        runtime.handlePush(ring.copy(expiresAt = now - 60_000).toData())
         runtime.handlePush(CallPush(CallPushAction.CANCEL, "call-1", CallingProvider.AGORA).toData())
         runtime.handlePush(mapOf("title" to "Breaking news"))
-        assertEquals(listOf("ring push call-1, expired=false", "ring push call-1, expired=true", "cancel push call-1"), alerts.heard)
+        assertEquals(listOf("ring push call-1, expired=false", "ring push call-1, expired=false", "ring push call-1, expired=true", "cancel push call-1"), alerts.heard)
     }
 
     @Test fun aCancelPushWithAReasonThisSdkDoesNotKnowIsReported() = runTest {

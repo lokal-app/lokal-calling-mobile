@@ -3,6 +3,7 @@ package com.lokalapps.sdk.calling.agora.call
 import com.lokalapps.sdk.calling.agora.*
 import com.lokalapps.sdk.calling.agora.common.*
 import com.lokalapps.sdk.calling.agora.signaling.*
+import com.lokalapps.sdk.calling.agora.media.AudioStats
 
 import com.lokalapps.sdk.calling.*
 import kotlinx.coroutines.*
@@ -14,6 +15,36 @@ import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AgoraSdkTest {
+    @Test fun aShutdownDuringACallKeepsTheCallsNumbers() = runTest {
+        val bridge = FakeTransport(); val handler = AgoraCallingHandler({ bridge }, backgroundScope)
+        assertIs<CommandResult.Accepted>(handler.connect(connectData(), noCredentials)); runCurrent()
+        val call = handler.startCall("out", payload(), null); runCurrent()
+        bridge.events.onAudioStats("out", AudioStats.Speaking(local = false, millis = 200)); runCurrent()
+        handler.dispose(); runCurrent()
+        assertEquals(CallEndReason.DISPOSED, assertIs<ProviderCallState.Ended>(call.state.value).reason)
+        assertEquals(200, assertNotNull(call.quality).remoteTalkMillis)
+    }
+
+    @Test fun aHangUpGivesTheCallItsNumbers() = runTest {
+        val bridge = FakeTransport(); val handler = AgoraCallingHandler({ bridge }, backgroundScope)
+        assertIs<CommandResult.Accepted>(handler.connect(connectData(), noCredentials)); runCurrent()
+        val call = handler.startCall("out", payload(), null); runCurrent()
+        assertNull(call.quality)
+        bridge.events.onAudioStats("out", AudioStats.AgoraCallId("agora-1")); runCurrent()
+        // The numbers so far come with each channel report.
+        assertNull(call.liveQuality.value)
+        bridge.events.onAudioStats("out", AudioStats.Channel(0, 0, 20, 30, 28, 5_000, 4_000)); runCurrent()
+        assertEquals(5_000, assertNotNull(call.liveQuality.value).bytesSent)
+        // Agora's own numbers so far come with it.
+        assertEquals("agora-1", assertNotNull(call.liveProviderStats.value)["agora_call_id"]?.jsonPrimitive?.content)
+        assertIs<CommandResult.Accepted>(call.hangup()); runCurrent()
+        assertNull(call.liveQuality.value)
+        assertNull(call.liveProviderStats.value)
+        assertNotNull(call.quality)
+        assertEquals("agora-1", call.providerStats?.get("agora_call_id")?.jsonPrimitive?.content)
+        handler.dispose(); runCurrent()
+    }
+
     private val config = AgoraConnectionConfig(1001u, AgoraCredentials("a".repeat(32), "rtm", "rtc"))
     private fun connectData(rtmToken: String = "rtm", userId: JsonPrimitive = JsonPrimitive(1001)) = buildJsonObject {
         put("app_id", "a".repeat(32)); put("user_id", userId); put("rtm_token", rtmToken)

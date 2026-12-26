@@ -43,6 +43,16 @@ internal class CallingRuntime(
     // Unbounded so tryEmit never drops for a slow subscriber; a call yields only a few lifecycle events.
     private val notifications = MutableSharedFlow<CallingEvent>(extraBufferCapacity = Channel.UNLIMITED)
     val events = notifications.asSharedFlow()
+    private val summaries = MutableSharedFlow<CallSummary>(extraBufferCapacity = Channel.UNLIMITED)
+    val callSummaries = summaries.asSharedFlow()
+    private val liveQuality = MutableStateFlow<CallQuality?>(null)
+    val liveCallQuality: StateFlow<CallQuality?> = liveQuality.asStateFlow()
+    private val liveStats = MutableStateFlow<JsonObject?>(null)
+    val liveProviderStats: StateFlow<JsonObject?> = liveStats.asStateFlow()
+    private val liveStatsJson = MutableStateFlow<String?>(null)
+    /** [liveProviderStats] as JSON text, set with it. */
+    val liveProviderStatsJson: StateFlow<String?> = liveStatsJson.asStateFlow()
+    private fun setLiveStats(stats: JsonObject?) { liveStats.value = stats; liveStatsJson.value = stats?.toString() }
     private val fromBackend = MutableSharedFlow<BackendMessage>(extraBufferCapacity = Channel.UNLIMITED)
     /**
      * Messages from the backend that came while nobody listened, as when a push started the app and its own code
@@ -128,8 +138,39 @@ internal class CallingRuntime(
     /** The latest ring pushes, by call ID, for their caller's name and photo: the push may come before its call. */
     private val ringPushes = linkedMapOf<String, CallPush>()
 
+    /** When each of the latest ring pushes first arrived, by [elapsedMillis] and call ID, for the call's summary. */
+    private val pushArrivals = linkedMapOf<String, Long>()
+
     /** The IDs of the last calls to finish here: a ring push for one of them comes too late to ring. */
     private val finishedCalls = linkedSetOf<String>()
+    /**
+     * The provider each of the latest call IDs belongs to: the first one a ring push named or a call came over. A call
+     * stays on one provider for its whole life, so a push or a ring for its ID from another provider is dropped.
+     */
+    private val callOwners = linkedMapOf<String, CallingProvider>()
+
+    /**
+     * Whether [callId] is [provider]'s: no other provider had it first. A new ID becomes [provider]'s. A ring or push
+     * from the wrong provider is the backend's mistake, and is reported: [what] names it.
+     */
+    private fun owns(provider: CallingProvider, callId: String, what: String): Boolean {
+        val owner = callOwners[callId]
+        if (owner == null) {
+            callOwners[callId] = provider
+            // The oldest goes, but never a live call's: its ID must stay its provider's until it ends.
+            if (callOwners.size > MAX_CALL_OWNERS) {
+                val live = setOfNotNull(active?.callId, keptAlive?.callId) + starting.map { it.callId }
+                callOwners.keys.firstOrNull { it !in live }?.let(callOwners::remove)
+            }
+            return true
+        }
+        if (owner == provider) return true
+        Log.unexpected("call_id_on_two_providers", mapOf("call_id" to callId, "provider" to provider.code, "owner" to owner.code, "what" to what)) {
+            "Dropped a $what: the call is ${owner.code}'s, and this came over ${provider.code}, callId=$callId"
+        }
+        return false
+    }
+
     /** Whether a call already rang with no platform ringing plugged in; that's reported once. */
     private var reportedNoRinging = false
     /** When a call last ended here, by [elapsedMillis]. Its audio may still be recording for a moment after. */
@@ -137,7 +178,7 @@ internal class CallingRuntime(
 
     /** How many of the app's connects are asking for data or applying it now. The SDK's own connect waits for them. */
     private val appConnects = MutableStateFlow(0)
-    private val autoConnect = AutoConnect(scope, connections, { apply(it) }, { providers.configurable() }, appConnects).also { it.start() }
+    private val autoConnect = AutoConnect(scope, connections, { apply(it, onlyThoseDown = true) }, { providers.configurable() }, appConnects).also { it.start() }
 
     /**
      * Changes the latest connect data makes to a provider with a call in progress, applied when the call ends:
@@ -255,13 +296,27 @@ internal class CallingRuntime(
      * Makes [request] the full set of providers the user is on: each listed provider connects or takes its new
      * data, and a connected provider it doesn't list is disconnected. A provider with a call in progress gets its
      * change when the call ends. Used by the app's connect and the SDK's own. Runs on the runtime dispatcher.
+     *
+     * [onlyThoseDown] is the SDK's own connect: it is made for a provider that is down, so a listed provider that
+     * is connected, or on its way, keeps the data it has. Its new data would only be a newer token, and a provider
+     * that logs in again for one would drop its connection, and a ring with it, each time another provider retries.
      */
-    private suspend fun apply(request: ConnectRequest): Map<CallingProvider, ProviderOutcome> = coroutineScope {
+    private suspend fun apply(request: ConnectRequest, onlyThoseDown: Boolean = false): Map<CallingProvider, ProviderOutcome> = coroutineScope {
         val listed = request.providers.map { it.provider }.toSet()
         autoConnect.listed(listed)
         val listedTwice = request.providers.groupingBy { it.provider }.eachCount().filterValues { it > 1 }.keys
         val dropped = providers.registered.map { it.provider }.filter { it !in listed && (online(it) || it in afterCall) }
-        val updates = request.providers.distinctBy { it.provider }.map { entry -> entry.provider to async { update(entry, request.settings, entry.provider in listedTwice) } }
+        val updates = request.providers.distinctBy { it.provider }.map { entry ->
+            entry.provider to async {
+                if (onlyThoseDown && online(entry.provider)) {
+                    // Listed again: a disconnect that waited for the call's end is off. New data that waited stays.
+                    if (entry.provider in afterCall && afterCall[entry.provider] == null) afterCall.remove(entry.provider)
+                    Log.d { "Left as it is: provider=${entry.provider.code} is connected" }
+                    ProviderOutcome.Online
+                }
+                else update(entry, request.settings, entry.provider in listedTwice)
+            }
+        }
         val drops = dropped.map { provider -> provider to async { drop(provider) } }
         (updates + drops).associate { (provider, pending) -> provider to pending.await() }
     }
@@ -421,6 +476,9 @@ internal class CallingRuntime(
             return call.fail(CallingError(CallingErrorCode.INVALID_CONFIGURATION, "A backend call ID is required."))
         }
         val handler = providers[request.provider] ?: return call.fail(providers.unavailableError(request.provider))
+        if (!owns(request.provider, request.callId, "call")) {
+            return call.fail(CallingError(CallingErrorCode.INVALID_CONFIGURATION, "This call ID was already used on another provider."))
+        }
         refusal(handler)?.let { refused ->
             // Not connected yet: wait for it, then fail with what's wrong by then.
             if (refused.code != CallingErrorCode.PROVIDER_UNAVAILABLE || !connected(call, handler)) return call.fail(refusal(handler) ?: refused)
@@ -500,7 +558,9 @@ internal class CallingRuntime(
                 }
             }
             alertPush(parsed.push)
-            scope.launch { receivePush(parsed.push) }
+            // Read here: the ring time runs from the push, not from when this coroutine gets its turn.
+            val arrived = elapsedMillis()
+            scope.launch { receivePush(parsed.push, arrived) }
             true
         }
     }
@@ -509,7 +569,7 @@ internal class CallingRuntime(
     private fun alertPush(push: CallPush) {
         try {
             when (push.action) {
-                CallPushAction.RING -> incomingAlerts()?.ringPushed(push, expired = (push.expiresAt ?: 0) <= wallMillis())
+                CallPushAction.RING -> incomingAlerts()?.ringPushed(push, expired = wallMillis() - (push.expiresAt ?: 0) >= RING_CLOCK_ALLOWANCE_MILLIS)
                 CallPushAction.CANCEL -> incomingAlerts()?.cancelPushed(push.callId, push.cancelReason)
             }
         } catch (e: Exception) {
@@ -519,18 +579,28 @@ internal class CallingRuntime(
         }
     }
 
-    private fun receivePush(push: CallPush) {
+    private fun receivePush(push: CallPush, arrived: Long) {
+        // Not handed to either provider. What iOS shows for the call ID is left alone: the call's own provider may
+        // still ring it. Only a call that already ended here has nothing left to ring.
+        if (!owns(push.provider, push.callId, "${push.action.name.lowercase()} push")) {
+            if (push.callId in finishedCalls) pushCantRing(push, "the call already ended")
+            return
+        }
         if (push.action == CallPushAction.RING) {
+            if (push.callId !in pushArrivals) {
+                pushArrivals[push.callId] = arrived
+                if (pushArrivals.size > MAX_RING_PUSHES) pushArrivals.remove(pushArrivals.keys.first())
+            }
             ringPushes.remove(push.callId)
             ringPushes[push.callId] = push
             if (ringPushes.size > MAX_RING_PUSHES) ringPushes.remove(ringPushes.keys.first())
             // The call rang first, through Signaling: the push's name and photo replace what it showed.
-            active?.takeIf { it.callId == push.callId && it.isIncoming }?.let { it.showCaller(callerOf(it.context, push, it.invited)) }
+            active?.takeIf { it.callId == push.callId && it.isIncoming }?.let { it.pushArrived(arrived); it.showCaller(callerOf(it.context, push, it.invited)) }
         }
         val expiresAt = push.expiresAt
         val now = wallMillis()
-        // A missed call: the push came late, or the phone's clock is wrong. How late tells which.
-        if (push.action == CallPushAction.RING && expiresAt != null && expiresAt <= now) {
+        // A missed call: the push came late, or the phone's clock is wrong by more than the allowance. How late tells which.
+        if (push.action == CallPushAction.RING && expiresAt != null && now - expiresAt >= RING_CLOCK_ALLOWANCE_MILLIS) {
             return Log.unexpected("ring_push_expired", mapOf("provider" to push.provider.code, "call_id" to push.callId,
                 "expires_at" to "$expiresAt", "now" to "$now", "late_by_millis" to "${now - expiresAt}")) {
                 "Ignored call push: the call stopped ringing ${now - expiresAt} ms ago, expiresAt=$expiresAt, now=$now, callId=${push.callId}"
@@ -579,6 +649,9 @@ internal class CallingRuntime(
     private fun receiveInvitation(provider: CallingProvider, providerCall: ProviderCall) {
         // The invitation may have ended before core saw it.
         if (providerCall.state.value !is ProviderCallState.Ongoing) return
+        // Not answered, as busy or declined would tell the caller that about the real call. The provider's own ring
+        // timeout ends it.
+        if (!owns(provider, providerCall.context.callId, "ring")) return
         // The active call may have just ended without core seeing it yet: when both users call
         // each other at once, the provider cancels one call and rings for the other.
         active?.catchUp()
@@ -651,6 +724,13 @@ internal class CallingRuntime(
             allowMicrophone = { call -> microphoneFor(call, "accept") },
             // Until the provider has the call, show the setting it will start with.
             startOnSpeaker = startOnSpeaker,
+            elapsedMillis = elapsedMillis, wallMillis = wallMillis,
+            // Read only for an incoming call, which is made on the SDK's own thread. call() may come from any thread.
+            pushedAt = if (firstPhase == CallPhase.INCOMING) pushArrivals[context.callId] else null,
+            onSummary = { summary ->
+                Log.i { "Call summary: $summary" }
+                summaries.tryEmit(summary)
+            },
         )
 
     /** The backend's settings for [call]'s provider. */
@@ -663,6 +743,27 @@ internal class CallingRuntime(
         call.follow(providerCall)
         scope.launch { holdForPhoneCalls(call, providerCall) }
         scope.launch { logAudio(call) }
+        scope.launch { followQuality(call, providerCall) }
+    }
+
+    /** Shows the provider's numbers for [call] as [liveCallQuality] until the call ends. */
+    private suspend fun followQuality(call: RuntimeCall, providerCall: ProviderCall) = coroutineScope {
+        liveQuality.value = null; setLiveStats(null)
+        val following = launch { providerCall.liveQuality.collect { if (active === call) liveQuality.value = it; if (it != null) call.sample(it) } }
+        // The provider's own numbers never stop a call: a fault in them ends only this watcher.
+        val followingStats = launch {
+            try {
+                providerCall.liveProviderStats.collect { if (active === call) setLiveStats(it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.unexpected("live_stats_failed", mapOf("call_id" to call.callId), e) { "The provider's live numbers stopped: callId=${call.callId}, problem=$e" }
+            }
+        }
+        call.state.first { it.status !is CallStatus.Ongoing }
+        following.cancel(); followingStats.cancel()
+        // Unless another call took over meanwhile. One that is only shown, and not yet active, follows nothing yet.
+        if (shown.value === call || active.let { it == null || it === call }) { liveQuality.value = null; setLiveStats(null) }
     }
 
     /** Logs the phone's audio until [call] ends, to see how the app's own sound and other apps' calls meet it. */
@@ -855,6 +956,9 @@ internal fun readPush(data: Map<String, String>): PushData {
 
 /** How many ring pushes are kept for their caller's name and photo. */
 private const val MAX_RING_PUSHES = 20
+
+/** How many call IDs' providers are remembered. */
+private const val MAX_CALL_OWNERS = 40
 
 /** How many finished calls are remembered, so a late ring push for one of them doesn't ring. */
 private const val MAX_FINISHED_CALLS = 20

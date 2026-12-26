@@ -5,7 +5,9 @@ import com.lokalapps.sdk.calling.*
 import com.lokalapps.sdk.calling.stream.common.StreamCallRef
 import kotlin.time.Clock
 import kotlin.time.TimeSource
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.Job
+import kotlinx.serialization.json.JsonObject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -69,6 +71,17 @@ internal class StreamProviderCall(
     var loginError: CallingError? = null
     /** Waits for the login to come back. */
     var loginTimer: Job? = null
+    /** Adds up what Stream reports about the call's sound. */
+    val stats = StreamStatsCollector()
+    /** The finished call's numbers. Set just before the call's last state. */
+    @Volatile var finalStats: StreamCallStats? = null
+    override val quality: CallQuality? get() = finalStats?.quality
+    override val providerStats: JsonObject? get() = finalStats?.providerStats
+    /** The call's numbers so far, renewed whenever Stream reports something. */
+    val live = MutableStateFlow<CallQuality?>(null)
+    override val liveQuality: StateFlow<CallQuality?> = live.asStateFlow()
+    val liveStats = MutableStateFlow<JsonObject?>(null)
+    override val liveProviderStats: StateFlow<JsonObject?> = liveStats.asStateFlow()
 
     fun update(change: (ProviderCallState.Ongoing) -> ProviderCallState.Ongoing) {
         val now = ongoing ?: return

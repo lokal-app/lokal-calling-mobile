@@ -1,5 +1,6 @@
 package com.lokalapps.sdk.calling.agora.common
 
+import com.lokalapps.sdk.calling.RING_CLOCK_ALLOWANCE_MILLIS
 import com.lokalapps.sdk.calling.CallingSettings
 
 internal data class AgoraConnectionConfig(
@@ -32,8 +33,11 @@ internal data class AgoraSessionOptions(
     val mediaTimeoutMillis: Long = 20_000,
     /** How long the host's token answer, or Agora's token renewal, may take. */
     val operationTimeoutMillis: Long = 10_000,
-    /** How far apart the two phones' clocks may be when checking an invitation's expiry. */
-    val clockSkewMillis: Long = 5_000,
+    /**
+     * How wrong this phone's clock may be when checking an invitation's expiry. A minute: a clock set by hand can
+     * be that far off, and a call that never rings is worse than one that rings a little late.
+     */
+    val clockSkewMillis: Long = RING_CLOCK_ALLOWANCE_MILLIS,
     /**
      * How long a call in progress waits for a dropped connection to come back, this phone's or the other's,
      * counted from the drop: the backend's reconnect wait. Meanwhile the call shows RECONNECTING; after it, the

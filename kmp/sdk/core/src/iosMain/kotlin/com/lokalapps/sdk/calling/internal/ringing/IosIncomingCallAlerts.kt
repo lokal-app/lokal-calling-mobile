@@ -1,6 +1,7 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, ExperimentalStdlibApi::class)
 package com.lokalapps.sdk.calling.internal.ringing
 
+import com.lokalapps.sdk.calling.RING_CLOCK_ALLOWANCE_MILLIS
 import com.lokalapps.sdk.calling.Call
 import com.lokalapps.sdk.calling.CallContext
 import com.lokalapps.sdk.calling.CallDirection
@@ -193,7 +194,9 @@ internal class IosCallAlerts(
         if (expired) return
         val call = ringingCalls[push.callId]
         if (call != null) return attach(uuid, entry, call)
-        val waitMillis = ((push.expiresAt ?: 0) - (NSDate().timeIntervalSince1970 * 1000).toLong()).coerceIn(0, MAX_PUSH_WAIT_MILLIS)
+        val left = (push.expiresAt ?: 0) - (NSDate().timeIntervalSince1970 * 1000).toLong()
+        // By this phone's clock the ring is over, yet it was let through: the clock is fast. The allowance is the wait.
+        val waitMillis = (if (left > 0) left else left + RING_CLOCK_ALLOWANCE_MILLIS).coerceIn(0, MAX_PUSH_WAIT_MILLIS)
         entry.deadline = scope.launch {
             delay(waitMillis)
             endPushed(uuid, CXCallEndedReasonUnanswered, "the call didn't ring before it expired")

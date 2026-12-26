@@ -299,6 +299,129 @@ export type CallStepHandler = (step: CallStep) => Promise<StepAnswer>;
 /** A message your backend sent the app over a provider's connection: `body` is its `app` part, passed on unread. */
 export type BackendMessage = { provider: CallingProvider; body: Record<string, unknown> };
 
+/** A network grade, as the provider gives it. */
+export type NetworkQuality = 'POOR' | 'GOOD' | 'EXCELLENT';
+
+/** One number over a call: its average, its worst value and its latest. */
+export type CallMeasureJson = { average: number | null; worst: number | null; latest: number | null };
+
+/**
+ * How a number was measured, where that matters. `REMOTE_TALK_BY_VOLUME`: the other person's talk time is a guess
+ * from their volume. `SPEECH_BY_SERVER`: the provider's server says who speaks. `RECEIVE_LOSS_INCLUDES_SENDER`: the
+ * receiving loss includes the other phone's sending loss. `BYTES_UP_TO_LAST_REPORT`: the byte counts stop at the
+ * provider's last report.
+ */
+export type CallQualityNote =
+  | 'REMOTE_TALK_BY_VOLUME'
+  | 'SPEECH_BY_SERVER'
+  | 'RECEIVE_LOSS_INCLUDES_SENDER'
+  | 'BYTES_UP_TO_LAST_REPORT';
+
+/**
+ * How a call sounded and how its network held, as its provider measured it on this phone. The Kotlin SDK writes it,
+ * as `CallQuality.toJson()`, so the keys are the same on Android, iOS and React Native. A value is null when the
+ * provider couldn't measure it. `network_quality`, `local_speaking` and `remote_speaking` say how things are now,
+ * so they matter during the call.
+ */
+export type CallQualityJson = {
+  local_talk_millis: number | null;
+  remote_talk_millis: number | null;
+  remote_audio_received: boolean | null;
+  uplink_loss_percent: CallMeasureJson | null;
+  downlink_loss_percent: CallMeasureJson | null;
+  round_trip_millis: CallMeasureJson | null;
+  send_kbps: number | null;
+  receive_kbps: number | null;
+  bytes_sent: number | null;
+  bytes_received: number | null;
+  worst_network_quality: NetworkQuality | null;
+  network_quality: NetworkQuality | null;
+  local_speaking: boolean | null;
+  remote_speaking: boolean | null;
+  notes: CallQualityNote[];
+};
+
+export type CallTimelineEventType =
+  | 'RINGING'
+  | 'ANSWERED'
+  | 'CONNECTED'
+  | 'MUTED'
+  | 'UNMUTED'
+  | 'HELD'
+  | 'RESUMED'
+  | 'RECONNECTING'
+  | 'RECONNECTED'
+  | 'AUDIO_ROUTE_CHANGED'
+  | 'HIGH_LOSS'
+  | 'LOSS_NORMAL'
+  | 'HIGH_DELAY'
+  | 'DELAY_NORMAL'
+  | 'POOR_NETWORK'
+  | 'NETWORK_RECOVERED'
+  | 'NO_AUDIO_ARRIVING'
+  | 'AUDIO_ARRIVING'
+  | 'SLOW_CONNECT';
+
+/** Something that happened in a call, `at_millis` after it started. `audio_route` is set for a route change. */
+export type CallTimelineEventJson = {
+  at_millis: number;
+  type: CallTimelineEventType;
+  audio_route: AudioRoute | null;
+  /** The number behind an unusual moment: the loss in percent, the delay or the connect time in milliseconds. Null otherwise. */
+  value: number | null;
+};
+
+/** The call's numbers at one moment, `at_millis` after it started. */
+export type CallSampleJson = {
+  at_millis: number;
+  network_quality: NetworkQuality | null;
+  round_trip_millis: number | null;
+  uplink_loss_percent: number | null;
+  downlink_loss_percent: number | null;
+  send_kbps: number | null;
+  receive_kbps: number | null;
+  local_speaking: boolean | null;
+  remote_speaking: boolean | null;
+};
+
+/** A call over time: its events, and a sample of its numbers every `sample_interval_millis`. */
+export type CallTimelineJson = { events: CallTimelineEventJson[]; samples: CallSampleJson[]; sample_interval_millis: number };
+
+/**
+ * One finished call, for your analytics: which call, how long each step took, how it ended, how it sounded
+ * (`quality`), the provider's own numbers (`provider_stats`, whose keys differ by provider) and the call over time
+ * (`timeline`). The Kotlin SDK writes it, as `CallSummary.toJson()`, so it is the same on Android, iOS and React
+ * Native, and can go to your backend as it is. A value the call did not measure is null.
+ */
+export type CallSummaryJson = {
+  call_id: string;
+  provider: CallingProvider;
+  direction: CallDirection;
+  connected: boolean;
+  duration_seconds: number;
+  time_to_ring_millis: number | null;
+  time_to_connect_millis: number | null;
+  ring_millis: number | null;
+  end_reason: CallEndReason | null;
+  ended_in: CallPhase;
+  error: { code: CallingErrorCode; message: string; provider_code: string | null } | null;
+  reconnect_count: number;
+  reconnect_millis: number;
+  longest_reconnect_millis: number;
+  mute_count: number;
+  muted_millis: number;
+  hold_count: number;
+  held_millis: number;
+  audio_route: AudioRoute;
+  audio_route_changes: number;
+  from_push: boolean;
+  started_at_epoch_millis: number;
+  ended_at_epoch_millis: number;
+  quality: CallQualityJson | null;
+  provider_stats: Record<string, unknown> | null;
+  timeline: CallTimelineJson;
+};
+
 type ConnectionsChangeEvent = { connections: Record<CallingProvider, ProviderConnection> };
 type CallHandleData = { id: string; context: CallContext; state: CallState; caller: Caller };
 // Native sends each event's own fields, and null for the others.
@@ -317,6 +440,9 @@ type CallingEvents = {
   onCallerChange(event: { handle: string; caller: Caller }): void;
   onCallReleased(event: { handle: string }): void;
   onBackendMessage(event: BackendMessage): void;
+  onCallSummary(event: { json: string }): void;
+  onLiveCallQualityChange(event: { json: string | null }): void;
+  onLiveProviderStatsChange(event: { json: string | null }): void;
 };
 
 declare class LokalCallingModule extends NativeModule<CallingEvents> {
@@ -342,6 +468,10 @@ declare class LokalCallingModule extends NativeModule<CallingEvents> {
   setMuted(handle: string, muted: boolean): Promise<CommandResult>;
   toggleMute(handle: string): Promise<CommandResult>;
   selectAudioRoute(handle: string, route: AudioRoute): Promise<CommandResult>;
+  /** The call in progress's numbers as the SDK's JSON text. Null with no call, or before the first numbers. */
+  liveCallQuality(): string | null;
+  /** The provider's own numbers of the call in progress, as JSON text. Null with no call, or before the first numbers. */
+  liveProviderStats(): string | null;
 }
 
 // An app built without the package's native module fails here, saying how that happens.
@@ -468,6 +598,20 @@ export class CallHandle {
 
 CallHandle.listenToNative();
 
+/**
+ * A call's numbers from their JSON text. Text that isn't JSON gives null, with a warning: numbers about a call
+ * must never break the call or the app.
+ */
+function callNumbers<T = any>(json: string | null): T | null {
+  if (json === null) return null;
+  try {
+    return JSON.parse(json) as T;
+  } catch (error) {
+    console.warn(`[LokalCalling] Call numbers left out, not JSON: ${String(error)}`);
+    return null;
+  }
+}
+
 function toCallingEvent(event: NativeCallingEvent): CallingEvent {
   const handle = CallHandle.from(event.handle);
   switch (event.type) {
@@ -576,6 +720,45 @@ export const LokalCalling = {
    */
   addBackendMessageListener(listener: (message: BackendMessage) => void): LokalSubscription {
     return callingModule.addListener('onBackendMessage', listener);
+  },
+
+  /**
+   * Calls the listener with one summary per finished call, after the call's last event: send it to your analytics.
+   * A summary isn't kept for a later listener, so listen at the top level of `index.ts`.
+   */
+  addCallSummaryListener(listener: (summary: CallSummaryJson) => void): LokalSubscription {
+    return callingModule.addListener('onCallSummary', (event) => {
+      const summary = callNumbers<CallSummaryJson>(event.json);
+      if (summary !== null) listener(summary);
+    });
+  },
+
+  /** The numbers so far of the call in progress. Null with no call, or before the provider's first numbers. */
+  liveCallQuality(): CallQualityJson | null {
+    const json = callingModule.liveCallQuality();
+    return callNumbers(json);
+  },
+
+  /**
+   * Calls the listener when the numbers of the call in progress change, and with null once the call is over. They
+   * change a few times a second on some providers, as who speaks changes.
+   */
+  addLiveCallQualityListener(listener: (quality: CallQualityJson | null) => void): LokalSubscription {
+    return callingModule.addListener('onLiveCallQualityChange', (event) => listener(callNumbers(event.json)));
+  },
+
+  /**
+   * The provider's own numbers of the call in progress, so far: what a summary's `provider_stats` will hold. Their
+   * keys differ by provider. Null with no call, or before the provider's first numbers.
+   */
+  liveProviderStats(): Record<string, unknown> | null {
+    const json = callingModule.liveProviderStats();
+    return callNumbers(json);
+  },
+
+  /** Calls the listener when the provider's own numbers of the call in progress change, and with null once the call is over. */
+  addLiveProviderStatsListener(listener: (stats: Record<string, unknown> | null) => void): LokalSubscription {
+    return callingModule.addListener('onLiveProviderStatsChange', (event) => listener(callNumbers(event.json)));
   },
 
   /**

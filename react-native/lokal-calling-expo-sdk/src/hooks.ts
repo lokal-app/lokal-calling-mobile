@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 
 import {
   type CallHandle,
+  type CallQualityJson,
   type CallState,
+  type CallSummaryJson,
   type Caller,
   type CallingEvent,
   type CallingProvider,
@@ -85,6 +87,27 @@ export function useOpenedForCall(listener: (call: CallHandle) => void): void {
   }, [latest]);
 }
 
+/** Calls [listener] with each finished call's summary while the component is mounted. Summaries aren't replayed. */
+export function useCallSummaries(listener: (summary: CallSummaryJson) => void): void {
+  const latest = useLatest(listener);
+  useEffect(() => {
+    const subscription = LokalCalling.addCallSummaryListener((summary) => latest.current(summary));
+    return () => subscription.remove();
+  }, [latest]);
+}
+
+/** The numbers so far of the call in progress, kept up to date. Null with no call, or before the first numbers. */
+export function useLiveCallQuality(): CallQualityJson | null {
+  const [quality, setQuality] = useState(LokalCalling.liveCallQuality);
+  useEffect(() => {
+    const subscription = LokalCalling.addLiveCallQualityListener(setQuality);
+    // Read again: the numbers may have changed between the first read and the subscription.
+    setQuality(LokalCalling.liveCallQuality());
+    return () => subscription.remove();
+  }, []);
+  return quality;
+}
+
 /** A ref to the latest [value], so a subscription made once calls the component's latest function. */
 function useLatest<T>(value: T): { readonly current: T } {
   const ref = useRef(value);
@@ -92,4 +115,16 @@ function useLatest<T>(value: T): { readonly current: T } {
     ref.current = value;
   });
   return ref;
+}
+
+/** The provider's own numbers of the call in progress, kept up to date. Null with no call, or before the first numbers. */
+export function useLiveProviderStats(): Record<string, unknown> | null {
+  const [stats, setStats] = useState(LokalCalling.liveProviderStats);
+  useEffect(() => {
+    const subscription = LokalCalling.addLiveProviderStatsListener(setStats);
+    // Read again: the numbers may have changed between the first read and the subscription.
+    setStats(LokalCalling.liveProviderStats());
+    return () => subscription.remove();
+  }, []);
+  return stats;
 }
