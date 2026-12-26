@@ -35,7 +35,7 @@ export type DemoSettings = {
   appId: string;
   rtmToken: string;
   rtcToken: string;
-  /** Agora's RTC channel: every call uses it as its room. Empty: a new room for each call. */
+  /** Agora's RTC channel: a typed one is every call's room. Empty, or left as it starts: a new room for each call. */
   channel: string;
   /** Stream's credentials. */
   streamApiKey: string;

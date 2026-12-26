@@ -251,6 +251,12 @@ export class CallController {
     const code = this.router.backupFor(finished);
     const mode = picked.find((each) => providerFor(each).code === code);
     if (!code || !mode) return;
+    // The tester has started another call by now. A backup would cancel it, so that call goes on and this one gets none.
+    if (this.inspector.getSnapshot().preparingCall) {
+      this.timeline.record('backend', 'backup call', { failed: callId, skipped: 'another call is being prepared' }, callId,
+        { summary: `${callId} failed; no backup, as another call is being prepared`, tone: 'warn' });
+      return;
+    }
     if (redirected) {
       this.timeline.record('backend', 'backup call', { failed: callId, skipped: 'the call document named another recipient' }, callId,
         { summary: `${callId} failed; no backup, as its call document named another recipient`, tone: 'warn' });

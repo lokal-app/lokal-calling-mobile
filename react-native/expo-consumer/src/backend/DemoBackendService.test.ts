@@ -16,8 +16,12 @@ test('Agora connect data carries a number user ID, a fresh token and the chosen 
   assert.deepEqual(connect.providers, [{ provider: 'agora', provider_data: { app_id: 'test-app', user_id: 1001, rtm_token: '1001:rn-audio-demo:3600' } }]);
   assert.equal(connect.settings.call_step_mode, 'parallel');
   assert.equal((await service.connect({ ...setup, stepMode: 'sequential' })).settings.call_step_mode, 'sequential');
-  // The setup's channel is the call's room, and the login token is for it.
-  assert.equal((await service.call(setup)).provider_data.channel_name, 'rn-audio-demo');
+  // With the channel the screen starts with, a call's room is its own call ID, so two calls at once don't share one.
+  const made = await service.call(setup);
+  assert.equal(made.provider_data.channel_name, made.call_id);
+  // A typed channel is the call's room. So is the one on screen when the tokens were entered by hand for it.
+  assert.equal((await service.call({ ...setup, channel: 'my-room' })).provider_data.channel_name, 'my-room');
+  assert.equal((await service.call({ ...setup, manualCredentials: true })).provider_data.channel_name, 'rn-audio-demo');
   assert.deepEqual((await service.connect({ ...setup, channel: 'my-room' })).providers[0].provider_data.rtm_token, '1001:my-room:3600');
   await assert.rejects(service.call({ ...setup, partnerId: '1001' }), /another test user/);
 });

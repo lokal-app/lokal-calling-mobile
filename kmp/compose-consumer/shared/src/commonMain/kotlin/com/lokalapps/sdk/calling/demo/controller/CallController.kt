@@ -356,9 +356,9 @@ class CallController {
         // Both come after the document: an edit can't replace them, or the backup call would lose track of this one, or
         // call again on the provider that failed.
         val callData = JsonObject(data + ("provider" to JsonPrimitive(target.provider.code)) + ("call_id" to JsonPrimitive(callId))).let { made ->
-            val providerData = made["provider_data"] as? JsonObject
-            if (target.id !in session.badTokens.value || providerData == null) made
-            else JsonObject(made + ("provider_data" to withBadTokens(providerData, target.invalidTokenAnswer)))
+            // The provider's last word on its own data, such as a room for this call alone.
+            val providerData = (made["provider_data"] as? JsonObject)?.let { target.forCall(it, callId, prepared) } ?: return@let made
+            JsonObject(made + ("provider_data" to if (target.id in session.badTokens.value) withBadTokens(providerData, target.invalidTokenAnswer) else providerData))
         }
         // The push that wakes the other phone. It goes out once the call rings.
         pushes.callMade(callData, callerId = selected.userId)

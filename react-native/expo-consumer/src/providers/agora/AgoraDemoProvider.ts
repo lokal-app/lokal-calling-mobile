@@ -50,10 +50,12 @@ export const agoraDemoProvider: DemoProvider = {
 
   backend: {
     connectProvider: (setup, keys) => connectProvider(keys.appId, setup.userId, keys.token(setup.userId, setup.channel || DEFAULT_CHANNEL, setup.lifetime)),
-    // The setup's channel is the call's room, as in the Compose demo. With none, each call gets a room of its own.
+    // A channel the tester typed is the call's room. With none, or with the one the screen starts with, each call gets
+    // a room of its own: two calls at once in one room would hear each other. Tokens entered by hand are for the
+    // channel on screen, so that one is kept as it is.
     callData: (setup, callId) => ({
       peer_id: agoraUserId(setup.partnerId),
-      channel_name: setup.channel || callId,
+      channel_name: !setup.channel || (setup.channel === DEFAULT_CHANNEL && !setup.manualCredentials) ? callId : setup.channel,
       ...(setup.manualCredentials ? { rtc_token: setup.rtcToken } : {}),
     }),
     credentials(setup, data, keys) {

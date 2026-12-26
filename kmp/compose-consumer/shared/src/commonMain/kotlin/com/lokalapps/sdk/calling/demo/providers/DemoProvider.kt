@@ -41,6 +41,11 @@ internal interface DemoProvider {
     fun connectData(setup: DemoSetup): JsonObject
     /** The `providerData` that `call()` sends for [setup]. */
     fun callData(setup: DemoSetup): JsonObject
+    /**
+     * [providerData] as it goes out for the call [callId], made with [setup]. A provider whose calls would share a room
+     * gives each call its own here. Most change nothing.
+     */
+    fun forCall(providerData: JsonObject, callId: String, setup: DemoSetup): JsonObject = providerData
     /** What the demo answers the SDK's token requests with, for [setup]. */
     fun tokenAnswer(setup: DemoSetup): JsonObject
     /** A token answer the provider refuses, to test that failure. */

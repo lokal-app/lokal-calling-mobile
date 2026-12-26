@@ -394,6 +394,18 @@ test("a backup call goes to the failed call's partner, though another is picked 
   assert.equal(value.callSetups[2].partnerId, '1004');
 });
 
+test('a call that fails while the next one is being prepared gets no backup, and the next one goes on', async () => {
+  const value = twoProviders();
+  value.session.update({ backup: true });
+  await value.controller.call('agora');
+  // The tester calls again. The backend hasn't answered yet when the first call fails.
+  const next = value.controller.call('agora');
+  value.controller.onEvent(value.event('call_failed', 0));
+  await next;
+  await value.settle();
+  assert.deepEqual(value.started.map((call) => call.provider), ['agora', 'agora']);
+});
+
 test('a call whose edited document names another recipient gets no backup', async () => {
   const value = twoProviders();
   value.session.update({ backup: true });
