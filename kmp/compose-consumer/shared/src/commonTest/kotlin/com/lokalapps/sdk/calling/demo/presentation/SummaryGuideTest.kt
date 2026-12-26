@@ -87,6 +87,18 @@ class SummaryGuideTest {
         assertEquals("local hangup", steps.last().detail)
     }
 
+    @Test fun anUnusualMomentDoesNotColourTheLineAsAMuteOrAHoldDoes() {
+        val steps = timelineSteps(CallTimeline(events = listOf(
+            event(1_000, CallTimelineEventType.CONNECTED),
+            event(5_000, CallTimelineEventType.HIGH_DELAY), event(9_000, CallTimelineEventType.DELAY_NORMAL),
+            event(12_000, CallTimelineEventType.HELD), event(15_000, CallTimelineEventType.RESUMED),
+        )), incoming = false, ringMillis = null, durationSeconds = 20, ended = "local hangup", failed = false)
+        // Amber says muted or on hold, as the page's legend does. High delay has its own two dots.
+        val held = steps.indexOfFirst { it.stretch == StepKind.CARE }
+        assertEquals(1, steps.count { it.stretch != null })
+        assertEquals("for 3.0 s", steps[held].detail)
+    }
+
     @Test fun theEndIsNeverShownBeforeTheLastMark() {
         // The call's length is in whole seconds: 1.95 s counts as 1 s, which is before the mute at 2.9 s.
         val steps = timelineSteps(CallTimeline(events = listOf(event(1_000, CallTimelineEventType.CONNECTED), event(2_900, CallTimelineEventType.MUTED))),

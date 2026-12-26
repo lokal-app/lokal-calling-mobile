@@ -4,6 +4,7 @@ import com.lokalapps.sdk.calling.CallMeasure
 import com.lokalapps.sdk.calling.CallQuality
 import com.lokalapps.sdk.calling.CallQualityNote
 import com.lokalapps.sdk.calling.CallSummary
+import com.lokalapps.sdk.calling.demo.sdk.logJson
 import com.lokalapps.sdk.calling.demo.sdk.toJson
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -102,7 +103,7 @@ internal fun CallSummary.view(providerName: String): CallSummaryView = summaryVi
         "providerStats" to providerStats.toString(),
     ),
     raw = toString(),
-).copy(sections = sections(providerName), timeline = timelineSteps(), providerKeys = providerKeys(providerStats), providerStats = providerStats?.let { prettyJson.encodeToString(JsonElement.serializer(), it.shortNumbers()) }, json = toJson().toString(), sdkJson = runCatching { Json.parseToJsonElement(toJson()) as? JsonObject }.getOrNull())
+).copy(sections = sections(providerName), timeline = timelineSteps(), providerKeys = providerKeys(providerStats), providerStats = providerStats?.let { prettyJson.encodeToString(JsonElement.serializer(), it.shortNumbers()) }, json = logJson().toString(), sdkJson = runCatching { Json.parseToJsonElement(toJson()) as? JsonObject }.getOrNull())
 
 /** The view of a summary, from its plain values. A call connected when it has a time to connect. */
 internal fun summaryView(

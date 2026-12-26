@@ -169,6 +169,9 @@ private val closing = mapOf(
     CallTimelineEventType.NO_AUDIO_ARRIVING to CallTimelineEventType.AUDIO_ARRIVING,
 )
 
+/** The pairs that colour the line between them: muted, on hold, reconnecting. An unusual moment has its dots, not a colour. */
+private val colouring = closing.filterKeys { it == CallTimelineEventType.MUTED || it == CallTimelineEventType.HELD || it == CallTimelineEventType.RECONNECTING }
+
 /** The SDK's unusual moments, in the demo's words. The ones that end a stretch are good news. */
 private val unusualTitles = mapOf(
     CallTimelineEventType.HIGH_LOSS to "High loss", CallTimelineEventType.LOSS_NORMAL to "Loss back to normal",
@@ -269,7 +272,7 @@ internal fun timelineSteps(
     marks += Mark(endAt, TimelineStep(endText, "Ended", ended, if (failed) StepKind.BAD else StepKind.PLAIN))
     val open = mutableSetOf<CallTimelineEventType>()
     return marks.mapIndexed { index, mark ->
-        mark.type?.let { type -> if (type in closing) open += type else closing.entries.firstOrNull { it.value == type }?.let { open -= it.key } }
+        mark.type?.let { type -> if (type in colouring) open += type else colouring.entries.firstOrNull { it.value == type }?.let { open -= it.key } }
         val next = marks.getOrNull(index + 1) ?: return@mapIndexed mark.step
         val stretch = when {
             CallTimelineEventType.RECONNECTING in open -> StepKind.BAD

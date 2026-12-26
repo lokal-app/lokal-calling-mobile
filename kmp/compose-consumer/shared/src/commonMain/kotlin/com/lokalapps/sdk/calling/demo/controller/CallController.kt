@@ -64,12 +64,15 @@ class CallController {
     /** The last finished call's summary, for the bar under the pages. Null before the first call, and once the tester closes the bar. */
     val lastSummary: StateFlow<CallSummary?> = shownSummary.asStateFlow()
     fun dismissSummary() { shownSummary.value = null }
+    private val summarySession = SessionStart(::wallMillis)
+    /** A connect or a disconnect: the bar is cleared, and a summary that comes late for an earlier call stays off it. */
+    private fun newSummarySession() { summarySession.restart(); dismissSummary() }
     // Each finished call's summary, as an app would send it to its analytics. The demo shows it in the timeline and in a bar.
     init { session.scope.launch { LokalCallingSdk.callSummaries.collect {
         DemoTimeline.answer("call summary", JsonPrimitive(it.toString()), it.error == null, callId = it.callId)
         // The same as JSON on one log line, which tools/compare_call.py reads from both phones.
         DemoTimeline.answer("call summary json", it.logJson(), it.error == null, callId = it.callId)
-        shownSummary.value = it
+        if (summarySession.has(it.startedAtEpochMillis)) shownSummary.value = it
     } } }
     // The call in progress, read every two seconds, for the call screen's live graphs.
     init { session.scope.launch { LiveStats.follow() } }
@@ -196,7 +199,7 @@ class CallController {
     fun connect(selection: DemoSetup) {
         if (session.disposed) return
         // A call ended by a disconnect or a shutdown sends its summary after it. No session starts with an old one.
-        dismissSummary()
+        newSummarySession()
         session.scope.launch {
             val config = session.freshConfig(selection) ?: return@launch
             session.form.fill(config)
@@ -347,8 +350,9 @@ class CallController {
         val data = if (own) session.readOrReport(TestDocument.CALL, prepared, "call()") ?: return
             else TestDocument.CALL.read(TestDocument.CALL.defaultFor(target, prepared))
         // What the backend answers: the call ID, the provider it picked, and the call document.
-        // The call ID comes last: an edited document can't replace it, or the backup call would lose track of this one.
-        val callData = JsonObject(mapOf("provider" to JsonPrimitive(target.provider.code)) + data + ("call_id" to JsonPrimitive(callId))).let { made ->
+        // Both come after the document: an edit can't replace them, or the backup call would lose track of this one, or
+        // call again on the provider that failed.
+        val callData = JsonObject(data + ("provider" to JsonPrimitive(target.provider.code)) + ("call_id" to JsonPrimitive(callId))).let { made ->
             val providerData = made["provider_data"] as? JsonObject
             if (target.id !in session.badTokens.value || providerData == null) made
             else JsonObject(made + ("provider_data" to withBadTokens(providerData, target.invalidTokenAnswer)))
@@ -446,7 +450,7 @@ class CallController {
     /** Like logging out, of every provider: the SDK stops reconnecting by itself until the next connect. */
     fun disconnect() {
         connectedOptions.cleared()
-        dismissSummary()
+        newSummarySession()
         // Every picked one, even one that is offline: the SDK may still be trying to sign it in. Another only when it's signed in or on its way.
         val up = LokalCallingSdk.connections.value.filterValues { it.state != ConnectionState.DISCONNECTED && it.state != ConnectionState.CLOSED }.keys
         val picked = DemoProviders.picked.value.map { it.provider }
@@ -499,3 +503,6 @@ class CallController {
         return (connectWith(request, connectData) as? ConnectResult.Applied)?.providers?.get(provider.provider)
     }
 }
+
+@OptIn(kotlin.time.ExperimentalTime::class)
+private fun wallMillis(): Long = kotlin.time.Clock.System.now().toEpochMilliseconds()

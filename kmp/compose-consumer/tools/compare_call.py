@@ -8,8 +8,11 @@ logs, pairs them by call ID and prints what agrees and what doesn't.
     python3 tools/compare_call.py <serial> <serial> <call id>  # one call
     python3 tools/compare_call.py a.json b.json                # two summaries saved to files
 
+A file holds what the summary page's Copy gives, or the SDK's own `toJson()`.
+
 Each phone measures its own link to the provider's server, so loss, delay and the network grade are shown side by
-side but never compared. The script exits with 1 when a check fails.
+side but never compared. Nor are the phones' clocks, which can be wrong or changed: times are measured on the
+timeline's steady clock. The script exits with 1 when a check fails.
 """
 import json
 import os
@@ -67,8 +70,20 @@ def quality(summary, key):
     return (summary.get("quality") or {}).get(key)
 
 
+# The SDK keeps this many timeline events for a call. Its counters go on past it.
+MAX_EVENTS = 500
+
+
+def timeline_events(summary):
+    """The call's events. The demo's log line has them at the top; the SDK's own JSON has them under `timeline`."""
+    return summary.get("events") or (summary.get("timeline") or {}).get("events") or []
+
+
 def span(events, on, off, end):
-    """The time between each [on] event and the [off] after it, in all. One still on at the end lasts until [end]."""
+    """The time between each [on] event and the [off] after it, in all. One still on at the end lasts until [end].
+
+    None when one is still on and the end isn't known.
+    """
     total, since = 0, None
     for event in events:
         if event["type"] == on and since is None:
@@ -76,24 +91,47 @@ def span(events, on, off, end):
         elif event["type"] == off and since is not None:
             total += event["at_millis"] - since
             since = None
-    return total + (end - since if since is not None else 0)
+    if since is None:
+        return total
+    return None if end is None else total + max(0, end - since)
 
 
 def itself(report, name, s):
     """Checks one summary's numbers against each other."""
     print(f"\n{name}, against itself ({s['direction'].lower()}, {s['provider']})")
-    events = s.get("events", [])
-    length = s["ended_at_epoch_millis"] - s["started_at_epoch_millis"]
+    events = timeline_events(s)
+    # A long call's timeline is full: later events are missing, so it can't be set against the totals.
+    full = len(events) >= MAX_EVENTS
+    connected_at = next((event["at_millis"] for event in events if event["type"] == "CONNECTED"), None)
+    # The call's end on the timeline's own steady clock. The epoch times follow the phone's clock, which can be changed
+    # during a call, so they aren't used to measure with.
+    end = connected_at + s["duration_seconds"] * 1000 if connected_at is not None and s["duration_seconds"] is not None else None
     for label, on, off, key in (("muted", "MUTED", "UNMUTED", "muted_millis"), ("on hold", "HELD", "RESUMED", "held_millis"),
                                 ("reconnecting", "RECONNECTING", "RECONNECTED", "reconnect_millis")):
-        report.near(f"time {label}: the total and the timeline", s[key], span(events, on, off, length), 1_500, " ms")
+        name = f"time {label}: the total and the timeline"
+        timed = span(events, on, off, end)
+        if full:
+            report.check(name, None, f"the timeline is full at {MAX_EVENTS} events")
+        elif timed is None:
+            report.check(name, None, "it lasted until the call ended, and the timeline doesn't say when that was")
+        else:
+            # The end is known to the second only.
+            report.near(name, s[key], timed, 2_500, " ms")
     for label, kind, key in (("mutes", "MUTED", "mute_count"), ("holds", "HELD", "hold_count"), ("reconnects", "RECONNECTING", "reconnect_count")):
         counted = sum(1 for event in events if event["type"] == kind)
-        report.check(f"{label}: the count and the timeline", s[key] == counted, f"{s[key]} and {counted}")
-    connected_at = next((event["at_millis"] for event in events if event["type"] == "CONNECTED"), None)
+        if full:
+            report.check(f"{label}: the count and the timeline", None, f"{s[key]} counted; the timeline is full at {MAX_EVENTS} events")
+        else:
+            report.check(f"{label}: the count and the timeline", s[key] == counted, f"{s[key]} and {counted}")
     report.check("connected: the summary and the timeline", s["connected"] == (connected_at is not None), f"{s['connected']} and an event at {connected_at}")
-    if connected_at is not None:
-        report.near("duration: the provider's and the timeline's", s["duration_seconds"], round((length - connected_at) / 1000), 3, " s")
+    if end is not None and events:
+        last = max(event["at_millis"] for event in events)
+        report.check("duration: no event comes after the call's end", last <= end + 1_500, f"the last event at {last} ms, the end at {end} ms")
+        # By the phone's clock. A difference here is shown, not failed: the clock may have been changed during the call.
+        by_clock = s["ended_at_epoch_millis"] - s["started_at_epoch_millis"]
+        apart = abs(by_clock - end)
+        print(f"  {'OK  ' if apart <= 3_000 else 'INFO'}  duration by the phone's clock: {by_clock} ms, by the timeline {end} ms"
+              + ("" if apart <= 3_000 else "; the phone's clock may have changed during the call"))
     # The average bitrate is the bytes over the time they were counted in, which is about the call's duration.
     for way, bytes_key, rate_key in (("sent", "bytes_sent", "send_kbps"), ("received", "bytes_received", "receive_kbps")):
         count, rate = quality(s, bytes_key), quality(s, rate_key)
@@ -117,8 +155,9 @@ def both(report, a, b):
     report.check("one called and one was called", {a["direction"], b["direction"]} == {"OUTGOING", "INCOMING"}, f"{a['direction']} and {b['direction']}")
     report.check("connected", a["connected"] == b["connected"], f"{a['connected']} and {b['connected']}")
     report.near("duration", a["duration_seconds"], b["duration_seconds"], 3, " s")
-    # The phones' own clocks, which the user can change: a wide allowance.
-    report.near("when it ended, by each phone's clock", a["ended_at_epoch_millis"], b["ended_at_epoch_millis"], 5_000, " ms")
+    # The phones' own clocks, which the user can change: shown, not judged.
+    apart = abs(a["ended_at_epoch_millis"] - b["ended_at_epoch_millis"])
+    print(f"  {'OK  ' if apart <= 5_000 else 'INFO'}  when it ended, by each phone's clock: {apart} ms apart" + ("" if apart <= 5_000 else "; a phone's clock is off, or was changed"))
     for sender, receiver in ((a, b), (b, a)):
         who = sender["direction"].lower()
         sent, got = quality(sender, "bytes_sent"), quality(receiver, "bytes_received")
