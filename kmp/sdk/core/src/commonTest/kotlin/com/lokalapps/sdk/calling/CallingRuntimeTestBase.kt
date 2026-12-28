@@ -42,12 +42,17 @@ abstract class CallingRuntimeTestBase {
     // internal, not public: CallingRuntime and FakeMicrophone are internal, and a protected class's public members would expose them.
     protected class Setup internal constructor(internal val runtime: CallingRuntime, val provider: FakeCallingProvider, val events: MutableList<CallingEvent>, val audio: RecordingAudio, internal val microphone: FakeMicrophone, val phone: FakePhoneCalls, internal val audioLog: RecordingAudioLog)
 
-    protected fun TestScope.setup(register: Boolean = true, microphoneAllowed: Boolean = true): Setup {
+    /** The phone's own clock in tests that set [setup]'s `wallClock`: this start plus the test's virtual time. */
+    protected val wallStart = 1_800_000_000_000L
+
+    protected fun TestScope.setup(register: Boolean = true, microphoneAllowed: Boolean = true, wallClock: Boolean = false): Setup {
         val audio = RecordingAudio()
         val microphone = FakeMicrophone(granted = microphoneAllowed)
         val phone = FakePhoneCalls()
         val audioLog = RecordingAudioLog()
-        val runtime = CallingRuntime(backgroundScope, microphone, phone, audioLog, backgroundAudio = { audio }, elapsedMillis = { testScheduler.currentTime })
+        val elapsed = { testScheduler.currentTime }
+        val runtime = if (wallClock) CallingRuntime(backgroundScope, microphone, phone, audioLog, backgroundAudio = { audio }, wallMillis = { wallStart + elapsed() }, elapsedMillis = elapsed)
+            else CallingRuntime(backgroundScope, microphone, phone, audioLog, backgroundAudio = { audio }, elapsedMillis = elapsed)
         val provider = FakeCallingProvider(backgroundScope)
         val events = mutableListOf<CallingEvent>()
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { runtime.events.collect { events += it } }

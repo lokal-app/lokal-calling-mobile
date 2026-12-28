@@ -19,13 +19,22 @@ import androidx.compose.ui.unit.sp
 /** The shortest and longest token lifetimes the demo makes, in minutes. */
 private val MINUTES = 1..1440
 
+/** How long a first token can last, in seconds, with each choice's label. One minute is the shortest the demo makes. */
+internal val TOKEN_LIFETIMES: List<Pair<Int?, String>> = listOf(3600 to "1 hour", 300 to "5 min", 120 to "2 min", 60 to "1 min")
+
+/** How long a renewed token can last. Null seconds: as long as the first token. */
+internal val RENEWAL_LIFETIMES: List<Pair<Int?, String>> = listOf(null to "As first", 60 to "1 min", 120 to "2 min", 300 to "5 min", 3600 to "1 hour")
+
+/** Whether [selected] is none of [presets], so the Custom chip shows it. */
+internal fun isCustomLifetime(selected: Int?, presets: List<Pair<Int?, String>>) = presets.none { it.first == selected }
+
 /**
  * Token lifetime choices: [presets] (seconds to label, null seconds meaning "as the first token") and Custom,
  * which takes whole minutes. [selected] is in seconds.
  */
 @Composable
 internal fun LifetimeChips(selected: Int?, presets: List<Pair<Int?, String>>, onSelect: (Int?) -> Unit) {
-    val custom = presets.none { it.first == selected }
+    val custom = isCustomLifetime(selected, presets)
     var editing by remember { mutableStateOf(false) }
     var minutes by remember(selected) { mutableStateOf(if (custom) selected?.div(60)?.toString().orEmpty() else "") }
     Column {

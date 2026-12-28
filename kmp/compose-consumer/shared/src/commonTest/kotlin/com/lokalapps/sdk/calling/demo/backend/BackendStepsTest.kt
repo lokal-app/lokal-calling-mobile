@@ -15,7 +15,12 @@ class BackendStepsTest {
         assertNull(failed)
         assertEquals("User 9 doesn't exist.", why)
         assertNull(steps.run<Int>("crash", null, onFailure = { why = it }, job = { error("boom") }, output = { JsonPrimitive(it) }))
-        assertEquals("IllegalStateException: boom", why)
+        // Not the error's class name: a release build renames it.
+        assertEquals("Unexpected error: boom", why)
+        assertNull(steps.run<Int>("crash", null, onFailure = { why = it }, job = { throw IllegalStateException() }, output = { JsonPrimitive(it) }))
+        assertEquals("Unexpected error with no message. The log has the details.", why)
+        assertNull(steps.run<Int>("refuse", null, onFailure = { why = it }, job = { throw BackendException("") }, output = { JsonPrimitive(it) }))
+        assertEquals("The backend step failed with no message.", why)
     }
 
     @Test fun stepsChangeByKindAndAProviderChangeClearsEverything() {

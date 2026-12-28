@@ -128,6 +128,11 @@ extension ConfigurableProviders {
   }
 }
 
+/// One SDK value as the JSON text the SDK wrote. Nil when there is none, as with no call in progress.
+struct JsonTextRecord: Record {
+  @Field var json: String?
+}
+
 struct BackendMessageRecord: Record {
   @Field var provider: String
   @Field var body: [String: Any]

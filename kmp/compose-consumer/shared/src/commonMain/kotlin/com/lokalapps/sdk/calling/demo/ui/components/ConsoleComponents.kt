@@ -7,6 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -16,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -25,6 +27,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // Building blocks shared by every demo screen, in the Payment demo's style.
+
+/**
+ * A row that is one switch for a screen reader: its label, its state and its tap. The row's own `Switch` takes a
+ * null `onCheckedChange`, so the row is 48 dp high at least, as the switch alone was.
+ */
+internal fun Modifier.switchRow(on: Boolean, onChange: (Boolean) -> Unit): Modifier =
+    heightIn(min = 48.dp).toggleable(value = on, role = Role.Switch, onValueChange = onChange)
 
 /** A white card with a thin border on the paper background. */
 @Composable

@@ -1,6 +1,7 @@
 package com.lokalapps.sdk.calling.demo.backend
 
 import com.lokalapps.sdk.calling.demo.timeline.DemoTimeline
+import com.lokalapps.sdk.core.logging.Log
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,7 +54,8 @@ internal class BackendSteps {
 
     /**
      * Runs one backend job and records it in the timeline. Returns its result, or null after recording why it failed:
-     * the message of a [BackendException] or [IllegalArgumentException], or the exception's name for anything else.
+     * the message of a [BackendException] or [IllegalArgumentException]. Anything else is not expected: it is reported,
+     * and shown by its message. An error's class name is never shown, since a release build renames it.
      */
     suspend fun <T> run(name: String, input: JsonElement?, onFailure: (String) -> Unit = {}, job: suspend () -> T, output: (T) -> JsonElement): T? =
         try {
@@ -62,8 +64,11 @@ internal class BackendSteps {
             throw e
         } catch (e: Exception) {
             val message = when (e) {
-                is BackendException, is IllegalArgumentException -> e.message ?: e::class.simpleName.orEmpty()
-                else -> "${e::class.simpleName}: ${e.message}"
+                is BackendException, is IllegalArgumentException -> e.message?.takeIf { it.isNotBlank() } ?: "The backend step failed with no message."
+                else -> {
+                    Log.unexpected("demo_backend_step_failed", mapOf("step" to name), e) { "The demo's backend step failed unexpectedly: $name" }
+                    e.message?.takeIf { it.isNotBlank() }?.let { "Unexpected error: $it" } ?: "Unexpected error with no message. The log has the details."
+                }
             }
             DemoTimeline.backend(name, input, null, message)
             onFailure(message)

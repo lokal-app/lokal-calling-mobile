@@ -76,6 +76,8 @@ internal interface StreamTransportEvents {
     fun onCallReconnected(callId: String)
     /** The call broke on this phone. */
     fun onCallFailed(callId: String, error: CallingError)
+    /** A report on how the joined call is going, for the call's summary. Android only so far. */
+    fun onCallStats(callId: String, stats: com.lokalapps.sdk.calling.stream.call.StreamStats) {}
     /** Stream needs a new login token. Returns null when the host has none. */
     suspend fun userToken(): String?
 }

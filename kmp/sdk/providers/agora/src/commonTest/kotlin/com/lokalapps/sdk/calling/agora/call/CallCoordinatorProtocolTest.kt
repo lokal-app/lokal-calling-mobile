@@ -1,5 +1,6 @@
 package com.lokalapps.sdk.calling.agora.call
 
+import com.lokalapps.sdk.calling.agora.common.*
 import com.lokalapps.sdk.calling.agora.signaling.*
 
 import com.lokalapps.sdk.calling.*
@@ -179,5 +180,34 @@ class CallCoordinatorProtocolTest : CallCoordinatorTestBase() {
         b.events.onMessage("1002", message(SignalAction.END)); b.events.onMessage("1009", message(SignalAction.END))
         b.events.onMessage("1002", message(SignalAction.INVITE)); runCurrent()
         assertNull(s.state.value.active)
+    }
+
+    /** A session with the SDK's own clock allowance, on a phone whose clock says [wall]. */
+    private suspend fun TestScope.readyAt(wall: Long) = ready(AgoraConnectionConfig(1001u, credentials), clock = object : CallClock {
+        override fun wallMillis() = wall
+        override fun elapsedMillis() = testScheduler.currentTime
+    })
+
+    @Test fun aPhoneWhoseClockIsAMinuteSlowStillRings() = runSdkTest { _ ->
+        val (s, b) = readyAt(200_000)
+        // Dated 30 s ahead by a clock a minute ahead of this phone's.
+        b.events.onMessage("1002", message(SignalAction.INVITE, "slow", expires = 290_000)); runCurrent()
+        assertEquals(CallPhase.INCOMING, assertNotNull(s.state.value.active).phase)
+    }
+
+    @Test fun aPhoneWhoseClockIsAMinuteFastStillRings() = runSdkTest { _ ->
+        val (s, b) = readyAt(200_000)
+        // Dated 30 s ahead by a clock a minute behind this phone's.
+        b.events.onMessage("1002", message(SignalAction.INVITE, "fast", expires = 170_000)); runCurrent()
+        assertEquals(CallPhase.INCOMING, assertNotNull(s.state.value.active).phase)
+    }
+
+    @Test fun anInvitationFurtherOutOfTimeThanAnyClockWouldBeIsIgnored() = runSdkTest { log ->
+        val (s, b) = readyAt(200_000)
+        b.events.onMessage("1002", message(SignalAction.INVITE, "old", expires = 139_000)); runCurrent()
+        b.events.onMessage("1002", message(SignalAction.INVITE, "far", expires = 321_000)); runCurrent()
+        assertNull(s.state.value.active)
+        assertEquals(listOf("invitation_out_of_time", "invitation_out_of_time"),
+            log.entries.filter { it.level == RecordingLogger.Level.NON_FATAL }.map { it.extras["event"] })
     }
 }

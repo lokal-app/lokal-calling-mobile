@@ -28,7 +28,7 @@ test('failed credentials can be retried', async () => {
   } };
   const setup = new SetupController(() => session, backend);
   await setup.selectUser('1001');
-  assert.deepEqual(setup.getSnapshot().steps.map((step) => step.state), ['done', 'failed', 'waiting']);
+  assert.deepEqual(setup.getSnapshot().steps.map((step) => step.state), ['done', 'failed']);
   assert.match(setup.problem() ?? '', /Get credentials/);
   failing = false;
   await setup.retry();
@@ -90,4 +90,57 @@ test('Stream setup fails when the backend gives no token', async () => {
   const step = setup.getSnapshot().steps.find((it) => it.kind === 'credentials');
   assert.equal(step?.state, 'failed');
   assert.match(step?.detail ?? '', /no API key or token/);
+});
+
+test('a changed channel makes new credentials, and a token says how long it lasts', async () => {
+  const session = new DemoSession('1001');
+  const channels: string[] = [];
+  const backend = { connect: async (setup: { channel: string }) => {
+    channels.push(setup.channel);
+    return { providers: [{ provider_data: { app_id: 'app', rtm_token: `token-for-${setup.channel}` } }] };
+  } };
+  const setup = new SetupController(() => session, backend);
+  await setup.selectUser('1001');
+  assert.equal(setup.getSnapshot().steps[1].detail, 'Issued, lasts 1 hour');
+  setup.edit('channel', 'my-room');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(channels, ['rn-audio-demo', 'my-room']);
+  assert.equal(session.getSnapshot().rtmToken, 'token-for-my-room');
+  // A token typed by hand is not a setting: nothing is made again.
+  setup.setManual(true);
+  setup.edit('channel', 'other-room');
+  setup.edit('rtmToken', 'typed');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(channels.length, 2);
+});
+
+test('a change of the second provider leaves the credentials being made alone', async () => {
+  const session = new DemoSession('1001');
+  let finish: (value: Record<string, unknown>) => void = () => {};
+  const backend = { connect: async () => new Promise<Record<string, unknown>>((resolve) => { finish = resolve; }) };
+  const setup = new SetupController(() => session, backend);
+  const preparing = setup.selectUser('1001');
+  assert.equal(setup.getSnapshot().steps[1].state, 'working');
+  // Stream, the second provider, is dropped: Agora stays on screen.
+  setup.toggleProvider('stream');
+  assert.equal(session.getSnapshot().backendMode, 'agora');
+  finish({ providers: [{ provider_data: { app_id: 'app', rtm_token: 'fresh' } }] });
+  await preparing;
+  assert.equal(setup.getSnapshot().steps[1].state, 'done');
+  assert.equal(session.getSnapshot().rtmToken, 'fresh');
+  assert.equal(setup.problem(), null);
+});
+
+test('dropping the provider on screen drops the credentials being made', async () => {
+  const session = new DemoSession('1001');
+  let finish: (value: Record<string, unknown>) => void = () => {};
+  const backend = { connect: async () => new Promise<Record<string, unknown>>((resolve) => { finish = resolve; }) };
+  const setup = new SetupController(() => session, backend);
+  const preparing = setup.selectUser('1001');
+  setup.toggleProvider('agora');
+  assert.equal(session.getSnapshot().backendMode, 'stream');
+  finish({ providers: [{ provider_data: { app_id: 'old', rtm_token: 'old-token' } }] });
+  await preparing;
+  assert.equal(session.getSnapshot().rtmToken, '');
+  assert.deepEqual(setup.getSnapshot(), { selected: false, steps: [] });
 });

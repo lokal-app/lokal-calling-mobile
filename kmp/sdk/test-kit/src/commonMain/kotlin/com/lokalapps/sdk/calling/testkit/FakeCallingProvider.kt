@@ -81,7 +81,14 @@ class FakeCallingProvider(
 
     /** Pushes core handed over, oldest first. */
     val pushes = mutableListOf<CallPush>()
-    override fun receivePush(push: CallPush) { pushes += push }
+    /** When true (like Agora), a ring push rings its call at once, with no invitation needed. */
+    var ringsFromPush = false
+    /** The calls rung from pushes, by call ID. */
+    val rungFromPush = mutableMapOf<String, FakeProviderCall>()
+    override fun receivePush(push: CallPush) {
+        pushes += push
+        if (ringsFromPush && push.action == CallPushAction.RING) invite(push.callId, metadata = push.metadata)?.let { rungFromPush[push.callId] = it }
+    }
 
     /** Loses the connection for good, as when a provider stops reconnecting by itself. */
     fun drop(error: CallingError) { connectionState.value = ProviderConnection(ConnectionState.DISCONNECTED, error) }
@@ -180,6 +187,17 @@ class FakeCallingProvider(
     private fun failed(code: CallingErrorCode, message: String) = ProviderCallState.Failed(CallingError(code, message))
 }
 
+/**
+ * Two fake providers at once, one as Agora and one as Stream, for tests of what core does across providers.
+ * Each holds at most one call of its own. Neither knows about the other: core alone keeps one call at a time.
+ */
+class TwoFakeProviders(scope: CoroutineScope, connected: Boolean = true) {
+    val agora = FakeCallingProvider(scope, CallingProvider.AGORA, connected)
+    val stream = FakeCallingProvider(scope, CallingProvider.STREAM, connected)
+    val all = listOf(agora, stream)
+    operator fun get(provider: CallingProvider): FakeCallingProvider = all.first { it.provider == provider }
+}
+
 class FakeProviderCall internal constructor(
     override val context: ProviderCallContext,
     initial: ProviderCallState,
@@ -188,6 +206,14 @@ class FakeProviderCall internal constructor(
     override val state: StateFlow<ProviderCallState> = mutable.asStateFlow()
     /** Set to stand in for a provider that can only mute its microphone on hold. */
     override var recordsWhileOnHold = false
+    /** Set before the call ends, to stand in for a provider that measures its calls. */
+    override var quality: CallQuality? = null
+    override val liveQuality = MutableStateFlow<CallQuality?>(null)
+    override val liveProviderStats = MutableStateFlow<JsonObject?>(null)
+    override var providerStats: JsonObject? = null
+        get() { statsFault?.let { throw it }; return field }
+    /** Set to stand in for a provider whose own numbers can't be read when the call ends. */
+    var statsFault: Exception? = null
     val finished get() = mutable.value !is ProviderCallState.Ongoing
     val phase get() = (mutable.value as? ProviderCallState.Ongoing)?.phase
     var lastRejectReason: RejectReason? = null

@@ -1,3 +1,5 @@
+import { DEFAULT_CHANNEL } from '../providers/agora/LocalTokenSource.ts';
+
 /** Which provider the demo calls through. Saved across restarts. */
 export type BackendMode = 'agora' | 'stream';
 export const BACKEND_MODES: readonly (readonly [BackendMode, string])[] = [['agora', 'Agora'], ['stream', 'Stream']];
@@ -16,7 +18,16 @@ export type DemoSettings = {
   userId: string;
   userName: string;
   partnerId: string;
+  /** The provider on screen: its form, its test data and the header's connection. The first of `providers`, when any is picked. */
   backendMode: BackendMode;
+  /** The providers this phone signs in to, in the order picked. A call can use any of them. */
+  providers: BackendMode[];
+  /** The backend calls again on the other provider when a call fails on its own. */
+  backup: boolean;
+  /** The share of calls on Agora, in percent, when the backend picks each call's provider itself. */
+  splitPercent: number;
+  /** The providers whose tokens the backend spoils, from the next connect, call or token request. */
+  badTokens: BackendMode[];
   lifetime: number;
   tokenAnswer: TokenAnswer;
   renewalLifetime: number | null;
@@ -24,7 +35,7 @@ export type DemoSettings = {
   appId: string;
   rtmToken: string;
   rtcToken: string;
-  /** The channel for calls made with manual tokens. Empty: a new room for each call. */
+  /** Agora's RTC channel: a typed one is every call's room. Empty, or left as it starts: a new room for each call. */
   channel: string;
   /** Stream's credentials. */
   streamApiKey: string;
@@ -44,7 +55,20 @@ export const NO_CREDENTIALS = { appId: '', rtmToken: '', rtcToken: '', streamApi
 /** The settings the credentials screen can edit. */
 export type CredentialKey = keyof typeof NO_CREDENTIALS | 'channel';
 
+/** The shares of calls a split can give Agora, in percent. Stream gets the rest. */
+export const SPLIT_PERCENTS = [10, 30, 50, 70, 90] as const;
+
+/** The providers `setup` signs in to, the one on screen first. */
+export function pickedModes(setup: Pick<DemoSettings, 'backendMode' | 'providers'>): BackendMode[] {
+  return setup.providers.includes(setup.backendMode) ? [setup.backendMode, ...setup.providers.filter((mode) => mode !== setup.backendMode)] : [...setup.providers];
+}
+
 export const LIFETIMES = [3600, 300, 120, 60] as const;
+
+/** "1 hour", "5 min": a token lifetime for the screens. */
+export function lifetimeText(seconds: number): string {
+  return seconds % 3600 === 0 ? `${seconds / 3600} hour${seconds === 3600 ? '' : 's'}` : `${seconds / 60} min`;
+}
 
 export function checkLifetime(seconds: number): number {
   if (!Number.isInteger(seconds) || seconds < 60 || seconds > 86_400) throw new Error('A token lasts 1–1440 whole minutes.');
@@ -53,9 +77,9 @@ export function checkLifetime(seconds: number): number {
 
 export function defaultSettings(userId: string): DemoSettings {
   return {
-    userId, userName: `User ${userId}`, partnerId: '', backendMode: 'agora', lifetime: 3600,
+    userId, userName: `User ${userId}`, partnerId: '', backendMode: 'agora', providers: ['agora', 'stream'], backup: false, splitPercent: 50, badTokens: [], lifetime: 3600,
     tokenAnswer: 'fresh', renewalLifetime: null, manualCredentials: false,
-    ...NO_CREDENTIALS, channel: '',
+    ...NO_CREDENTIALS, channel: DEFAULT_CHANNEL,
     pushName: true, pushPhoto: true, cancelReason: 'cancelled',
     stepHandler: false, stepMode: 'parallel', stepReply: 'go', stepDelaySeconds: 3,
   };

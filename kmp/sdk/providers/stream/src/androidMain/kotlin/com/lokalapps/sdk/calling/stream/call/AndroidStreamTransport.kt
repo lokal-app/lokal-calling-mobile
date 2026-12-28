@@ -2,6 +2,7 @@ package com.lokalapps.sdk.calling.stream.call
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import com.lokalapps.sdk.calling.watchingCallStats
 import com.lokalapps.sdk.calling.AudioRoute
 import com.lokalapps.sdk.calling.CallingError
 import com.lokalapps.sdk.calling.CallingErrorCode
@@ -22,7 +23,19 @@ import io.getstream.android.video.generated.models.CustomVideoEvent
 import io.getstream.android.video.generated.models.VideoEvent
 import io.getstream.result.Error as StreamError
 import io.getstream.result.Result
+import com.lokalapps.sdk.calling.NetworkQuality
 import io.getstream.video.android.core.Call
+import io.getstream.video.android.core.CallStatsReport
+import io.getstream.video.android.core.internal.InternalStreamVideoApi
+import kotlinx.coroutines.CancellationException
+import io.getstream.video.android.core.call.stats.model.RtcStatsReport
+import io.getstream.video.android.core.model.NetworkQuality as StreamNetworkQuality
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import io.getstream.video.android.core.ConnectionState
 import io.getstream.video.android.core.EventSubscription
 import io.getstream.video.android.core.StreamVideo
@@ -62,6 +75,7 @@ import kotlinx.serialization.json.jsonObject
  * its notifications, and the backend's push wakes the app.
  * Stream reports on its own threads; every event here is passed on from the main thread.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class AndroidStreamTransport(private val context: Context) : StreamTransport {
     private val main = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var client: StreamVideo? = null
@@ -72,11 +86,15 @@ internal class AndroidStreamTransport(private val context: Context) : StreamTran
     private var joined: Call? = null
     /** Follows the joined call's own connection. */
     private var watch: Job? = null
+    /** Follows the joined call's speaking, network grade and WebRTC numbers, for the call's summary. */
+    private var stats: Job? = null
     /** Follows the joined call's own "ended" from the audio server. */
     private var ended: EventSubscription? = null
     private val serviceConfigs = CallServiceConfigRegistry()
     /** Ends calls. It outlives a logout, so a call that is ending still leaves. */
     private val ending = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    /** The calls a logout closes itself, before it logs out. */
+    private val leaving = LeftCalls<Call>(now = TimeSource.Monotonic.markNow().let { born -> { born.elapsedNow().inWholeMilliseconds } })
 
     override fun connect(config: StreamConnectPayload, events: StreamTransportEvents) {
         this.events = events
@@ -299,9 +317,109 @@ internal class AndroidStreamTransport(private val context: Context) : StreamTran
         stream.speaker.setSpeakerPhone(route == AudioRoute.SPEAKER)
         // The other phone may have joined first, before this one was listening.
         if (stream.state.remoteParticipants.value.isNotEmpty()) events?.onRemoteJoined(call.id)
-        watch(stream)
+        // A join that ends after its call was left must not take the next call's watchers.
+        if (joined?.cid == stream.cid) { watch(stream); watchStats(stream) }
         return null
     }
+
+    /** Runs one watcher of the call's numbers. A fault ends that watcher alone, never the call, and is reported. */
+    private fun CoroutineScope.watching(part: String, stream: Call, block: suspend () -> Unit) = watchingCallStats("stream", part, stream.id, block = block)
+
+    /** Passes on what Stream knows about the joined call's sound. Stream collects all of it anyway. */
+    private fun watchStats(stream: Call) {
+        stats?.cancel()
+        stats = main.launch {
+            fun report(value: StreamStats) { if (joined?.cid == stream.cid) events?.onCallStats(stream.id, value) }
+            // Stream's server says who speaks.
+            watching("speaking", stream) { stream.state.me.flatMapLatest { it?.speaking ?: flowOf(false) }.collect { report(StreamStats.Speaking(local = true, speaking = it)) } }
+            watching("other_speaking", stream) {
+                // Any of them: a phone that rejoined is listed twice for a while, and only its new entry speaks.
+                stream.state.remoteParticipants
+                    .flatMapLatest { all -> if (all.isEmpty()) flowOf(false) else combine(all.map { it.speaking }) { flags -> flags.any { it } } }
+                    .distinctUntilChanged()
+                    .collect { report(StreamStats.Speaking(local = false, speaking = it)) }
+            }
+            watching("network", stream) {
+                stream.state.me.flatMapLatest { it?.networkQuality ?: emptyFlow() }.collect { grade ->
+                    val quality = when (grade) {
+                        is StreamNetworkQuality.Poor -> NetworkQuality.POOR
+                        is StreamNetworkQuality.Good -> NetworkQuality.GOOD
+                        is StreamNetworkQuality.Excellent -> NetworkQuality.EXCELLENT
+                        else -> null
+                    }
+                    quality?.let { report(StreamStats.Network(it)) }
+                }
+            }
+            watching("server", stream) { stream.state.stats.local.collect { report(StreamStats.Server(it?.sfu, stream.sessionId)) } }
+            watching("session", stream) { stream.state.session.collect { session -> session?.id?.let { report(StreamStats.Session(it)) } } }
+            watching("participants", stream) { stream.state.participants.collect { report(StreamStats.Participants(it.size)) } }
+            launch { watchReports(stream, ::report) }
+        }
+    }
+
+    /**
+     * Passes on WebRTC's numbers, every few seconds, at an interval Stream's server sets. Stream marks its report
+     * as internal, so it may change it in any version. A report that can't be read, as when the app brings another
+     * version of Stream, ends this and nothing else: the call goes on, and its summary has no network numbers.
+     */
+    @OptIn(InternalStreamVideoApi::class)
+    private suspend fun watchReports(stream: Call, report: (StreamStats) -> Unit) {
+        try {
+            stream.statsReport.collect { latest ->
+                if (latest == null) return@collect
+                // With each report: Stream's ID for this phone changes when it rejoins, and nothing else says so.
+                report(StreamStats.Server(latest.local?.sfu, stream.sessionId))
+                report(sample(latest))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            reportUnexpected("stats_not_read", mapOf("call_id" to stream.id), e) { "Stream's call numbers could not be read: callId=${stream.id}, problem=$e" }
+        }
+    }
+
+    /**
+     * The sound's numbers from WebRTC's own report, which Stream keeps whole. Stream's typed copy of it drops a
+     * value whose type it didn't expect, and its ready-made figures are for video.
+     */
+    @OptIn(InternalStreamVideoApi::class)
+    private fun sample(report: CallStatsReport): StreamStats.Sample {
+        val sent = audio(report.publisher, "outbound-rtp")
+        // What Stream's server says it got of this phone's sound.
+        val heard = audio(report.publisher, "remote-inbound-rtp")
+        val got = audio(report.subscriber, "inbound-rtp")
+        val entries = report.publisher?.origin?.statsMap
+        // The path in use is the one the transport names. An older nominated path can stay in the report after the
+        // network changed, so "nominated" is only for a report with no such name.
+        val selected = entries?.values?.firstNotNullOfOrNull { entry -> (entry.members["selectedCandidatePairId"] as? String)?.takeIf { entry.type == "transport" } }
+        val path = (selected?.let { entries[it] } ?: entries?.values?.firstOrNull { it.type == "candidate-pair" && it.members["nominated"] == true })?.members
+        // This phone's end of that path: through a relay or not, and over which kind of network.
+        val local = (path?.get("localCandidateId") as? String)?.let { entries?.get(it)?.members }
+        return StreamStats.Sample(
+            bytesSent = sent.long("bytesSent"), bytesReceived = got.long("bytesReceived"),
+            packetsLost = got.long("packetsLost"), packetsReceived = got.long("packetsReceived"),
+            uplinkLossFraction = heard.double("fractionLost"),
+            roundTripSeconds = heard.double("roundTripTime") ?: path.double("currentRoundTripTime"),
+            jitterSeconds = got.double("jitter"),
+            sendStream = sent?.get("ssrc")?.toString(), receiveStream = got?.get("ssrc")?.toString(),
+            concealedSamples = got.long("concealedSamples"), samplesReceived = got.long("totalSamplesReceived"),
+            concealmentEvents = got.long("concealmentEvents"),
+            jitterBufferSeconds = got.double("jitterBufferDelay"), jitterBufferEmitted = got.long("jitterBufferEmittedCount"),
+            relayed = (local?.get("candidateType") as? String)?.let { it == "relay" },
+            relayProtocol = (local?.get("relayProtocol") as? String)?.takeIf { it.isNotEmpty() },
+            networkType = (local?.get("networkType") as? String)?.takeIf { it.isNotEmpty() },
+        )
+    }
+
+    /** The members of the report's entry of this [type] for sound. */
+    @OptIn(InternalStreamVideoApi::class)
+    private fun audio(report: RtcStatsReport?, type: String): Map<String, Any>? =
+        report?.origin?.statsMap?.values?.filter { it.type == type && (it.members["kind"] ?: it.members["mediaType"]) == "audio" }
+            // A phone that rejoined leaves its old entry behind for a while. The busier one is the live one.
+            ?.maxByOrNull { it.members.long("packetsReceived") ?: it.members.long("packetsSent") ?: 0 }?.members
+
+    private fun Map<String, Any>?.long(key: String): Long? = (this?.get(key) as? Number)?.toLong()
+    private fun Map<String, Any>?.double(key: String): Double? = (this?.get(key) as? Number)?.toDouble()
 
     /** Reports the joined call's drops. Stream gets a dropped call back by itself, and gives up after a while. */
     private fun watch(stream: Call) {
@@ -330,11 +448,15 @@ internal class AndroidStreamTransport(private val context: Context) : StreamTran
 
     override fun leave(call: StreamCallRef) {
         val stream = client?.call(call.type, call.id) ?: return
-        if (joined?.cid == stream.cid) { joined = null; watch?.cancel(); ended?.dispose(); ended = null }
+        if (joined?.cid == stream.cid) { joined = null; watch?.cancel(); stats?.cancel(); ended?.dispose(); ended = null }
         // Ending comes first, so the other phone hears "ended" before "left". The microphone closes at once.
         stream.microphone.setEnabled(false)
+        leaving.ending(stream)
         ending.launch {
-            try { withTimeoutOrNull(END_CALL_WAIT_MILLIS) { stream.end() } } finally { stream.leave() }
+            try { withTimeoutOrNull(END_CALL_WAIT_MILLIS) { stream.end() } } finally {
+                // A logout meanwhile left and closed the call already.
+                if (leaving.leaveNow(stream)) stream.leave()
+            }
         }
     }
 
@@ -368,8 +490,14 @@ internal class AndroidStreamTransport(private val context: Context) : StreamTran
         ended = null
         subscription = null
         main.cancel()
-        joined?.leave()
+        // Before the logout, not after it: see [leaving]. Ending the call for the other phone goes on by itself.
+        joined?.let { leaving.ending(it) }
         joined = null
+        leaving.takeAll().forEach { (call, left) ->
+            if (!left) call.leave()
+            // Stream's own closing, which the logout would cancel. Closing twice does nothing.
+            try { call.cleanup() } catch (e: Exception) { reportUnexpected("call_not_closed", mapOf("call_id" to call.id), e) { "Stream's call could not be closed: callId=${call.id}, problem=$e" } }
+        }
         events = null
         val stream = client ?: return
         client = null

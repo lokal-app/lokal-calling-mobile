@@ -1,6 +1,7 @@
 package com.lokalapps.sdk.calling
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.serialization.json.JsonObject
@@ -145,6 +146,27 @@ public interface ProviderCall {
      * mute it. Core then doesn't take the call's own recording for another app's when it decides to resume.
      */
     public val recordsWhileOnHold: Boolean get() = false
+    /**
+     * How the call sounded and how its network held, for the call's [CallSummary]. Core reads it once, after the
+     * call finished, so set it before [state] turns Ended or Failed. Null when the provider measured nothing.
+     */
+    public val quality: CallQuality? get() = null
+    /**
+     * The provider's own numbers for the finished call, for [CallSummary.providerStats]. The provider owns the keys
+     * and says what they mean in its guide. Read with [quality]. Null when there are none.
+     */
+    public val providerStats: JsonObject? get() = null
+    /**
+     * The same numbers as [quality], so far, while the call is in progress, for [LokalCallingSdk.liveCallQuality].
+     * The provider sets a new value whenever it learns something, about every two seconds at best. Null until it
+     * measured something. Core follows it only until the call finishes.
+     */
+    public val liveQuality: StateFlow<CallQuality?> get() = NoLiveQuality
+    /**
+     * The same numbers as [providerStats], so far, while the call is in progress, for
+     * [LokalCallingSdk.liveProviderStats]. Set with [liveQuality]. Null until there are any.
+     */
+    public val liveProviderStats: StateFlow<JsonObject?> get() = NoLiveStats
     // Optional features will be nullable properties with a default of null, so existing providers keep compiling.
 }
 
@@ -203,3 +225,14 @@ public sealed interface ProviderCallState {
 @Retention(AnnotationRetention.BINARY)
 @Target(AnnotationTarget.CLASS, AnnotationTarget.FUNCTION, AnnotationTarget.PROPERTY)
 public annotation class CallingProviderApi
+
+/** For a provider that measures nothing during a call. */
+private val NoLiveQuality: StateFlow<CallQuality?> = MutableStateFlow(null)
+private val NoLiveStats: StateFlow<JsonObject?> = MutableStateFlow(null)
+
+/**
+ * How wrong a phone's clock may be when a ring's expiry is checked, in milliseconds. A clock set by hand can be a
+ * minute off, and a call that never rings is worse than one that rings a little late.
+ */
+@CallingProviderApi
+public const val RING_CLOCK_ALLOWANCE_MILLIS: Long = 60_000

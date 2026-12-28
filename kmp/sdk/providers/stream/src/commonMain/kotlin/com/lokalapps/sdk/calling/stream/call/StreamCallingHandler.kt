@@ -89,6 +89,12 @@ internal class StreamCallingHandler(
         override fun onCustomData(callId: String, senderId: String, custom: JsonObject) { if (live) customData(this, callId, senderId, custom) }
         override fun onRemoteLeft(callId: String) { if (live) remoteLeft(this, callId) }
         override fun onCallReconnecting(callId: String) { if (live) reconnecting(this, callId) }
+        override fun onCallStats(callId: String, stats: StreamStats) {
+            val call = ongoingCall(callId)?.takeIf { live } ?: return
+            val now = clock.elapsedMillis()
+            call.stats.add(stats, now)
+            call.live.value = call.stats.snapshot(now); call.liveStats.value = call.stats.liveProviderStats()
+        }
         override fun onCallReconnected(callId: String) {
             val call = ongoingCall(callId)?.takeIf { live && it.reconnecting } ?: return
             call.reconnecting = false
@@ -278,7 +284,7 @@ internal class StreamCallingHandler(
 
     /** A ring push kept until Stream is connected, with the time the backend says the ring stops. */
     private inner class PushedRing(val ref: StreamCallRef, val expiresAt: Long?) {
-        fun expired() = expiresAt != null && expiresAt <= clock.wallMillis()
+        fun expired() = expiresAt != null && clock.wallMillis() - expiresAt >= RING_CLOCK_ALLOWANCE_MILLIS
     }
     /** Calls a cancel push stopped. A ring for one of them, from a push or from Stream, comes too late to ring. */
     private val cancelledCallIds = ArrayDeque<String>()
@@ -363,10 +369,18 @@ internal class StreamCallingHandler(
         val callId = invitation.call.id
         // Stream can deliver a ring twice, and a ring for a call that already ended here is stale.
         if (current?.context?.callId == callId || callId in finishedCallIds || callId in cancelledCallIds) return
-        if (current?.ongoing != null) {
-            // On a call already: answer busy here, as Agora does, and don't ring.
-            tell(login) { reject(invitation.call, StreamRejectReason.BUSY) }
-            return
+        val ours = current?.takeIf { it.ongoing != null }
+        if (ours != null) {
+            // Both called each other at once. Both phones compare the same two IDs, so they agree:
+            // the smaller call ID goes on. The other phone cancels its own call and rings for it.
+            val crossed = ours.outgoing && ours.peerId == invitation.callerId &&
+                (ours.phase == CallPhase.PREPARING || ours.phase == CallPhase.OUTGOING)
+            if (!crossed || callId >= ours.context.callId) {
+                if (crossed) Log.i { "Calls crossed with ${invitation.callerId}; ours goes on: ours=${ours.context.callId}, theirs=$callId" }
+                // On a call already: answer busy here, as Agora does, and don't ring.
+                tell(login) { reject(invitation.call, StreamRejectReason.BUSY) }
+                return
+            }
         }
         val custom = try { StreamPayloadReader.read(StreamCallCustom.serializer(), invitation.custom) }
             catch (e: Exception) {
@@ -380,6 +394,11 @@ internal class StreamCallingHandler(
             reportUnexpected("unsupported_call_type", mapOf("call_id" to callId, "call_type" to custom.callType)) { "Refused a Stream ring of type ${custom.callType}: callId=$callId" }
             tell(login) { reject(invitation.call, StreamRejectReason.DECLINE) }
             return
+        }
+        // Only now, with their call known to be good: a ring that is refused must leave our own call alone.
+        if (ours != null) {
+            Log.i { "Calls crossed with ${invitation.callerId}; theirs goes on: ours=${ours.context.callId}, theirs=$callId" }
+            endLocally(ours, ProviderCallState.Ended(CallEndReason.CANCELLED), StreamRejectReason.CANCEL)
         }
         val providerData = StreamPayloadReader.write(StreamIncomingPayload.serializer(), StreamIncomingPayload(invitation.callerId, invitation.call.type))
         val call = StreamProviderCall(
@@ -440,6 +459,8 @@ internal class StreamCallingHandler(
         if (error != null) return failAndLeave(login, call, error)
         val now = call.ongoing ?: return
         call.joined = true
+        call.stats.start(clock.elapsedMillis())
+        silenceStats(call)
         // What the user chose while the audio was joining.
         // A choice Stream refuses goes back to what the audio joined with, so the state says what is true.
         if (now.microphoneMuted != asked.microphoneMuted) {
@@ -447,6 +468,8 @@ internal class StreamCallingHandler(
             if (result is CommandResult.Rejected) {
                 Log.w { "Stream refused the microphone choice made while joining: callId=${call.context.callId}, result=$result" }
                 call.update { it.copy(microphoneMuted = asked.microphoneMuted) }
+                // The numbers were told of the refused choice.
+                silenceStats(call)
             }
         }
         if (now.audioRoute != asked.audioRoute) {
@@ -666,6 +689,7 @@ internal class StreamCallingHandler(
         val held = call.ongoing?.onHold == true
         val result = if (call.joined && !held) session?.stream?.setMicrophoneMuted(muted) ?: invalidState() else CommandResult.Accepted
         if (result == CommandResult.Accepted) call.update { it.copy(microphoneMuted = muted) }
+        if (result == CommandResult.Accepted) silenceStats(call)
         result
     }
 
@@ -679,6 +703,7 @@ internal class StreamCallingHandler(
         if (result is CommandResult.Rejected) return@onScope result
         Log.i { "Call ${if (onHold) "on hold" else "off hold"}: callId=${call.context.callId}" }
         call.update { it.copy(onHold = onHold) }
+        silenceStats(call)
         // So the other phone can say "On hold" rather than play silence.
         say(login, call, if (onHold) StreamCallMessageType.HOLD else StreamCallMessageType.RESUME)
         CommandResult.Accepted
@@ -722,6 +747,15 @@ internal class StreamCallingHandler(
         if (error != null) Log.i { "Stream could not tell the other phone: $error" }
     }
 
+    /** Tells the call's numbers whether this phone sends sound now, and whether it plays any. Muted or on hold, it sends none. On hold it plays none. */
+    private fun silenceStats(call: StreamProviderCall) {
+        val now = call.ongoing ?: return
+        val at = clock.elapsedMillis()
+        call.stats.silence(now.microphoneMuted || now.onHold, at)
+        call.stats.hold(now.onHold, at)
+        call.live.value = call.stats.snapshot(at)
+    }
+
     private fun finish(call: StreamProviderCall, outcome: ProviderCallState) {
         val duration = call.durationSeconds(clock)
         val final = when (outcome) {
@@ -729,6 +763,9 @@ internal class StreamCallingHandler(
             is ProviderCallState.Failed -> outcome.copy(durationSeconds = duration)
             is ProviderCallState.Ongoing -> return
         }
+        // The numbers first: core reads them as soon as it sees the call finished.
+        if (call.ongoing != null) call.finalStats = call.stats.finish(clock.elapsedMillis())
+        call.live.value = null; call.liveStats.value = null
         if (!call.finish(final)) return
         finishedCallIds.addLast(call.context.callId)
         if (finishedCallIds.size > REMEMBERED_CALLS) finishedCallIds.removeFirst()

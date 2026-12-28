@@ -28,6 +28,13 @@ export function mergedEntries(entries: readonly TimelineEntry[], vendor: readonl
   return [...entries, ...vendor].sort((a, b) => a.id - b.id);
 }
 
+/** A log entry's title for the logger's level, as the Compose demo words it. */
+export function logTitle(level: 'd' | 'i' | 'w' | 'e' | 'nonFatal'): string {
+  return { d: 'debug', i: 'info', w: 'warning', e: 'error', nonFatal: 'non_fatal' }[level];
+}
+
+/** The kind in the timeline's own short word. */
+export function kindLabel(kind: TimelineKind): string { return kind === 'command' ? 'cmd' : kind; }
 export function utcTime(at: number): string { return new Date(at).toISOString().slice(11, 23); }
 export function rawText(value: unknown): string {
   if (typeof value === 'string') return value;

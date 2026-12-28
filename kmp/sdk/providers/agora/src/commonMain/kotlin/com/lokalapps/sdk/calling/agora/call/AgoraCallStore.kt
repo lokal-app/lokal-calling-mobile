@@ -33,7 +33,8 @@ internal class AgoraCallStore(
         val next = snapshot.toCallState() ?: return
         val call = calls[context.callId]
         when {
-            next !is ProviderCallState.Ongoing -> call?.let { finish(it, next) }
+            // The numbers first: core reads them as soon as it sees the call finished.
+            next !is ProviderCallState.Ongoing -> call?.let { it.stats = snapshot.stats; finish(it, next) }
             !current -> Unit
             call != null -> call.publish(next)
             next.phase == CallPhase.INCOMING -> {

@@ -1,5 +1,6 @@
 package com.lokalapps.sdk.calling.agora.call
 
+import com.lokalapps.sdk.calling.agora.media.CallStats
 import com.lokalapps.sdk.calling.*
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -83,5 +84,20 @@ class AgoraCallStoreTest {
         store.route(SessionCallState.Ongoing(context("in"), CallPhase.INCOMING)); runCurrent()
         // Agora's session already has this call, so a hang-up at once must reach the session, not stop a setup.
         assertTrue(assertIs<AgoraProviderCall>(invited.single()).published)
+    }
+
+    @Test fun aFinishedCallHasItsNumbersBeforeItsLastState() = runTest {
+        val (store, invited) = store()
+        store.route(SessionCallState.Ongoing(context("in"), CallPhase.INCOMING)); runCurrent()
+        val call = invited.single()
+        val seen = mutableListOf<CallQuality?>()
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            call.state.collect { if (it is ProviderCallState.Ended) seen += call.quality }
+        }
+        val quality = CallQuality(remoteAudioReceived = true)
+        store.route(SessionCallState.Ended(context("in"), CallEndReason.REMOTE_HANGUP, 3, CallStats(quality, null)))
+        runCurrent()
+        assertEquals(listOf<CallQuality?>(quality), seen)
+        assertNull(call.providerStats)
     }
 }

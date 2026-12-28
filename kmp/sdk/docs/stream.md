@@ -36,7 +36,45 @@ With the SDK's defaults that is more than 60 s (10 s + 30 s + 20 s). 70 s is a g
 
 **Stream's login is a second connection.** The call's audio can go on without it, but the other phone's hang-up, its hold and your backend's end all arrive over the login. So a connected call also shows `RECONNECTING` while the login is away, and returns to `IN_CALL` when it is back. If the login stays away for `call_reconnect_timeout_millis`, the call fails: with `CREDENTIAL_FAILURE` when Stream refused the token and your app had no new one, and with `CONNECTION_LOST` otherwise.
 
+**A login token Stream refuses at connect** is told differently on the two platforms. On iPhone the connection fails with `CREDENTIAL_FAILURE`. On Android it fails with `PROVIDER_FAILURE`, "Stream did not connect.": Stream's Android SDK drops a refused token and doesn't say why. So on Android, don't rely on the code to tell a bad token from another failure. Either way the SDK connects again by itself, with fresh data from your `ConnectRequestProvider`. A token that expires later is not affected: Stream asks your app for a new one.
+
 **A hang-up ends the call in Stream** for both phones. That is how the other phone tells a hang-up (`REMOTE_HANGUP`) from a drop. A phone that can't reach Stream when it hangs up looks like a drop to the other phone.
+
+## Call numbers
+
+`CallSummary.quality` and `providerStats` (see [A summary of each call](calls.md#a-summary-of-each-call)).
+
+- On Android the reports come about every ten seconds, so `bytesSent` and `bytesReceived` stop at the last report: up to ten seconds of the call's end are missing from them. The bitrates are right, since they are averaged up to that report. On iOS the reports come about every two seconds. A summary whose totals stop more than three seconds before the call's end has `BYTES_UP_TO_LAST_REPORT` in its quality's `notes`.
+- Talk time: Stream's server says when each person is speaking. The time between "speaking" and "not speaking" is counted. The server may count noise as speech. The quality's `notes` hold `SPEECH_BY_SERVER`.
+- The network numbers (loss, delay, bitrate, bytes) come from a report Stream reads every few seconds, at an interval its server sets. Stream takes its first report as the audio joins, before any sound, so a call shorter than the interval has little or none of them.
+- `remoteAudioReceived` is true once sound arrived at this phone. The server hearing the other person doesn't count: that doesn't say the sound reached this phone. It is false only when a later report still says nothing arrived, and null on a call too short for one.
+- `roundTripMillis` is the round trip between this phone and Stream's audio server, not to the other phone. It and the loss sending aren't sampled while this phone is muted or on hold.
+- Loss sending is what Stream's server says it lost of this phone's sound. Loss receiving is what this phone lost of the sound sent to it. That includes what the other phone lost on its way to Stream's server: the server passes the sound on with those packets missing. So a phone on a good network shows loss receiving when the other phone's network is bad. The quality's `notes` hold `RECEIVE_LOSS_INCLUDES_SENDER`.
+- Bitrates are the bytes of sound over the time from joining the audio until the last report.
+- On Android, the report is a part of Stream's SDK that Stream marks as internal. If your app brings another version of Stream that changed it, the network numbers are left out and the call is unaffected.
+
+`providerStats` has these keys, each only when Stream reported it:
+
+| Key | Meaning |
+|---|---|
+| `session_id` | Stream's own ID for this phone's part in the call, which its dashboard knows it by. |
+| `sfu` | Stream's audio server the call ran on: its address on Android, its name on iOS. |
+| `jitter_millis`, `jitter_millis_worst` | How unevenly the other person's sound arrived: the average and the worst. |
+| `stats_reports` | How many reports the network numbers come from. |
+
+More of the call, from WebRTC and from what Stream tells the phone:
+
+| Key | Meaning |
+|---|---|
+| `call_session_id` | Stream's own ID for the call's session, which its dashboard and its call reports know the call by. |
+| `sfus`, `sfu_count` | Every audio server this phone used in the call, in order, and how many. More than one means the call moved. |
+| `max_participants` | The most people in the call at once, as this phone saw it, its own user included. |
+| `relayed` | Whether this phone's sound went through a relay (TURN) at any time. |
+| `relay_protocol` | The protocol to that relay: `udp`, `tcp` or `tls`. |
+| `network_type` | The phone's kind of network, as WebRTC names it: `wifi`, `cellular` and so on. |
+| `concealed_audio_percent` | How much of the other person's sound WebRTC made up, because its packets were lost or late. |
+| `concealment_events` | How many times it had to. |
+| `jitter_buffer_millis` | The average delay WebRTC added to smooth the sound. |
 
 ## Messages between the phones
 

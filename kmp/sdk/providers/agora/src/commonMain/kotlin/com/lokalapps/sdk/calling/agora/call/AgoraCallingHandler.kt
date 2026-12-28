@@ -71,6 +71,10 @@ internal class AgoraCallingHandler(
         credentialSource = credentials
         return prepare(payload.configuration(settings))
     }
+    /** The call in progress, measured so far. One call at a time, so every call object shares it. */
+    internal val liveQuality = MutableStateFlow<CallQuality?>(null)
+    /** Its own Agora numbers so far, shared the same way. */
+    internal val liveProviderStats = MutableStateFlow<JsonObject?>(null)
     private val calls = AgoraCallStore { context, state -> AgoraProviderCall(context, state, this) }
     override val incomingCalls: SharedFlow<ProviderCall> = calls.incomingCalls
     private val forApp = MutableSharedFlow<JsonObject>(extraBufferCapacity = Channel.UNLIMITED)
@@ -138,6 +142,8 @@ internal class AgoraCallingHandler(
         observers = listOf(
             scope.launch(start = CoroutineStart.UNDISPATCHED) { created.handlerState.collect { if (session === created) publishState(it) } },
             scope.launch(start = CoroutineStart.UNDISPATCHED) { created.connection.collect { if (session === created) connectionStatus.value = it } },
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { created.liveQuality.collect { if (session === created) liveQuality.value = it } },
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { created.liveProviderStats.collect { if (session === created) liveProviderStats.value = it } },
             scope.launch(start = CoroutineStart.UNDISPATCHED) { created.backendMessages.collect { if (session === created) forApp.emit(it) } },
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 created.updates.collect {
@@ -289,12 +295,15 @@ internal class AgoraCallingHandler(
         val previousCleanup = cleanup
         if (target != null) updateState(target)
         val finalDurationSeconds = target?.durationSeconds
+        val finalStats = target?.takeStats()
+        // Before the coordinator closes: its close can run at once, and its ended state has no numbers left to
+        // carry. The ended state below does.
+        observers.forEach { it.cancel() }; observers = emptyList()
         target?.dispose()
         session = null
         configuration = null
-        observers.forEach { it.cancel() }; observers = emptyList()
         val ongoing = current.value as? SessionCallState.Ongoing
-        if (ongoing != null) publishState(SessionCallState.Ended(ongoing.context, CallEndReason.DISPOSED, finalDurationSeconds ?: 0))
+        if (ongoing != null) publishState(SessionCallState.Ended(ongoing.context, CallEndReason.DISPOSED, finalDurationSeconds ?: 0, finalStats))
         connectionStatus.value = ProviderConnection(ConnectionState.CLOSED)
         cleanup = scope.launch(start = CoroutineStart.LAZY) {
             withContext(NonCancellable) {

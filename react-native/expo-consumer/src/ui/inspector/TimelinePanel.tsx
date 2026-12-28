@@ -1,26 +1,38 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { FlatList, Pressable, Text, View } from 'react-native';
+import { FlatList, Text, View } from 'react-native';
 import { timeline } from '../../sdk/CallingSetup';
-import { keepsEntry, mergedEntries, rawText, TIMELINE_LIMIT, timelineFilters, VENDOR_LIMIT, timelineText, utcTime, type TimelineEntry, type TimelineFilter } from '../../timeline/DemoTimeline';
+import { keepsEntry, kindLabel, mergedEntries, rawText, TIMELINE_LIMIT, timelineFilters, VENDOR_LIMIT, timelineText, utcTime, type TimelineEntry, type TimelineFilter } from '../../timeline/DemoTimeline';
 import { useDemo } from '../CallingDemoContext';
-import { ActionButton, Badge, Choice, CodeBlock } from '../components/DemoControls';
-import { colors, layout, mono } from '../theme/DemoTheme';
+import { CodeBlock, FilterPill, SectionHeading, TextAction, tones } from '../components/DemoControls';
+import { colors, mono } from '../theme/DemoTheme';
 import { CopyAction } from './CopyAction';
 
+/** The summary shows this many lines until it is opened. */
+const SUMMARY_LINES = 3;
+/** A summary this long is surely cut, so it gets "Show more" before it is measured. */
+const LONG_SUMMARY = 130;
+
+/** One entry: title and kind, time, summary, and raw data on demand. */
 function Entry({ entry, expanded, onToggle }: { entry: TimelineEntry; expanded: boolean; onToggle: () => void }) {
-  return <View style={{ borderBottomWidth: 1, borderBottomColor: colors.line, paddingVertical: 12, gap: 6 }}>
-    <View style={[layout.row, { alignItems: 'flex-start' }]}><Text style={[layout.grow, { color: entry.tone === 'bad' ? colors.red : colors.ink, fontSize: 13, fontWeight: '800' }]}>{entry.title}</Text>
-      <Badge label={entry.kind} tone={entry.tone} /></View>
-    <Text style={[layout.muted, { fontFamily: mono, fontSize: 10 }]}>{utcTime(entry.at)} UTC</Text>
-    <Text selectable numberOfLines={expanded ? undefined : 3} style={{ color: colors.body, fontFamily: mono, fontSize: 11, lineHeight: 17 }}>{entry.summary}</Text>
-    <View style={layout.wrap}><Pressable accessibilityRole="button" accessibilityLabel={`${expanded ? 'Hide' : 'Show'} raw ${entry.title}`}
-      accessibilityState={{ expanded }} onPress={onToggle} style={{ minHeight: 40, paddingVertical: 10, justifyContent: 'center' }}>
-      <Text style={{ color: colors.blue, fontSize: 12, fontWeight: '700' }}>{entry.data !== undefined ? expanded ? 'Hide raw' : 'Show raw' : expanded ? 'Show less' : 'Show more'}</Text>
-    </Pressable><CopyAction label={`Copy ${entry.title}`} text={() => entry.kind === 'log' ? timelineText([entry]) : entry.data === undefined ? entry.summary : rawText(entry.data)} /></View>
-    {expanded && entry.data !== undefined ? <CodeBlock value={entry.data} /> : null}
+  const raw = entry.data !== undefined;
+  // A summary that fills every line may be cut, whatever its length: the screen's width and the text size decide.
+  const [filled, setFilled] = useState(false);
+  const more = raw || expanded || filled || entry.summary.length > LONG_SUMMARY || entry.summary.includes('\n');
+  return <View style={{ paddingTop: 10 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+      <Text style={{ flex: 1, color: entry.tone === 'bad' ? colors.red : colors.ink, fontSize: 13, fontWeight: '800' }}>{entry.title}</Text>
+      <Text style={{ marginLeft: 12, color: tones[entry.tone][1], fontSize: 11, fontWeight: '700' }}>{kindLabel(entry.kind)}</Text></View>
+    <Text style={{ marginTop: 2, color: colors.muted, fontFamily: mono, fontSize: 10 }}>{utcTime(entry.at)}</Text>
+    <Text selectable numberOfLines={expanded ? undefined : SUMMARY_LINES} onTextLayout={(event) => { if (event.nativeEvent.lines.length >= SUMMARY_LINES) setFilled(true); }} style={{ marginTop: 4, color: colors.body, fontFamily: mono, fontSize: 11, lineHeight: 16 }}>{entry.summary}</Text>
+    {more ? <View style={{ flexDirection: 'row', alignItems: 'center', marginLeft: -8 }}>
+      <TextAction label={raw ? expanded ? 'Hide raw' : 'Show raw' : expanded ? 'Show less' : 'Show more'} name={`${expanded ? 'Hide' : 'Show'} raw ${entry.title}`} onPress={onToggle} />
+      <CopyAction label={`Copy ${entry.title}`} text={() => entry.kind === 'log' ? timelineText([entry]) : raw ? rawText(entry.data) : entry.summary} /></View> : null}
+    {expanded && raw ? <View style={{ marginTop: 6 }}><CodeBlock value={entry.data} /></View> : null}
+    <View style={{ marginTop: 10, height: 1, backgroundColor: colors.line }} />
   </View>;
 }
 
+/** Newest first, grouped by call, with filters, Copy all and Clear. */
 export function TimelinePanel() {
   const vm = useDemo();
   const [filter, setFilter] = useState<TimelineFilter>('All');
@@ -34,17 +46,21 @@ export function TimelinePanel() {
   const all = withVendor ? mergedEntries(vm.entries, vendorEntries) : vm.entries;
   const entries = all.filter((entry) => keepsEntry(filter, entry, vm.call?.callId)).slice().reverse();
   return <FlatList data={entries} keyExtractor={(entry) => String(entry.id)} renderItem={({ item, index }) => <>
-    {item.callId && item.callId !== entries[index - 1]?.callId ? <Text selectable style={{ color: colors.body, fontFamily: mono, fontSize: 11,
-      backgroundColor: '#F1F4F9', borderRadius: 8, padding: 10, marginTop: 12 }}>Call {item.callId}</Text> : null}
+    {/* A header wherever a run of entries for one call starts. */}
+    {item.callId && item.callId !== entries[index - 1]?.callId ? <Text selectable style={{ marginTop: 12, borderRadius: 8, overflow: 'hidden', backgroundColor: '#F1F4F9',
+      paddingHorizontal: 10, paddingVertical: 6, color: colors.body, fontFamily: mono, fontSize: 11, fontWeight: '700' }}>Call {item.callId}</Text> : null}
     <Entry entry={item} expanded={opened.has(item.id)} onToggle={() => setOpened((current) => {
       const next = new Set(current); if (next.has(item.id)) next.delete(item.id); else next.add(item.id); return next;
     })} /></>}
-    contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 28 }} keyboardShouldPersistTaps="handled"
-    ListHeaderComponent={<View style={{ paddingVertical: 14, gap: 10 }}><View style={layout.row}><Text style={[layout.title, layout.grow]}>Timeline</Text>
-      <CopyAction label="Copy all" text={() => timelineText(all)} /><ActionButton label="Clear" secondary compact onPress={() => { timeline.clear(); setOpened(new Set()); }} /></View>
-      <Text style={layout.muted}>Newest first · times in UTC · the last {TIMELINE_LIMIT} are kept, and Stream's last {VENDOR_LIMIT}.</Text>
-      <View style={layout.wrap}>{timelineFilters.filter((name) => name !== 'This call' || vm.call !== null).map((name) =>
-        <Choice key={name} label={name} selected={filter === name} onPress={() => setFilter(name)} />)}
-        <Choice label={`Stream's own · ${vendorEntries.length}`} selected={withVendor} onPress={() => setWithVendor((current) => !current)} /></View></View>}
-    ListEmptyComponent={<Text style={[layout.muted, { paddingVertical: 20 }]}>{all.length === 0 ? 'Nothing recorded yet. Connect to see the SDK at work.' : 'No entries match this filter.'}</Text>} />;
+    contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }} keyboardShouldPersistTaps="handled"
+    ListHeaderComponent={<View>
+      <SectionHeading title="Timeline" copy={`Newest first · times in UTC · the last ${TIMELINE_LIMIT} are kept, and Stream's last ${VENDOR_LIMIT}.`}
+        trailing={<View style={{ flexDirection: 'row' }}><CopyAction label="Copy all" text={() => timelineText(all)} />
+          <TextAction label="Clear" onPress={() => { timeline.clear(); setOpened(new Set()); }} /></View>} />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10, marginBottom: 6 }}>
+        {timelineFilters.filter((name) => name !== 'This call' || vm.call !== null).map((name) =>
+          <FilterPill key={name} label={name} selected={filter === name} onPress={() => setFilter(name)} />)}
+        <FilterPill label={`Stream's own · ${vendorEntries.length}`} selected={withVendor} onPress={() => setWithVendor((current) => !current)} /></View></View>}
+    ListEmptyComponent={<Text style={{ marginTop: 12, color: colors.muted, fontSize: 13 }}>
+      {all.length === 0 ? 'Nothing recorded yet. Connect to see the SDK at work.' : 'No entries match this filter.'}</Text>} />;
 }

@@ -32,7 +32,10 @@ internal fun TestDataPanel(controller: CallController, bottomInset: Dp, modifier
     val edits by controller.inspector.testDataEdits.collectAsState()
     // Defaults follow the form, so they're rebuilt whenever it changes.
     val config = remember(setup) { controller.inspector.testDataConfig() }
-    TestDataContent(config, controller.inspector::testDataDefault, edits, controller.inspector::saveTestData, controller.inspector::resetTestData, controller.inspector::resetAllTestData, bottomInset, modifier)
+    // The connect document's default carries the Accept check's step mode, so it's read again when that changes.
+    val stepMode = controller.acceptCheck.choice.collectAsState().value.mode
+    val defaultFor = remember(stepMode) { { document: TestDocument, setup: DemoSetup -> controller.inspector.testDataDefault(document, setup) } }
+    TestDataContent(config, defaultFor, edits, controller.inspector::saveTestData, controller.inspector::resetTestData, controller.inspector::resetAllTestData, bottomInset, modifier)
 }
 
 /**

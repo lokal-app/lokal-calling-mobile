@@ -52,4 +52,15 @@ class DemoNavigationTest {
         assertEquals("No answer.", state.displayMessage(ProviderConnection(ConnectionState.CONNECTED)))
         assertEquals("No answer.", state.displayMessage(ProviderConnection(ConnectionState.DISCONNECTED)))
     }
+    @Test fun onlyAFailureIsShownAsAnError() {
+        val refused = CallingError(CallingErrorCode.CREDENTIAL_FAILURE, "The token was refused.")
+        val connected = ProviderConnection(ConnectionState.CONNECTED)
+        // A call that failed, and a login that failed with no call.
+        assertEquals(DemoStatus("The token was refused.", isError = true), CallState(status = CallStatus.Failed(refused)).displayStatus(connected))
+        assertEquals(DemoStatus("The token was refused.", isError = true), CallState().displayStatus(ProviderConnection(ConnectionState.DISCONNECTED, refused)))
+        // An ended call is no error, though the login failed since: the line is about the call.
+        val ended = CallState(status = CallStatus.Ended(CallEndReason.NO_ANSWER))
+        assertEquals(DemoStatus("No answer."), ended.displayStatus(ProviderConnection(ConnectionState.DISCONNECTED, refused)))
+        assertFalse(CallState().displayStatus(connected).isError)
+    }
 }

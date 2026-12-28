@@ -62,6 +62,88 @@ Outgoing setup is visible as `Ongoing(PREPARING)`. The other phases are `OUTGOIN
 
 Providers own call duration: whole seconds since the attempt first entered `IN_CALL`, zero if it never connected. Terminal events carry the final duration.
 
+### A summary of each call
+
+`LokalCallingSdk.callSummaries` sends one `CallSummary` per finished call, after the call's last event. Send it to your own analytics, to compare providers and watch call quality. It isn't replayed, so collect it at app level, from start-up. `CallSummary.toJson()` gives it as JSON text with snake_case keys, every field included, to send as it is. In React Native, `LokalCalling.addCallSummaryListener` gives that same JSON as an object, and `LokalCalling.liveCallQuality()` the call in progress's numbers.
+
+| Field | What it says |
+|---|---|
+| `callId`, `provider`, `direction` | Which call, the provider that carried it, and whether this phone made or received it. |
+| `timeToRingMillis` | Outgoing: from `call()` until the call was sent to the other phone. Incoming: from the call's ring push until it rang here. Null when it never rang, or when an incoming call had no push before it. |
+| `timeToConnectMillis` | Outgoing: from `call()` until both phones were in the call. Incoming: from the user's answer until then. Null when it never connected. |
+| `reconnectCount`, `reconnectMillis` | How many times the call showed `RECONNECTING`, and for how long in all. |
+| `durationSeconds` | The provider's duration, as on the terminal event. |
+| `endReason`, `error` | How it finished: one of the two is set. `error.providerCode` has the provider's own code. |
+| `ringMillis` | How long the call rang, until it was answered or ended unanswered. Null when it never rang. |
+| `endedIn` | The step the call was at when it finished, such as `OUTGOING` for one nobody answered. |
+| `muteCount`, `mutedMillis` | How many times the microphone was muted while both phones were in the call, and for how long in all. |
+| `holdCount`, `heldMillis` | How many times the call was on hold, as when a phone call comes in, and for how long in all. |
+| `audioRoute`, `audioRouteChanges` | Where the sound played when the call ended, and how many times it moved while both phones were in the call. |
+| `longestReconnectMillis` | The longest single time in `RECONNECTING`. |
+| `fromPush` | Whether a ring push came before an incoming call. |
+| `startedAtEpochMillis`, `endedAtEpochMillis` | When the call started and finished, by the phone's own clock, to match your backend's logs. |
+| `quality` | What the provider measured: see below. Null when it measured nothing. |
+| `providerStats` | The provider's own numbers, as JSON. The provider's guide lists the keys. Null when there are none. |
+
+`quality` is a `CallQuality`. Every provider fills the same fields, each from its own numbers, so compare them across providers only roughly. A field is null when the provider couldn't measure it.
+
+| Field | Meaning |
+|---|---|
+| `localTalkMillis`, `remoteTalkMillis` | How long this phone's user spoke, and the other person. This user's speech isn't counted while muted or on hold. The other person's time is an estimate on some providers: the provider's guide says. For analytics, take each person's time from their own phone. |
+| `remoteAudioReceived` | Whether any sound from the other person arrived. False on a call that connected means this phone heard nothing. |
+| `uplinkLossPercent`, `downlinkLossPercent` | Sound lost on the way, sent and received: the `average`, the `worst` and the `latest` value. |
+| `roundTripMillis` | The network delay: `average`, `worst` and `latest`. The provider's guide says what it measures. |
+| `sendKbps`, `receiveKbps` | The average bitrate of the sound, each way. |
+| `bytesSent`, `bytesReceived` | Bytes of sound, each way. |
+| `worstNetworkQuality` | The worst grade the provider gave this phone's network: `POOR`, `GOOD` or `EXCELLENT`. |
+| `networkQuality` | The grade it gave last. |
+| `localSpeaking`, `remoteSpeaking` | Whether each person is speaking now. Only during the call: null in a summary. |
+| `notes` | How some of these numbers were measured, as a set of `CallQualityNote`. See below. |
+
+**Notes.** A provider can't always measure a number the way its name suggests. `notes` says so in a form code can read, so your analytics can leave a number out or read it differently:
+
+| Note | What it means |
+|---|---|
+| `REMOTE_TALK_BY_VOLUME` | `remoteTalkMillis` and `remoteSpeaking` come from the other person's volume alone, so noise counts as speech. Use the other phone's own `localTalkMillis` instead: both summaries have the same call ID. |
+| `SPEECH_BY_SERVER` | Who speaks is what the provider's server says, for both people. The two phones agree, but the server may count noise as speech. |
+| `RECEIVE_LOSS_INCLUDES_SENDER` | `downlinkLossPercent` includes what the other phone lost on its way to the provider's server, so it isn't this phone's network alone. |
+| `BYTES_UP_TO_LAST_REPORT` | `bytesSent` and `bytesReceived` stop at the provider's last report, some seconds before the call ended, so they are too low. The bitrates are right. Only in a summary. |
+
+More notes may be added. Treat one you don't know as nothing.
+
+Agora and Stream both fill `quality` and `providerStats`, on Android and iOS.
+
+**Over time.** `CallSummary.timeline` holds the call as it went, for a closer look than the totals give. Every time in it is in milliseconds since the call started.
+
+- `events`: what happened and when. The types are `RINGING`, `ANSWERED` (an incoming call, by the user), `CONNECTED`, `MUTED`, `UNMUTED`, `HELD`, `RESUMED`, `RECONNECTING`, `RECONNECTED` and `AUDIO_ROUTE_CHANGED`, which says where the sound moved to. The rest are the unusual moments, below. More types may be added, so skip one you don't know.
+- Unusual moments are events too, for finding what went wrong and when. Each has a start and an end, and `value` holds its number:
+
+  | Start | End | What it means | `value` |
+  |---|---|---|---|
+  | `HIGH_LOSS` | `LOSS_NORMAL` | Packet loss, either way, reached 10%. It ends under 5%. | The loss that started it; at the end, the worst of the stretch. |
+  | `HIGH_DELAY` | `DELAY_NORMAL` | The round trip reached 400 ms. It ends under 300 ms. | The delay that started it; at the end, the worst of the stretch. |
+  | `POOR_NETWORK` | `NETWORK_RECOVERED` | The provider graded this phone's network as poor. | None. |
+  | `NO_AUDIO_ARRIVING` | `AUDIO_ARRIVING` | Nothing arrived from the other person, while connected and not on hold here. | None. |
+  | `SLOW_CONNECT` | | The call took five seconds or more to connect after it was answered. | That time, in milliseconds. |
+
+  They come from the provider's reports, so each is as late as those are: about two seconds on Agora, up to ten on Stream on Android. A stretch still going on when the call ends has no end event. A call has at most 200 of them.
+- `samples`: the call at one moment each, from when the two phones were in it: the network grade, the delay, the loss each way, the bitrate each way and who was speaking. These are the values at that moment, not averages. A field is null when the provider hadn't measured it.
+- `sampleIntervalMillis`: the shortest time between two samples. It is five seconds. A call so long that it fills the list (720 samples, an hour) keeps every other sample and doubles the interval, so the summary stays a fair size. The events stop at 500.
+
+A gap between two samples doesn't by itself say the provider stopped reporting: samples are at least `sampleIntervalMillis` apart, and a long call is thinned. A gap much longer than that is a stretch the provider reported nothing in, as while the call was reconnecting. The `RECONNECTING` events say so directly. `receiveKbps` at zero means nothing arrived from the other person.
+
+**During the call,** `LokalCallingSdk.liveCallQuality` holds the same `CallQuality`, measured so far. For what is happening now, read each measure's `latest`, `networkQuality`, `localSpeaking` and `remoteSpeaking`. The SDK keeps no history: to draw a graph, keep the values you collect. It is null with no call, and until the provider measured something. Agora renews it about every two seconds. Stream renews it whenever it reports something: speech starting or stopping, a new network grade, or a stats report.
+
+```kotlin
+LokalCallingSdk.liveCallQuality.collect { quality ->
+    // Show quality?.roundTripMillis, quality?.downlinkLossPercent and so on.
+}
+```
+
+`LokalCallingSdk.liveProviderStats` holds the provider's own numbers the same way: what `providerStats` will end with, so far, as a `JsonObject`. It is null with no call, and for a provider that has none. `liveProviderStatsJson` holds the same as JSON text, which is what Swift code should read.
+
+Lengths of time are measured on this phone, on a clock that never jumps. The two epoch times use the phone's own clock, which the user can change. A call turned away before it rang, as busy, has no summary.
+
 `LokalCallingSdk.currentCall` is `StateFlow<CallHandle?>`: null before the first call, then the latest handle, retained after completion. An outgoing call shows there from `PREPARING` on, unless another call is active. A refused second attempt emits its own failure without replacing the active handle. Every call carries its own `callId`; core never reuses a previous call's ID.
 
 Normal outcomes use `Ended(reason)` and `CallEnded`; technical failures use `Failed(error)` and `CallFailed`. Ringing expiry is `NO_ANSWER`; media or credential deadlines are `TIMEOUT` failures. The call data's `push_wakes_callee` is true by default: your backend's push wakes the other phone, so a call to someone who can't be reached yet keeps ringing, and ends `NO_ANSWER` if nobody answers. With `push_wakes_callee` false, a call to someone whose app is offline ends `UNREACHABLE` straight away. If their app is suspended instead, Agora may not know they're gone, and it gives up delivering the invitation after a while (about 13 seconds in our tests). While this phone is connected, that also ends the call `UNREACHABLE`. If this phone is reconnecting at that moment, the timeout is this phone's problem, and the call fails with `PROVIDER_FAILURE`, whatever `push_wakes_callee` says. Providers use `UNKNOWN` when a cause cannot be established; a peer leaving does not prove an intentional hangup. When the Agora peer leaves the audio, the call waits 2 seconds for their END message, so a normal hang-up still ends as `REMOTE_HANGUP`. Duration stops at the moment they left. If their audio comes back within the wait, the call goes on and its duration counts again, the short gap included.

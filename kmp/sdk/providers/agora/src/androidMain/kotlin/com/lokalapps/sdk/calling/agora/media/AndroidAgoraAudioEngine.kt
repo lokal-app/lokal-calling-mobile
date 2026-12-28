@@ -35,9 +35,68 @@ internal class AndroidAgoraAudioEngine(private val context: Context, private val
         val selected = credentials
         val mediaEpoch = media
         fun emit(block: (AgoraTransportEvents) -> Unit) { main.post { if (mediaEpoch == media) events()?.let(block) } }
+        // The numbers are for reading later: a fault while reading one must not reach Agora's thread or the call.
+        val reading = CallStatsReading("agora")
         try {
             val engine = RtcEngine.create(context, appId(), object : IRtcEngineEventHandler() {
-                override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) { emit { it.onLocalJoined(callId) } }
+                override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
+                    emit {
+                        it.onLocalJoined(callId)
+                        // Agora's own ID for the call, which exists from the join until the audio is left.
+                        reading.read("call_id") { rtc?.callId }?.let { id -> it.onAudioStats(callId, AudioStats.AgoraCallId(id)) }
+                        // Asked for once: Agora tells of the network's kind only when it changes.
+                        reading.read("network_type") { rtc?.networkType }?.let { type -> it.onAudioStats(callId, AudioStats.NetworkType(type)) }
+                    }
+                }
+                // Twice every interval: once for this phone's user, alone and as uid 0, and once for the others.
+                override fun onAudioVolumeIndication(speakers: Array<out IRtcEngineEventHandler.AudioVolumeInfo>?, totalVolume: Int) {
+                    val heard = speakers?.takeIf { it.isNotEmpty() } ?: return
+                    val local = heard.size == 1 && heard[0].uid == 0
+                    val speaking = reading.read("speaking") {
+                        if (local) heard[0].vad == 1 else heard.any { it.uid != 0 && it.volume >= REMOTE_SPEAKING_VOLUME }
+                    } ?: return
+                    // Silence adds nothing, so it isn't reported.
+                    if (speaking) emit { it.onAudioStats(callId, AudioStats.Speaking(local, SPEAKING_INTERVAL_MILLIS)) }
+                }
+                override fun onRemoteAudioStateChanged(uid: Int, state: Int, reason: Int, elapsed: Int) {
+                    Log.d { "Remote audio: state=$state, reason=$reason, callId=$callId" }
+                    if (state == Constants.REMOTE_AUDIO_STATE_DECODING) emit {
+                        it.onAudioStats(callId, AudioStats.RemoteAudioPlaying)
+                        it.onAudioStats(callId, AudioStats.FirstAudio(elapsed))
+                    }
+                }
+                override fun onRtcStats(stats: IRtcEngineEventHandler.RtcStats?) {
+                    val s = stats ?: return
+                    val report = reading.read("channel") {
+                        AudioStats.Channel(
+                            s.txPacketLossRate, s.rxPacketLossRate, s.lastmileDelay,
+                            s.txAudioKBitRate, s.rxAudioKBitRate, s.txAudioBytes.toLong(), s.rxAudioBytes.toLong(),
+                            s.gatewayRtt, s.cpuAppUsage, s.cpuTotalUsage, s.memoryAppUsageRatio,
+                            s.memoryAppUsageInKbytes, s.memoryTotalUsageRatio,
+                        )
+                    } ?: return
+                    emit { it.onAudioStats(callId, report) }
+                }
+                override fun onRemoteAudioStats(stats: IRtcEngineEventHandler.RemoteAudioStats?) {
+                    val s = stats ?: return
+                    val report = reading.read("remote_audio") {
+                        AudioStats.RemoteAudio(
+                            s.mosValue, s.totalFrozenTime, s.e2eDelay, s.audioLossRate, s.jitterBufferDelay,
+                            s.frozenRate, s.plcCount, s.networkTransportDelay, s.qualityChangedReason,
+                        )
+                    } ?: return
+                    emit { it.onAudioStats(callId, report) }
+                }
+                override fun onLocalAudioStats(stats: IRtcEngineEventHandler.LocalAudioStats?) {
+                    val s = stats ?: return
+                    val report = reading.read("local_audio") { AudioStats.LocalAudio(s.sentSampleRate, s.internalCodec, s.audioDeviceDelay) } ?: return
+                    emit { it.onAudioStats(callId, report) }
+                }
+                override fun onNetworkTypeChanged(type: Int) { emit { it.onAudioStats(callId, AudioStats.NetworkType(type)) } }
+                override fun onNetworkQuality(uid: Int, txQuality: Int, rxQuality: Int) {
+                    // uid 0 is this phone.
+                    if (uid == 0) emit { it.onAudioStats(callId, AudioStats.Network(txQuality, rxQuality)) }
+                }
                 override fun onUserJoined(uid: Int, elapsed: Int) { emit { it.onRemoteJoined(callId, userIdOf(uid)) } }
                 override fun onUserOffline(uid: Int, reason: Int) {
                     val dropped = reason == Constants.USER_OFFLINE_DROPPED
@@ -81,6 +140,8 @@ internal class AndroidAgoraAudioEngine(private val context: Context, private val
                 }
             }
             engine.enableAudio()
+            // Who is speaking, for the call's summary. With this phone's user, Agora says whether it is a voice.
+            engine.enableAudioVolumeIndication(SPEAKING_INTERVAL_MILLIS, 3, true)
             engine.setDefaultAudioRoutetoSpeakerphone(onSpeaker)
             val options = ChannelMediaOptions().apply {
                 channelProfile = Constants.CHANNEL_PROFILE_COMMUNICATION

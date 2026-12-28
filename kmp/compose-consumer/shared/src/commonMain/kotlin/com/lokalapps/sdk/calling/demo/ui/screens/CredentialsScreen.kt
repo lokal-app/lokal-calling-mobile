@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lokalapps.sdk.calling.CallingOptions
 
 /**
  * The setup for the next connection, drawn from the provider's [fields]: its settings, then its credentials, made
@@ -40,14 +41,28 @@ internal fun ColumnScope.ConnectionForm(
     onStartOnSpeaker: (Boolean) -> Unit,
     testRingtone: Boolean,
     onTestRingtone: (Boolean) -> Unit,
+    /** The SDK's other app-wide options, which the Inspector's State tab also has. */
+    callOptions: CallingOptions,
+    onForegroundRinging: (Boolean) -> Unit,
+    onEndCallWhenAppClosed: (Boolean) -> Unit,
+    onHangUpInNotification: (Boolean) -> Unit,
     tokenLifetime: Int,
     onTokenLifetime: (Int) -> Unit,
     onConnect: (DemoSetup) -> Unit,
+    /** The names of the other picked providers, which connect with this one and have no form here. */
+    alsoConnects: List<String> = emptyList(),
 ) {
     val settings = fields.filter { it.kind == SetupField.Kind.SETTING }
     val credentials = fields.filter { it.kind == SetupField.Kind.CREDENTIAL }
     Text(setupNote, color = DemoColors.Muted, fontSize = 13.sp)
     Spacer(Modifier.height(12.dp))
+    if (alsoConnects.isNotEmpty()) {
+        Surface(color = DemoColors.BlueSoft, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+            Text("Connecting also signs in to ${alsoConnects.joinToString(" and ")}, with tokens the demo makes and its default settings. To edit those instead, pick that provider first on the home screen.",
+                Modifier.padding(12.dp), color = DemoColors.Ink, fontSize = 13.sp, lineHeight = 19.sp)
+        }
+        Spacer(Modifier.height(12.dp))
+    }
     // Without the provider's keys, its backend can't make credentials: say how to add them. Typed ones still work.
     missingSetup?.let {
         SetupGuideCard(it.providerName, it.problem, it.guide)
@@ -62,9 +77,9 @@ internal fun ColumnScope.ConnectionForm(
         Spacer(Modifier.height(12.dp))
     }
     // Only where the provider's credentials can be typed in.
-    if (capabilities.manualCredentials) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    if (capabilities.manualCredentials) Row(Modifier.fillMaxWidth().switchRow(input.manualCredentials, onManualTokens), verticalAlignment = Alignment.CenterVertically) {
         Text("Enter tokens manually", Modifier.weight(1f), color = DemoColors.Ink)
-        Switch(input.manualCredentials, onManualTokens)
+        Switch(input.manualCredentials, null)
     }
     if (input.manualCredentials) {
         credentials.forEachIndexed { index, field ->
@@ -78,7 +93,7 @@ internal fun ColumnScope.ConnectionForm(
         }
         if (capabilities.tokenLifetime) {
             Text("Token lasts", Modifier.padding(top = 8.dp, bottom = 4.dp), color = DemoColors.Ink, fontSize = 13.sp)
-            LifetimeChips(tokenLifetime, listOf(3600 to "1 hour", 300 to "5 min", 120 to "2 min")) { seconds -> seconds?.let(onTokenLifetime) }
+            LifetimeChips(tokenLifetime, TOKEN_LIFETIMES) { seconds -> seconds?.let(onTokenLifetime) }
             Text("Renewed automatically when the SDK asks for it. Short lifetimes test renewal and expiry.",
                 Modifier.padding(top = 4.dp), color = DemoColors.Muted, fontSize = 12.sp)
         }
@@ -91,16 +106,29 @@ internal fun ColumnScope.ConnectionForm(
     if (input.manualCredentials) Text("Refresh token switches back to automatic generation.",
         Modifier.padding(top = 4.dp), color = DemoColors.Muted, fontSize = 12.sp)
     Spacer(Modifier.height(12.dp))
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().switchRow(startOnSpeaker, onStartOnSpeaker), verticalAlignment = Alignment.CenterVertically) {
         Text("Start calls on the speaker", Modifier.weight(1f), color = DemoColors.Ink)
-        Switch(startOnSpeaker, onStartOnSpeaker)
+        Switch(startOnSpeaker, null)
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().switchRow(testRingtone, onTestRingtone), verticalAlignment = Alignment.CenterVertically) {
         Text("Ring with a test sound", Modifier.weight(1f), color = DemoColors.Ink)
-        Switch(testRingtone, onTestRingtone)
+        Switch(testRingtone, null)
     }
     Text("Off: the phone's ringtone. On: the notification sound on Android, the app's test_ring.caf on iPhone.",
         color = DemoColors.Muted, fontSize = 12.sp)
+    Row(Modifier.fillMaxWidth().switchRow(callOptions.foregroundRingingEnabled, onForegroundRinging), verticalAlignment = Alignment.CenterVertically) {
+        Text("Ring while app is open", Modifier.weight(1f), color = DemoColors.Ink)
+        Switch(callOptions.foregroundRingingEnabled, null)
+    }
+    Row(Modifier.fillMaxWidth().switchRow(callOptions.endCallWhenAppClosed, onEndCallWhenAppClosed), verticalAlignment = Alignment.CenterVertically) {
+        Text("Hang up when the app is closed", Modifier.weight(1f), color = DemoColors.Ink)
+        Switch(callOptions.endCallWhenAppClosed, null)
+    }
+    Row(Modifier.fillMaxWidth().switchRow(callOptions.showHangUpInNotification, onHangUpInNotification), verticalAlignment = Alignment.CenterVertically) {
+        Text("Hang up in the call notification", Modifier.weight(1f), color = DemoColors.Ink)
+        Switch(callOptions.showHangUpInNotification, null)
+    }
+    Text("These five are the SDK's app-wide options. They apply from the next call.", color = DemoColors.Muted, fontSize = 12.sp)
     Spacer(Modifier.height(24.dp))
     val setup = input.setup()
     val validation = (if (input.manualCredentials) null else configurationError) ?: setup?.let(problemWith)

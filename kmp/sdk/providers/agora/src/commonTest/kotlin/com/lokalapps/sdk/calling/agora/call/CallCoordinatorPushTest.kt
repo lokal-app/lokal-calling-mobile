@@ -2,6 +2,7 @@ package com.lokalapps.sdk.calling.agora.call
 
 import com.lokalapps.sdk.calling.agora.*
 import com.lokalapps.sdk.calling.agora.signaling.*
+import com.lokalapps.sdk.calling.agora.common.*
 
 import com.lokalapps.sdk.calling.*
 import kotlinx.coroutines.*
@@ -183,6 +184,30 @@ class CallCoordinatorPushTest : CallCoordinatorTestBase() {
         assertEquals("early", s.state.value.active?.callId)
     }
 
+    @Test fun aPushALittlePastItsTimeStillRingsOnceConnectedAsOnAConnectedPhone() = runTest {
+        val bridge = FakeBridge()
+        // This phone's clock is 30 s fast: by it, the ring ended 30 s ago.
+        val session = TestAgoraSession(bridge, backgroundScope, clock = object : CallClock {
+            override fun wallMillis() = 61_000 + testScheduler.currentTime
+            override fun elapsedMillis() = testScheduler.currentTime
+        })
+        session.ringFromPush("1002", pushed("fast-clock", expires = 31_000)); runCurrent()
+        // With the default clock allowance, which the other tests set to zero.
+        assertIs<CommandResult.Accepted>(session.connect(AgoraConnectionConfig(1001u, credentials))); bridge.events.onReady(); runCurrent()
+        assertEquals("fast-clock", session.state.value.active?.callId)
+    }
+
+    @Test fun aPushPastTheClockAllowanceDoesNotWaitForTheConnection() = runTest {
+        val bridge = FakeBridge()
+        val session = TestAgoraSession(bridge, backgroundScope, clock = object : CallClock {
+            override fun wallMillis() = 100_000 + testScheduler.currentTime
+            override fun elapsedMillis() = testScheduler.currentTime
+        })
+        session.ringFromPush("1002", pushed("long-gone", expires = 31_000)); runCurrent()
+        assertIs<CommandResult.Accepted>(session.connect(config)); bridge.events.onReady(); runCurrent()
+        assertNull(session.state.value.active)
+    }
+
     @Test fun aSixtySecondPushBeforeConnectingIsCappedByTheCalleesThirtySecondDefault() = runTest {
         val bridge = FakeBridge()
         val session = TestAgoraSession(bridge, backgroundScope, clock = object : CallClock {
@@ -268,7 +293,13 @@ class CallCoordinatorPushTest : CallCoordinatorTestBase() {
         assertEquals(1, s.pendingPushCount)
         advanceTimeBy(1000); runCurrent()
         assertEquals(0, s.pendingPushCount)
-        s.ringFromPush("1002", pushed("already-expired", expires = 1500)); runCurrent()
+        // Past its time by more than the clock allowance: it doesn't wait at all.
+        s.ringFromPush("1002", pushed("long-expired", expires = 2000 - RING_CLOCK_ALLOWANCE_MILLIS)); runCurrent()
+        assertEquals(0, s.pendingPushCount)
+        // Half a second past: this phone's clock may be fast, so it waits for what is left of the allowance.
+        s.ringFromPush("1002", pushed("just-expired", expires = 1500)); runCurrent()
+        assertEquals(1, s.pendingPushCount)
+        advanceTimeBy(RING_CLOCK_ALLOWANCE_MILLIS - 500); runCurrent()
         assertEquals(0, s.pendingPushCount)
     }
 

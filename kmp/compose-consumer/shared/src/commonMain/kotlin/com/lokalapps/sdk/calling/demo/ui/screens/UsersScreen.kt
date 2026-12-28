@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -26,8 +27,9 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun ColumnScope.UserSelection(
     providers: List<ProviderChoice>,
-    selectedProvider: String,
-    /** The selected provider's setup guide, while this build can't use it. */
+    /** The providers this phone signs in to, by ID, in the order picked. The first is the one on screen. */
+    picked: List<String>,
+    /** The setup guide of the provider on screen, while this build can't use it. */
     missingSetup: MissingSetup?,
     onProvider: (String) -> Unit,
     users: List<DemoUser>,
@@ -41,7 +43,7 @@ internal fun ColumnScope.UserSelection(
 ) {
     // Hidden while the demo has one provider.
     if (providers.size > 1) {
-        ProviderPicker(providers, selectedProvider, onProvider)
+        ProviderPicker(providers, picked, onProvider)
         Spacer(Modifier.height(16.dp))
     }
     missingSetup?.let {
@@ -49,7 +51,8 @@ internal fun ColumnScope.UserSelection(
         Spacer(Modifier.height(16.dp))
     }
     users.map { it.id }.forEach { id ->
-        Surface(onClick = { onSelect(id) }, modifier = Modifier.fillMaxWidth(), color = androidx.compose.ui.graphics.Color.White,
+        // With no provider picked there is nothing to connect to.
+        Surface(onClick = { onSelect(id) }, enabled = picked.isNotEmpty(), modifier = Modifier.fillMaxWidth().alpha(if (picked.isEmpty()) 0.45f else 1f), color = androidx.compose.ui.graphics.Color.White,
             shape = RoundedCornerShape(18.dp), border = androidx.compose.foundation.BorderStroke(1.dp, DemoColors.Line)) {
             Column(Modifier.padding(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -69,7 +72,7 @@ internal fun ColumnScope.UserSelection(
         }
         Spacer(Modifier.height(12.dp))
     }
-    AddUserCard(onAdd, note = DemoProviders.byId(selectedProvider)?.newUserNote.orEmpty())
+    AddUserCard(onAdd, note = picked.firstOrNull()?.let(DemoProviders::byId)?.newUserNote.orEmpty())
     Spacer(Modifier.height(24.dp))
     Surface(color = DemoColors.BlueSoft, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -102,22 +105,32 @@ private fun UserStatusLine(status: UserStatus?, onCreate: () -> Unit) {
     }
 }
 
-/** The provider to test, each with whether this build can use it. Both phones must pick the same one. */
+/**
+ * The providers this phone signs in to: each chip is on or off, and a call can use any that is on. Each says whether
+ * this build can use it. The two phones may pick differently, to test a call on a provider one of them lacks.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ProviderPicker(providers: List<ProviderChoice>, selected: String, onSelect: (String) -> Unit) {
+private fun ProviderPicker(providers: List<ProviderChoice>, picked: List<String>, onToggle: (String) -> Unit) {
     Surface(color = androidx.compose.ui.graphics.Color.White, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth(),
         border = androidx.compose.foundation.BorderStroke(1.dp, DemoColors.Line)) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Provider", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = DemoColors.Ink)
-            Text("Both phones must use the same provider.", color = DemoColors.Muted, fontSize = 13.sp)
+            Text("Providers", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = DemoColors.Ink)
+            Text("This phone signs in to each one you pick. A call can use any of them.", color = DemoColors.Muted, fontSize = 13.sp)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 providers.forEach { choice ->
-                    FilterChip(choice.id == selected, { onSelect(choice.id) },
-                        label = { Text(if (choice.problem == null) choice.name else "${choice.name} · not set up") })
+                    FilterChip(choice.id in picked, { onToggle(choice.id) },
+                        label = { Text(if (choice.problem == null) choice.name else "${choice.name} · not set up") },
+                        leadingIcon = if (choice.id in picked) { { Text("✓", color = DemoColors.Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold) } } else null)
                 }
             }
-            providers.firstOrNull { it.id == selected }?.problem?.let { Text(it, color = DemoColors.Red, fontSize = 13.sp) }
+            if (picked.isEmpty()) Text("Pick at least one provider.", color = DemoColors.Red, fontSize = 13.sp)
+            providers.filter { it.id in picked }.forEach { choice -> choice.problem?.let { Text("${choice.name}: $it", color = DemoColors.Red, fontSize = 13.sp) } }
+            // The form on the next screen is one provider's. Say which, and how to get the other's.
+            if (providers.any { it.id in picked.drop(1) && it.problem == null }) providers.firstOrNull { it.id == picked.first() }?.let { first ->
+                Text("${first.name} was picked first, so its credentials are the ones you can edit. The others sign in with tokens the demo makes.",
+                    color = DemoColors.Muted, fontSize = 12.sp)
+            }
         }
     }
 }

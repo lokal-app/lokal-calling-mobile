@@ -7,6 +7,9 @@
 import Combine
 import Foundation
 import StreamVideo
+#if canImport(StreamWebRTC)
+import StreamWebRTC
+#endif
 
 /// A command's answer: nil when it worked, else what went wrong.
 public typealias LKStreamCompletion = (String?) -> Void
@@ -16,8 +19,9 @@ public typealias LKStreamTokenAnswer = (String?) -> Void
 /// What Stream reports. Calls about this user's own actions are left out. Called on the main queue.
 @objc(LKStreamBridgeListener)
 public protocol LKStreamBridgeListener: NSObjectProtocol {
-    @objc(onConnectionState:error:)
-    func onConnectionState(_ state: String, error: String?)
+    /// `error` is Stream's own short message and `code` its error code, when it gave one. `detail` is the whole error, for the log.
+    @objc(onConnectionState:error:code:detail:)
+    func onConnectionState(_ state: String, error: String?, code: String?, detail: String?)
     @objc(onRingWithCallType:callId:callerId:custom:)
     func onRing(withCallType callType: String, callId: String, callerId: String, custom: String?)
     @objc(onAcceptedWithCallId:)
@@ -50,6 +54,12 @@ public protocol LKStreamBridgeListener: NSObjectProtocol {
     /// This phone's audio in the joined call: "reconnecting", "connected" again, or "lost" for good.
     @objc(onCallConnectionWithCallId:state:)
     func onCallConnection(withCallId callId: String, state: String)
+    @objc(onSpeakingWithCallId:local:speaking:)
+    func onSpeaking(withCallId callId: String, local: Bool, speaking: Bool)
+    @objc(onNetworkQualityWithCallId:quality:)
+    func onNetworkQuality(withCallId callId: String, quality: String)
+    @objc(onStatsWithCallId:json:)
+    func onStats(withCallId callId: String, json: String)
     @objc(onTokenNeeded:)
     func onTokenNeeded(_ answer: @escaping LKStreamTokenAnswer)
 }
@@ -102,6 +112,8 @@ public final class StreamBridge: NSObject, LKStreamBridge, @unchecked Sendable {
     private var joined: Call?
     /// Follows the joined call's own connection.
     private var callWatch: AnyCancellable?
+    /// Watches the joined call's numbers.
+    private var statsWatch = Set<AnyCancellable>()
     /// What the app asked for last, on the main thread. A slow audio command reads it again after each wait.
     private var wantsMuted = false
     private var wantsHold = false
@@ -156,11 +168,12 @@ public final class StreamBridge: NSObject, LKStreamBridge, @unchecked Sendable {
         // The status alone doesn't say why a first login failed. Waiting on the login does.
         Task { [weak self] in
             do { try await client.connect() } catch {
-                let reason = String(describing: error)
+                let (reason, code) = Self.brief(error)
+                let detail = String(describing: error)
                 let state = Self.isTokenError(error) ? "unauthorized" : "disconnected"
                 DispatchQueue.main.async {
                     guard let self, self.client === client, !self.wasConnected else { return }
-                    self.listener?.onConnectionState(state, error: reason)
+                    self.listener?.onConnectionState(state, error: reason, code: code, detail: detail)
                 }
             }
         }
@@ -176,20 +189,35 @@ public final class StreamBridge: NSObject, LKStreamBridge, @unchecked Sendable {
         return client.underlyingError.map(isTokenError) ?? false
     }
 
+    /// Stream's own short message for an error, and its error code when Stream's server gave one. The whole error
+    /// is many lines long, which is no use as an error's message.
+    private static func brief(_ error: Error) -> (String, String?) {
+        if error is NoToken { return ("the app gave no token", nil) }
+        if let api = error as? APIError { return (api.message, String(api.code)) }
+        if let client = error as? ClientError {
+            if let api = client.apiError { return brief(api) }
+            if let under = client.underlyingError, !(under is ClientError) { return brief(under) }
+            let text = client.localizedDescription
+            if !text.isEmpty { return (text, nil) }
+        }
+        return (error.localizedDescription, nil)
+    }
+
     private func report(_ status: ConnectionStatus) {
         switch status {
         case .connected:
             wasConnected = true
-            listener?.onConnectionState("connected", error: nil)
+            listener?.onConnectionState("connected", error: nil, code: nil, detail: nil)
         case let .disconnected(error):
             // Stream reconnects by itself after a drop. Before the first login, it means the login failed.
             if wasConnected, error == nil {
-                listener?.onConnectionState("reconnecting", error: nil)
+                listener?.onConnectionState("reconnecting", error: nil, code: nil, detail: nil)
             } else if let error {
-                listener?.onConnectionState(Self.isTokenError(error) ? "unauthorized" : "disconnected", error: String(describing: error))
+                let (reason, code) = Self.brief(error)
+                listener?.onConnectionState(Self.isTokenError(error) ? "unauthorized" : "disconnected", error: reason, code: code, detail: String(describing: error))
             }
         case .connecting:
-            if wasConnected { listener?.onConnectionState("reconnecting", error: nil) }
+            if wasConnected { listener?.onConnectionState("reconnecting", error: nil, code: nil, detail: nil) }
         default:
             break
         }
@@ -289,7 +317,11 @@ public final class StreamBridge: NSObject, LKStreamBridge, @unchecked Sendable {
             if await !call.state.remoteParticipants.isEmpty {
                 DispatchQueue.main.async { self.listener?.onRemoteJoined(withCallId: callId) }
             }
-            await MainActor.run { self.watch(call) }
+            // Checked again in the same step: a hang-up may have come since.
+            await MainActor.run {
+                guard self.joined === call else { return }
+                self.watch(call); self.watchStats(call)
+            }
         }
     }
 
@@ -315,10 +347,112 @@ public final class StreamBridge: NSObject, LKStreamBridge, @unchecked Sendable {
             }
     }
 
+    /// Reports the joined call's numbers: who is speaking, the network's grade, and each stats report.
+    @MainActor private func watchStats(_ call: Call) {
+        let callId = call.callId
+        // The ID, not the call: a watch that held the call would keep it alive.
+        let cId = call.cId
+        let tell: (@escaping (LKStreamBridgeListener) -> Void) -> Void = { [weak self] say in
+            DispatchQueue.main.async {
+                guard let self, self.joined?.cId == cId, let listener = self.listener else { return }
+                say(listener)
+            }
+        }
+        var watches = Set<AnyCancellable>()
+        call.state.$localParticipant.map { $0?.isSpeaking ?? false }.removeDuplicates()
+            .sink { speaking in tell { $0.onSpeaking(withCallId: callId, local: true, speaking: speaking) } }
+            .store(in: &watches)
+        // Any of them: a phone that rejoined is listed twice for a while, and only its new entry speaks.
+        call.state.$remoteParticipants.map { $0.contains { $0.isSpeaking } }.removeDuplicates()
+            .sink { speaking in tell { $0.onSpeaking(withCallId: callId, local: false, speaking: speaking) } }
+            .store(in: &watches)
+        call.state.$localParticipant.map { $0?.connectionQuality ?? .unknown }.removeDuplicates()
+            .sink { quality in
+                let name: String
+                switch quality {
+                case .poor: name = "poor"
+                case .good: name = "good"
+                case .excellent: name = "excellent"
+                default: return
+                }
+                tell { $0.onNetworkQuality(withCallId: callId, quality: name) }
+            }
+            .store(in: &watches)
+        // With each report: Stream's ID for this phone changes when it rejoins.
+        var session = call.state.sessionId
+        call.state.$sessionId.sink { session = $0 }.store(in: &watches)
+        // Stream's ID for the call's session, and how many people are in the call.
+        var callSession = call.state.session?.id
+        call.state.$session.sink { callSession = $0?.id }.store(in: &watches)
+        var people = call.state.participants.count
+        call.state.$participants.sink { people = $0.count }.store(in: &watches)
+        call.state.$statsReport.compactMap { $0 }
+            .sink { report in
+                var facts = Self.sample(report)
+                if !report.datacenter.isEmpty { facts["sfu"] = report.datacenter }
+                if !session.isEmpty { facts["session_id"] = session }
+                if let callSession, !callSession.isEmpty { facts["call_session_id"] = callSession }
+                if people > 0 { facts["participants"] = people }
+                guard let data = try? JSONSerialization.data(withJSONObject: facts), let json = String(data: data, encoding: .utf8) else { return }
+                tell { $0.onStats(withCallId: callId, json: json) }
+            }
+            .store(in: &watches)
+        statsWatch = watches
+    }
+
+    /// What WebRTC's raw reports say of the call's sound. Stream's own ready-made numbers are about video.
+    private static func sample(_ report: CallStatsReport) -> [String: Any] {
+        var facts = [String: Any]()
+        #if canImport(StreamWebRTC)
+        let sent = audio(report.publisherRawStats, "outbound-rtp")
+        let heard = audio(report.publisherRawStats, "remote-inbound-rtp")
+        let got = audio(report.subscriberRawStats, "inbound-rtp")
+        // The path in use is the one the transport names. An older nominated path can stay in the report after the
+        // network changed, so "nominated" is only for a report with no such name.
+        let entries = report.publisherRawStats?.statistics
+        let selected = entries?.values.lazy.filter { $0.type == "transport" }.compactMap { $0.values["selectedCandidatePairId"] as? String }.first
+        let path = selected.flatMap { entries?[$0]?.values } ?? entries?.values
+            .first { $0.type == "candidate-pair" && ($0.values["nominated"] as? NSNumber)?.boolValue == true }?.values
+        let numbers: [(String, NSObject?)] = [
+            ("bytes_sent", sent?["bytesSent"]), ("bytes_received", got?["bytesReceived"]),
+            ("packets_lost", got?["packetsLost"]), ("packets_received", got?["packetsReceived"]),
+            ("uplink_loss_fraction", heard?["fractionLost"]),
+            ("round_trip_seconds", heard?["roundTripTime"] ?? path?["currentRoundTripTime"]),
+            ("jitter_seconds", got?["jitter"]),
+            ("concealed_samples", got?["concealedSamples"]), ("samples_received", got?["totalSamplesReceived"]),
+            ("concealment_events", got?["concealmentEvents"]),
+            ("jitter_buffer_seconds", got?["jitterBufferDelay"]), ("jitter_buffer_emitted", got?["jitterBufferEmittedCount"]),
+        ]
+        // Only real numbers: JSON has no "not a number", and writing one would stop the app.
+        for (key, value) in numbers { if let number = value as? NSNumber, number.doubleValue.isFinite { facts[key] = number } }
+        if let id = sent?["ssrc"] as? NSNumber { facts["send_stream"] = id.stringValue }
+        if let id = got?["ssrc"] as? NSNumber { facts["receive_stream"] = id.stringValue }
+        // This phone's end of the path: a relay (TURN) or not, the relay's protocol and the kind of network.
+        if let id = path?["localCandidateId"] as? String, let local = report.publisherRawStats?.statistics[id]?.values {
+            if let type = local["candidateType"] as? String { facts["relayed"] = type == "relay" }
+            if let relay = local["relayProtocol"] as? String { facts["relay_protocol"] = relay }
+            if let network = local["networkType"] as? String { facts["network_type"] = network }
+        }
+        #endif
+        return facts
+    }
+
+    #if canImport(StreamWebRTC)
+    private static func audio(_ report: RTCStatisticsReport?, _ type: String) -> [String: NSObject]? {
+        func packets(_ entry: RTCStatistics) -> Int64 {
+            ((entry.values["packetsReceived"] ?? entry.values["packetsSent"]) as? NSNumber)?.int64Value ?? 0
+        }
+        return report?.statistics.values
+            .filter { $0.type == type && (($0.values["kind"] ?? $0.values["mediaType"]) as? String) == "audio" }
+            // A phone that rejoined leaves its old entry behind for a while. The busier one is the live one.
+            .max { packets($0) < packets($1) }?.values
+    }
+    #endif
+
     /// Ending comes first, so the other phone hears "ended" before "left". The microphone closes at once.
     public func leave(withCallType callType: String, callId: String) {
         guard let client else { return }
-        if joined?.callId == callId { joined = nil; callWatch = nil }
+        if joined?.callId == callId { joined = nil; callWatch = nil; statsWatch.removeAll() }
         let call = client.call(callType: callType, callId: callId)
         Task { try? await call.microphone.disable() }
         // Whichever comes first leaves: the end of the call, or the limit on waiting for it.
@@ -390,6 +524,7 @@ public final class StreamBridge: NSObject, LKStreamBridge, @unchecked Sendable {
         eventsTask = nil
         connection = nil
         callWatch = nil
+        statsWatch.removeAll()
         joined?.leave()
         joined = nil
         audioWork = nil

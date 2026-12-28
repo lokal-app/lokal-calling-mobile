@@ -206,8 +206,8 @@ class SetupController internal constructor(private val session: DemoSession) {
         session.documents.reset(TestDocument.TOKENS)
         credentialsJob?.cancel()
         credentialsJob = session.scope.launch {
-            session.message.value = if (issueForForm()) "Token refreshed. Connect to use it."
-                else provider.configurationError ?: "Couldn't get new credentials; the Backend steps above say why."
+            session.message.value = if (issueForForm()) DemoStatus("Token refreshed. Connect to use it.")
+                else DemoStatus(provider.configurationError ?: "Couldn't get new credentials; the Backend steps above say why.", isError = true)
         }
     }
 }

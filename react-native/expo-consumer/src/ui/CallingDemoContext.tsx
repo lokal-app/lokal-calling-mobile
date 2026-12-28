@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useSyncExternalStore, type PropsWithChildren } from 'react';
 import { Alert, AppState } from 'react-native';
 import { useCaller, useCallState, useConnections, useCurrentCall, useOpenedForCall, type CallState, type ProviderConnection } from '@lokal-dev/react-native-calling';
-import { callController, demoSession, inspector, permissions, setupController, timeline } from '../sdk/CallingSetup';
+import { callController, demoSession, gameSound, inspector, permissions, setupController, timeline } from '../sdk/CallingSetup';
 import { showAppCallScreen } from '../navigation/DemoNavigation';
 import { providerFor } from '../providers/DemoProvider';
+import { pickedModes } from '../data/DemoSettings';
 import { useKeyboardVisible } from './hooks/useKeyboardVisible';
 
 export const emptyCallState: CallState = { status: { type: 'idle' }, microphoneMuted: false, audioRoute: 'EARPIECE', audioDevices: [],
@@ -17,6 +18,7 @@ function useDemoState() {
   const inspection = useSyncExternalStore(inspector.subscribe, inspector.getSnapshot);
   const permission = useSyncExternalStore(permissions.subscribe, permissions.getSnapshot);
   const entries = useSyncExternalStore(timeline.subscribe, timeline.getSnapshot);
+  const gameSoundPlaying = useSyncExternalStore(gameSound.subscribe, gameSound.getSnapshot);
   const connections = useConnections();
   const call = useCurrentCall();
   const actualState = useCallState(call) ?? emptyCallState;
@@ -25,9 +27,15 @@ function useDemoState() {
     ? { ...emptyCallState, status: { type: 'ongoing' as const, phase: 'PREPARING' as const } } : actualState;
   // The provider the demo is set to. Its connection is the one the screens show.
   const provider = providerFor(setup.backendMode);
-  const connected = connections[provider.code];
-  const connection = inspection.connecting && (!connected || ['DISCONNECTED', 'CLOSED'].includes(connected.state))
-    ? { state: 'CONNECTING' as const, error: null } : connected ?? offline;
+  // Each picked provider's login, in the order picked, for the lobby's call buttons.
+  const providers = pickedModes(setup).map((mode) => { const each = providerFor(mode); return { mode, name: each.name, code: each.code, connection: connections[each.code] ?? offline }; });
+  // The session's connection, which the screens follow: the provider on screen's, or another picked one's while
+  // that one is offline. So a phone signed in to one provider of two still reaches the lobby.
+  const own = connections[provider.code] ?? offline;
+  const others = providers.map((row) => row.connection);
+  const waiting = (each: ProviderConnection) => each.state === 'CONNECTING' || each.state === 'RECONNECTING';
+  const connected = own.state === 'CONNECTED' ? own : others.find((each) => each.state === 'CONNECTED') ?? (waiting(own) ? own : others.find(waiting) ?? own);
+  const connection = inspection.connecting && ['DISCONNECTED', 'CLOSED'].includes(connected.state) ? { state: 'CONNECTING' as const, error: null } : connected;
   useOpenedForCall((opened) => timeline.record('event', 'Opened for call', opened.context, opened.callId));
   useEffect(() => {
     const refresh = () => { permissions.refresh().catch((error) => timeline.record('error', 'Permission states', String(error))); };
@@ -44,7 +52,7 @@ function useDemoState() {
       { text: 'Turn on', onPress: () => { permissions.dismissBlocked(); void callController.run('LokalCore.requestPermission(MICROPHONE)', permissions.openMicrophoneSettings); } },
     ], { cancelable: true, onDismiss: permissions.dismissBlocked });
   }, [permission.blocked]);
-  return { setup, provider, preparation, inspection, permission, entries, connections, connection, call, actualState, state, caller, keyboardVisible,
+  return { setup, provider, providers, preparation, inspection, permission, gameSoundPlaying, entries, connections, connection, call, actualState, state, caller, keyboardVisible,
     showCallScreen: state.status.type === 'ongoing' && showAppCallScreen(state.status.phase, state.systemIncomingCallVisible),
     ongoing: state.status.type === 'ongoing', run: callController.run };
 }

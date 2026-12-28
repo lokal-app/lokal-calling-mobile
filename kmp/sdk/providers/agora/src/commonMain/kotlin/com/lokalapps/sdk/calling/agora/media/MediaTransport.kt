@@ -26,6 +26,8 @@ internal interface MediaEvents {
     fun onAudioRouteChanged(callId: String, route: AudioRoute)
     /** Where the call's sound can play changed, for example earbuds connected. Also reported once watching starts. */
     fun onAudioDevicesChanged(callId: String, devices: List<AudioDevice>)
+    /** A report on how the call is going, for the call's summary. Android only so far. */
+    fun onAudioStats(callId: String, stats: AudioStats) {}
 }
 
 /** The audio's part of the transport: Agora RTC, one call's channel at a time. Video would join it here. */

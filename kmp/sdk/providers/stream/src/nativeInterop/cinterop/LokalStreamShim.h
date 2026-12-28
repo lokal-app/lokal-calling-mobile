@@ -18,7 +18,7 @@ typedef void (^LKStreamTokenAnswer)(NSString *_Nullable token);
 @protocol LKStreamBridgeListener <NSObject>
 /// The login's state: "connected", "reconnecting", "disconnected" or "unauthorized", which is "disconnected" because
 /// Stream refused the login token. An error comes only with the last two.
-- (void)onConnectionState:(NSString *)state error:(nullable NSString *)error;
+- (void)onConnectionState:(NSString *)state error:(nullable NSString *)error code:(nullable NSString *)code detail:(nullable NSString *)detail;
 /// Another user rings this one. `custom` is the JSON text their phone stored on the call.
 - (void)onRingWithCallType:(NSString *)callType callId:(NSString *)callId callerId:(NSString *)callerId custom:(nullable NSString *)custom;
 - (void)onAcceptedWithCallId:(NSString *)callId;
@@ -41,6 +41,14 @@ typedef void (^LKStreamTokenAnswer)(NSString *_Nullable token);
 - (void)onRemoteLeftWithCallId:(NSString *)callId;
 /// This phone's audio in the joined call: "reconnecting", "connected" again, or "lost" for good.
 - (void)onCallConnectionWithCallId:(NSString *)callId state:(NSString *)state;
+/// For the joined call's numbers. Stream's server says this phone's user (`local`) or the other one is speaking, or stopped.
+- (void)onSpeakingWithCallId:(NSString *)callId local:(BOOL)local speaking:(BOOL)speaking;
+/// For the joined call's numbers. Stream's grade for this phone's network: "poor", "good" or "excellent".
+- (void)onNetworkQualityWithCallId:(NSString *)callId quality:(NSString *)quality;
+/// For the joined call's numbers. One stats report, as JSON text: `sfu`, `session_id`, and what WebRTC said of the
+/// call's sound: `bytes_sent`, `bytes_received`, `packets_lost`, `packets_received`, `uplink_loss_fraction`,
+/// `round_trip_seconds`, `jitter_seconds`, `send_stream`, `receive_stream`. A key is left out when unknown.
+- (void)onStatsWithCallId:(NSString *)callId json:(NSString *)json;
 /// Stream needs a new login token.
 - (void)onTokenNeeded:(LKStreamTokenAnswer)answer;
 @end

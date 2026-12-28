@@ -15,8 +15,13 @@ export type ProviderKeys = {
 
 export type HttpPost = (url: string, headers: Record<string, string>, body: string) => Promise<{ status: number; body: string }>;
 
-/** One field of the credentials screen. `manualOnly`: shown only while credentials are entered by hand. */
-export type CredentialField = { key: CredentialKey; label: string; multiline?: boolean; manualOnly?: boolean; note?: string };
+/**
+ * One field of the credentials screen. A `setting` is chosen by the tester, such as Agora's channel: always editable,
+ * and changing it makes new credentials. The rest are keys and tokens: the demo makes them, and they are editable only
+ * when entered by hand. `generatedLabel`: the read-only label one is shown with while the demo makes it; without it,
+ * the field is hidden then.
+ */
+export type CredentialField = { key: CredentialKey; label: string; setting?: boolean; multiline?: boolean; generatedLabel?: string };
 
 /** One entry of the connect data's `providers`. */
 export type ProviderEntry = { provider: string; provider_data: JsonObject };
@@ -50,7 +55,13 @@ export type DemoProvider = {
   readCredentials(providerData: JsonObject): Partial<DemoSettings>;
 
   /** The line at the top of the credentials screen. */
-  setupNote(setup: DemoSettings): string;
+  setupNote: string;
+  /** The line under the fields while `userId`'s credentials are entered by hand. */
+  manualNote(userId: string): string;
+  /** A short description of `setup` for the lobby's header, such as Agora's channel. */
+  summary(setup: DemoSettings): string;
+  /** What a new test user needs from this provider, shown when adding one. */
+  newUserNote: string;
   /** The credentials screen's fields, in order. */
   fields(setup: DemoSettings): CredentialField[];
 

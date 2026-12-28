@@ -13,6 +13,7 @@ import com.lokalapps.sdk.core.permissions.PermissionStep
 import com.lokalapps.sdk.core.permissions.Permissions
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -32,11 +33,19 @@ class InspectorController internal constructor(private val session: DemoSession)
     internal val lastCall = callExchange.asStateFlow()
     internal fun called(exchange: SdkExchange) { callExchange.value = exchange }
 
-    /** `providerStatus()` right now, as indented JSON. */
-    internal fun providerStatus(): String = Json.parseToJsonElement(LokalCallingSdk.providerStatus().toJson()).pretty()
+    /** `providerStatus()` right now, as the JSON text the backend reads. The State tab also shows it indented. */
+    internal fun providerStatusJson(): String = LokalCallingSdk.providerStatus().toJson()
 
-    /** `configurableProviders()`, as indented JSON. It changes only with an app update. */
-    internal val configurableProviders: String = Json.parseToJsonElement(LokalCallingSdk.configurableProviders().toJson()).pretty()
+    /** `configurableProviders()`, as the JSON text the backend reads. It changes only with an app update. */
+    internal val configurableProvidersJson: String = LokalCallingSdk.configurableProviders().toJson()
+    /** The same list, as indented JSON. */
+    internal val configurableProviders: String = Json.parseToJsonElement(configurableProvidersJson).pretty()
+
+    private val counts = MutableStateFlow(RequestCounts())
+    /** How often the SDK asked the app for tokens and for connect data, and its last token request. */
+    internal val requestCounts = counts.asStateFlow()
+    internal fun credentialRequested(request: String) = counts.update { it.credentialRequested(request) }
+    internal fun connectRequested() = counts.update { it.connectRequested() }
 
     private val states = Permission.entries.associateWith { MutableStateFlow(PermissionState.DENIED) }
     // Core's states as last read: at start, when the State tab opens, when the app comes back, and after asking.
@@ -133,7 +142,7 @@ class InspectorController internal constructor(private val session: DemoSession)
     /** The config the defaults are built from: the form's, which also holds the connected user's. */
     internal fun testDataConfig(): DemoSetup? = session.form.state.value.setup() ?: session.callConfig
     /** A test document's default for [config], before any edit. */
-    internal fun testDataDefault(document: TestDocument, config: DemoSetup): String = document.defaultFor(session.provider, config)
+    internal fun testDataDefault(document: TestDocument, config: DemoSetup): String = session.documents.defaultFor(document, config)
     internal fun saveTestData(document: TestDocument, text: String) = session.documents.save(document, text)
     internal fun resetTestData(document: TestDocument) = session.documents.reset(document)
     internal fun resetAllTestData() = session.documents.resetAll()

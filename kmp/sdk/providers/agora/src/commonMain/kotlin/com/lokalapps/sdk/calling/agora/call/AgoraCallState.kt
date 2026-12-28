@@ -1,6 +1,7 @@
 package com.lokalapps.sdk.calling.agora.call
 
 import com.lokalapps.sdk.calling.*
+import com.lokalapps.sdk.calling.agora.media.CallStats
 import kotlinx.serialization.json.*
 
 internal data class AgoraActiveCall(
@@ -105,6 +106,8 @@ internal data class AgoraCallState(
 /** Snapshot of the session's current call; the handler routes it to the matching call object. */
 internal sealed interface SessionCallState {
     val context: ProviderCallContext?
+    /** A finished call's numbers, when Agora reported any. */
+    val stats: CallStats? get() = null
 
     data object Idle : SessionCallState {
         override val context: ProviderCallContext? get() = null
@@ -125,12 +128,14 @@ internal sealed interface SessionCallState {
         override val context: ProviderCallContext,
         val reason: CallEndReason = CallEndReason.UNKNOWN,
         val durationSeconds: Int = 0,
+        override val stats: CallStats? = null,
     ) : SessionCallState
 
     data class Failed(
         override val context: ProviderCallContext,
         val error: CallingError,
         val durationSeconds: Int = 0,
+        override val stats: CallStats? = null,
     ) : SessionCallState
 }
 

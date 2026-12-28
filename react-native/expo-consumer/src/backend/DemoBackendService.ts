@@ -1,4 +1,4 @@
-import { callingSettings, type DemoSettings } from '../data/DemoSettings.ts';
+import { callingSettings, type BackendMode, type DemoSettings } from '../data/DemoSettings.ts';
 import { providerFor, providerOfCode, type ProviderKeys } from '../providers/DemoProvider.ts';
 
 type CredentialRequest = { provider?: unknown; data?: Record<string, unknown> };
@@ -13,6 +13,11 @@ export class DemoBackendService {
 
   async connect(setup: DemoSettings) {
     return { settings: callingSettings(setup), providers: [providerFor(setup.backendMode).backend.connectProvider(setup, this.dependencies)] };
+  }
+
+  /** The connect data's entry for `mode`, another provider `setup`'s user signs in to, with a new login token. */
+  async connectEntry(setup: DemoSettings, mode: BackendMode) {
+    return providerFor(mode).backend.connectProvider({ ...setup, backendMode: mode }, this.dependencies);
   }
 
   async call(setup: DemoSettings) {

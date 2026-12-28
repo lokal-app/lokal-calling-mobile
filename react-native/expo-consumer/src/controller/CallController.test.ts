@@ -148,7 +148,7 @@ test('renewal uses the connected identity and live test controls rather than the
 
 test('with Stream chosen, Stream\'s outcome decides the connect, and disconnect names Stream', async () => {
   const session = new DemoSession('1001');
-  session.update({ backendMode: 'stream' });
+  session.update({ backendMode: 'stream', providers: ['stream'] });
   const disconnected: string[] = [];
   let outcome: ConnectResult = { type: 'applied', providers: { agora: { type: 'online' } }, unknownProviders: [] };
   const controller = new CallController(() => session, { connect: async () => ({}), credentials: async () => ({}), call: async () => ({}) },
@@ -167,7 +167,7 @@ test('with Stream chosen, Stream\'s outcome decides the connect, and disconnect 
   await controller.disconnect();
   assert.deepEqual(disconnected, ['stream']);
   // The form may name another provider by then: the connected one is disconnected too.
-  session.update({ backendMode: 'agora' });
+  session.update({ backendMode: 'agora', providers: ['agora'] });
   await controller.disconnect();
   assert.deepEqual(disconnected, ['stream', 'agora', 'stream']);
 });
@@ -245,4 +245,175 @@ test("End as backend uses the call's own provider, whatever the form names by th
     ['stream', 'stream-call', { peer_id: '1002', stream_call_type: 'default' }],
     ['stream', 'stream-call', { peer_id: '1002', stream_call_type: 'default' }],
   ]);
+});
+
+/** A phone that picked both providers, with Agora on screen, and a backend that makes a call on whichever is asked. */
+function twoProviders() {
+  const session = new DemoSession('1001');
+  session.connected(session.getSnapshot());
+  const timeline = new DemoTimeline();
+  const inspector = new InspectorController();
+  const started: Record<string, unknown>[] = [];
+  const credentialSetups: DemoSettings[] = [];
+  let calls = 0;
+  const callSetups: DemoSettings[] = [];
+  const controller = new CallController(() => session, {
+    connect: async () => ({ settings: {}, providers: [{ provider: 'agora', provider_data: { app_id: 'made-up-app', rtm_token: 'login' } }] }),
+    connectEntry: async (_setup, mode) => ({ provider: mode, provider_data: { api_key: 'made-up-key', user_token: 'login' } }),
+    credentials: async (setup: DemoSettings) => { credentialSetups.push(setup); return setup.backendMode === 'stream' ? { user_token: 'fresh' } : { rtm_token: 'fresh', rtc_token: 'fresh' }; },
+    call: async (setup: DemoSettings) => { callSetups.push(setup); return { call_id: `call-${++calls}`, provider: setup.backendMode,
+      provider_data: setup.backendMode === 'stream' ? { peer_id: '1002', stream_call_type: 'default', user_token: 'login' } : { peer_id: 1002, channel_name: 'room', rtc_token: 'media' } }; },
+  }, timeline, inspector, {
+    connect: async () => ({ type: 'applied', providers: {}, unknownProviders: [] }),
+    disconnect: async () => ({ type: 'accepted' }), shutdown: () => {}, handlePush: () => true,
+    call: (data) => { started.push(data); return { callId: data.call_id, context: { call: { provider: data.provider } }, state: () => ({}) } as unknown as CallHandle; },
+  });
+  const event = (type: 'call_connected' | 'call_failed', index: number) => ({ type, handle: { callId: started[index].call_id, context: { call: { provider: started[index].provider } } },
+    error: { code: 'PROVIDER_FAILURE', message: 'Made up.', providerCode: null }, durationSeconds: 0 }) as unknown as Parameters<CallController['onEvent']>[0];
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  return { session, controller, started, inspector, timeline, credentialSetups, callSetups, event, settle };
+}
+
+test('the connect data lists every picked provider, and a bad-token switch spoils only its own', async () => {
+  const value = twoProviders();
+  const both = await value.controller.connectData({ callingSdkVersion: 'test', providers: [] });
+  assert.deepEqual((both.providers as { provider: string }[]).map((entry) => entry.provider), ['agora', 'stream']);
+  value.session.update({ badTokens: ['stream'] });
+  const spoiled = await value.controller.connectData({ callingSdkVersion: 'test', providers: [] });
+  assert.deepEqual(spoiled.providers, [{ provider: 'agora', provider_data: { app_id: 'made-up-app', rtm_token: 'login' } },
+    { provider: 'stream', provider_data: { api_key: 'made-up-key', user_token: 'invalid' } }]);
+});
+
+test('a token request for the other picked provider gets tokens the backend makes for the same user', async () => {
+  const value = twoProviders();
+  // The token document is Agora's. It never answers Stream.
+  value.session.saveDocument('tokens', JSON.stringify({ rtm_token: 'edited' }));
+  assert.deepEqual(await value.controller.credentials({ provider: 'stream', data: { user_id: '1001' } }), { user_token: 'fresh' });
+  assert.equal(value.credentialSetups[0].backendMode, 'stream');
+  assert.equal(value.credentialSetups[0].userId, '1001');
+  assert.deepEqual(await value.controller.credentials({ provider: 'agora', data: { user_id: 1001 } }), { rtm_token: 'edited' });
+  value.session.update({ badTokens: ['stream'] });
+  assert.equal((await value.controller.credentials({ provider: 'stream', data: { user_id: '1001' } })).user_token, 'invalid');
+  // A provider this phone didn't pick is still refused.
+  value.session.connected({ ...value.session.getSnapshot(), providers: ['agora'] });
+  await assert.rejects(value.controller.credentials({ provider: 'stream', data: { user_id: '1001' } }), /isn't set up for/);
+});
+
+test('a call goes on the provider its button names, or on the one the split picks', async () => {
+  const value = twoProviders();
+  // The call document is Agora's. A Stream call never reads it.
+  value.session.saveDocument('call', JSON.stringify({ provider_data: { channel_name: 'edited-room' } }));
+  await value.controller.call('stream');
+  assert.equal(value.started[0].provider, 'stream');
+  assert.deepEqual(value.started[0].provider_data, { peer_id: '1002', stream_call_type: 'default', user_token: 'login' });
+  await value.controller.call();
+  assert.equal(value.started[1].provider, 'agora');
+  assert.equal((value.started[1].provider_data as { channel_name: string }).channel_name, 'edited-room');
+  value.session.update({ splitPercent: 0, badTokens: ['stream'] });
+  await value.controller.call('split');
+  assert.equal(value.started[2].provider, 'stream');
+  assert.equal((value.started[2].provider_data as { user_token: string }).user_token, 'invalid');
+});
+
+test('with backup on, a call that fails on its provider is made again, once, on the other', async () => {
+  const value = twoProviders();
+  await value.controller.call('agora');
+  // Off: nothing happens.
+  value.controller.onEvent(value.event('call_failed', 0));
+  await value.settle();
+  assert.equal(value.started.length, 1);
+  value.session.update({ backup: true });
+  await value.controller.call('agora');
+  value.controller.onEvent(value.event('call_failed', 1));
+  await value.settle();
+  assert.equal(value.started.length, 3);
+  assert.equal(value.started[2].provider, 'stream');
+  assert.notEqual(value.started[2].call_id, value.started[1].call_id);
+  assert.equal(value.inspector.getSnapshot().message, 'The call failed on agora. The backend called again on stream.');
+  // The backup fails too: it gets no backup of its own.
+  value.controller.onEvent(value.event('call_failed', 2));
+  await value.settle();
+  assert.equal(value.started.length, 3);
+});
+
+test('no backup for a call that connected, or on a phone that picked one provider', async () => {
+  const value = twoProviders();
+  value.session.update({ backup: true });
+  await value.controller.call('agora');
+  value.controller.onEvent(value.event('call_connected', 0));
+  value.controller.onEvent(value.event('call_failed', 0));
+  await value.settle();
+  assert.equal(value.started.length, 1);
+  value.session.connected({ ...value.session.getSnapshot(), providers: ['agora'] });
+  await value.controller.call('agora');
+  value.controller.onEvent(value.event('call_failed', 1));
+  await value.settle();
+  assert.equal(value.started.length, 2);
+});
+
+test("a token request for a user who is connecting is never answered from another user's connected setup", async () => {
+  const session = new DemoSession('1001');
+  session.update({ appId: 'app', rtmToken: 'agora-login', rtcToken: 'agora-media', channel: 'room', manualCredentials: true });
+  session.connected(session.getSnapshot());
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const asked: DemoSettings[] = [];
+  const controller = new CallController(() => session, {
+    connect: async () => ({}), call: async () => ({}),
+    credentials: async (setup: DemoSettings) => { asked.push(setup); return { rtm_token: `made-for-${setup.userId}` }; },
+  }, new DemoTimeline(), new InspectorController(), {
+    connect: async () => { await held; return { type: 'no_data', error: { code: 'INVALID_CONFIGURATION', message: 'Unused.', providerCode: null } }; },
+    disconnect: async () => ({ type: 'accepted' }), shutdown: () => {}, handlePush: () => true,
+    call: () => ({ context: {}, state: () => ({}) }) as unknown as CallHandle,
+  });
+  // User 1001 is connected on Agora. User 1003 starts to connect, with Stream on screen and Agora picked too.
+  session.update({ userId: '1003', backendMode: 'stream', providers: ['stream', 'agora'], manualCredentials: false });
+  const connecting = controller.connect();
+  const answer = await controller.credentials({ provider: 'agora', data: { user_id: 1003 } });
+  assert.equal(answer.rtm_token, 'made-for-1003');
+  assert.deepEqual([asked[0].userId, asked[0].backendMode, asked[0].rtmToken], ['1003', 'agora', '']);
+  // The connected user's own request still gets that user's setup.
+  assert.equal((await controller.credentials({ provider: 'agora', data: { user_id: 1001 } })).rtm_token, 'agora-login');
+  release();
+  await connecting;
+});
+
+test("a backup call goes to the failed call's partner, though another is picked by then", async () => {
+  const value = twoProviders();
+  value.session.update({ backup: true });
+  await value.controller.call('agora');
+  const partner = value.callSetups[0].partnerId;
+  value.session.choosePartner('1004');
+  assert.notEqual(value.session.getSnapshot().partnerId, partner);
+  value.controller.onEvent(value.event('call_failed', 0));
+  await value.settle();
+  assert.equal(value.started[1].provider, 'stream');
+  assert.equal(value.callSetups[1].partnerId, partner);
+  // A new call is to the partner on screen.
+  await value.controller.call('agora');
+  assert.equal(value.callSetups[2].partnerId, '1004');
+});
+
+test('a call that fails while the next one is being prepared gets no backup, and the next one goes on', async () => {
+  const value = twoProviders();
+  value.session.update({ backup: true });
+  await value.controller.call('agora');
+  // The tester calls again. The backend hasn't answered yet when the first call fails.
+  const next = value.controller.call('agora');
+  value.controller.onEvent(value.event('call_failed', 0));
+  await next;
+  await value.settle();
+  assert.deepEqual(value.started.map((call) => call.provider), ['agora', 'agora']);
+});
+
+test('a call whose edited document names another recipient gets no backup', async () => {
+  const value = twoProviders();
+  value.session.update({ backup: true });
+  value.session.documents.save('call', JSON.stringify({ call_id: 'call-1', provider: 'agora', provider_data: { peer_id: 1004, channel_name: 'room', rtc_token: 'media' } }));
+  await value.controller.call('agora');
+  assert.equal((value.started[0].provider_data as { peer_id: number }).peer_id, 1004);
+  value.controller.onEvent(value.event('call_failed', 0));
+  await value.settle();
+  // The demo can't tell who 1004 is on the other provider, so it doesn't call the partner on screen instead.
+  assert.equal(value.started.length, 1);
 });

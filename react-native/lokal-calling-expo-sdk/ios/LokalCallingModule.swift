@@ -1,4 +1,5 @@
 import ExpoModulesCore
+import Foundation
 import LokalReactNativeCore
 import LokalSdkKmp
 
@@ -8,6 +9,37 @@ private let currentCallChangeEvent = "onCurrentCallChange"
 // Android only: the call deep link opened the app. On iOS, CallKit shows the call, so it never fires.
 private let openedForCallEvent = "onOpenedForCall"
 private let backendMessageEvent = "onBackendMessage"
+private let callSummaryEvent = "onCallSummary"
+private let liveCallQualityChangeEvent = "onLiveCallQualityChange"
+private let liveProviderStatsChangeEvent = "onLiveProviderStatsChange"
+
+// How long a summary waits for its call's last event to go to JS, and how often it looks. The SDK sends the two
+// together, so this is ample.
+private let lastEventWaitMillis: UInt64 = 2_000
+private let lastEventPollMillis: UInt64 = 10
+
+/// The calls whose last event went to JS. A summary waits for its call here, so JS gets the two in the SDK's order.
+private final class EndedCalls: @unchecked Sendable {
+  private let lock = NSLock()
+  private var callIds: [String] = []
+
+  func add(_ callId: String) {
+    lock.withLock { () -> Void in
+      callIds.append(callId)
+      // A call with no summary stays here, so the list is bounded.
+      if callIds.count > 32 { callIds.removeFirst() }
+    }
+  }
+
+  /// Whether the call's last event went to JS. The call is then forgotten: it has one summary.
+  func take(_ callId: String) -> Bool {
+    lock.withLock { () -> Bool in
+      guard let index = callIds.firstIndex(of: callId) else { return false }
+      callIds.remove(at: index)
+      return true
+    }
+  }
+}
 
 final class UnknownCallingProviderException: GenericException<String> {
   override var code: String { "ERR_UNKNOWN_CALLING_PROVIDER" }
@@ -39,16 +71,26 @@ public final class LokalCallingModule: Module {
   private var eventsTask: Task<Void, Never>?
   private var currentCallTask: Task<Void, Never>?
   private var backendMessagesTask: Task<Void, Never>?
+  private var summariesTask: Task<Void, Never>?
+  private var liveQualityTask: Task<Void, Never>?
+  private var liveStatsTask: Task<Void, Never>?
   // Made with the module, not lazily: a Swift `lazy var` isn't thread-safe, and the event tasks and JS's calls reach it
   // from different threads. Two registries would hand JS IDs the other one doesn't know.
   private let calls = CallRegistry()
+  private let endedCalls = EndedCalls()
+  // The live numbers go to JS from two threads: the collectors' and the one a listener is added on. Under this
+  // lock each reads the value of that moment and sends it, so an older value never follows a newer one.
+  private let liveLock = NSLock()
+  /// The same for the connections and the current call: a listener's first value and a change are read and
+  /// sent under it, so an older value never follows a newer one. It may be taken again by the same thread.
+  private let stateLock = NSRecursiveLock()
 
   public func definition() -> ModuleDefinition {
     Name("LokalCalling")
     Events(
       connectionsChangeEvent,
       callingEvent, currentCallChangeEvent, callStateChangeEvent, callerChangeEvent, callReleasedEvent,
-      openedForCallEvent, backendMessageEvent
+      openedForCallEvent, backendMessageEvent, callSummaryEvent, liveCallQualityChangeEvent, liveProviderStatsChangeEvent
     )
 
     OnCreate {
@@ -59,6 +101,7 @@ public final class LokalCallingModule: Module {
       self.startConnections()
       self.startCallEvents()
       self.startCurrentCall()
+      self.startCallNumbers()
     }
 
     // JS went away, for example on a reload.
@@ -130,10 +173,26 @@ public final class LokalCallingModule: Module {
       self.stopBackendMessages()
     }
 
+    // A finished call's summary and the call in progress's numbers, as the SDK's own JSON text, as on Android.
+    Function("liveCallQuality") { () -> String? in
+      LokalCallingSdk.shared.liveCallQuality.value?.toJson()
+    }
+
+    OnStartObserving(liveCallQualityChangeEvent) {
+      self.sendLiveQuality()
+    }
+
+    // The provider's own numbers of the call in progress, as JSON text. Their keys differ by provider.
+    Function("liveProviderStats") { () -> String? in
+      LokalCallingSdk.shared.liveProviderStatsJson.value
+    }
+
+    OnStartObserving(liveProviderStatsChangeEvent) {
+      self.sendLiveStats()
+    }
+
     OnStartObserving(connectionsChangeEvent) {
-      let record = ConnectionsChangeRecord()
-      record.connections = connectionRecords(LokalCallingSdk.shared.connections.value)
-      self.sendEvent(connectionsChangeEvent, record.toDictionary(appContext: self.appContext))
+      self.sendConnections()
     }
 
     // Calls. JS holds handle IDs; the registry maps them to the SDK's handles and sends their state and caller.
@@ -174,7 +233,7 @@ public final class LokalCallingModule: Module {
     }
 
     OnStartObserving(currentCallChangeEvent) {
-      self.sendCurrentCall(LokalCallingSdk.shared.currentCall.value)
+      self.sendCurrentCall()
     }
   }
 
@@ -182,12 +241,20 @@ public final class LokalCallingModule: Module {
   private func startConnections() {
     guard self.connectionsTask == nil else { return }
     self.connectionsTask = Task { [weak self] in
-      for await connections in LokalCallingSdk.shared.connections {
+      // Each change sends the connections as they are now, not the value handed here: see `stateLock`.
+      for await _ in LokalCallingSdk.shared.connections {
         guard let self else { return }
-        let record = ConnectionsChangeRecord()
-        record.connections = connectionRecords(connections)
-        self.sendEvent(connectionsChangeEvent, record.toDictionary(appContext: self.appContext))
+        self.sendConnections()
       }
+    }
+  }
+
+  /// Sends the connections as they are now.
+  private func sendConnections() {
+    stateLock.withLock { () -> Void in
+      let record = ConnectionsChangeRecord()
+      record.connections = connectionRecords(LokalCallingSdk.shared.connections.value)
+      self.sendEvent(connectionsChangeEvent, record.toDictionary(appContext: self.appContext))
     }
   }
 
@@ -203,22 +270,98 @@ public final class LokalCallingModule: Module {
         } catch {
           self.reportNotSent("a \(type(of: event)) event, callId=\(event.handle.context.callId)", error)
         }
+        // Sent or not, the call's summary need not wait any longer.
+        switch onEnum(of: event) {
+        case .callEnded, .callFailed:
+          self.endedCalls.add(event.handle.context.callId)
+        default:
+          break
+        }
       }
+    }
+  }
+
+  private func startCallNumbers() {
+    if self.summariesTask == nil {
+      self.summariesTask = Task { [weak self] in
+        for await summary in LokalCallingSdk.shared.callSummaries {
+          guard let self else { return }
+          await self.waitForLastEvent(of: summary.callId)
+          if Task.isCancelled { return }
+          var record = JsonTextRecord()
+          record.json = summary.toJson()
+          self.sendEvent(callSummaryEvent, record.toDictionary(appContext: self.appContext))
+        }
+      }
+    }
+    if self.liveQualityTask == nil {
+      self.liveQualityTask = Task { [weak self] in
+        for await _ in LokalCallingSdk.shared.liveCallQuality {
+          guard let self else { return }
+          self.sendLiveQuality()
+        }
+      }
+    }
+    if self.liveStatsTask == nil {
+      self.liveStatsTask = Task { [weak self] in
+        // As JSON text: Swift can't read the SDK's JsonObject when a value is a list.
+        for await _ in LokalCallingSdk.shared.liveProviderStatsJson {
+          guard let self else { return }
+          self.sendLiveStats()
+        }
+      }
+    }
+  }
+
+  /// Waits until the call's last event went to JS: the events have their own task, so nothing else keeps a summary
+  /// behind it. A summary whose event never comes, as when JS reloaded between the two, is sent after the wait.
+  private func waitForLastEvent(of callId: String) async {
+    var waited: UInt64 = 0
+    while !self.endedCalls.take(callId), waited < lastEventWaitMillis {
+      do {
+        try await Task.sleep(nanoseconds: lastEventPollMillis * 1_000_000)
+      } catch {
+        // Cancelled: JS went away.
+        return
+      }
+      waited += lastEventPollMillis
+    }
+  }
+
+  /// Sends the provider's own numbers as they are now.
+  private func sendLiveStats() {
+    liveLock.withLock { () -> Void in
+      var record = JsonTextRecord()
+      record.json = LokalCallingSdk.shared.liveProviderStatsJson.value
+      self.sendEvent(liveProviderStatsChangeEvent, record.toDictionary(appContext: self.appContext))
+    }
+  }
+
+  /// Sends the call's numbers as they are now.
+  private func sendLiveQuality() {
+    liveLock.withLock { () -> Void in
+      var record = JsonTextRecord()
+      record.json = LokalCallingSdk.shared.liveCallQuality.value?.toJson()
+      self.sendEvent(liveCallQualityChangeEvent, record.toDictionary(appContext: self.appContext))
     }
   }
 
   private func startCurrentCall() {
     guard self.currentCallTask == nil else { return }
     self.currentCallTask = Task { [weak self] in
-      for await call in LokalCallingSdk.shared.currentCall {
+      for await _ in LokalCallingSdk.shared.currentCall {
         guard let self else { return }
-        self.sendCurrentCall(call)
+        self.sendCurrentCall()
       }
     }
   }
 
-  /// Sends `call` as the current call. A call JS hasn't seen is watched only once it's sent.
-  private func sendCurrentCall(_ call: (any CallHandle)?) {
+  /// Sends the current call as it is now. A call JS hasn't seen is watched only once it's sent.
+  private func sendCurrentCall() {
+    stateLock.withLock { () -> Void in self.sendCurrentCallLocked(LokalCallingSdk.shared.currentCall.value) }
+  }
+
+  private func sendCurrentCallLocked(_ call: (any CallHandle)?) {
     let record = CurrentCallChangeRecord()
     let send = { self.sendEvent(currentCallChangeEvent, record.toDictionary(appContext: self.appContext)) }
     if let call {
@@ -274,6 +417,12 @@ public final class LokalCallingModule: Module {
     eventsTask = nil
     currentCallTask?.cancel()
     currentCallTask = nil
+    summariesTask?.cancel()
+    summariesTask = nil
+    liveQualityTask?.cancel()
+    liveQualityTask = nil
+    liveStatsTask?.cancel()
+    liveStatsTask = nil
     stopBackendMessages()
   }
 

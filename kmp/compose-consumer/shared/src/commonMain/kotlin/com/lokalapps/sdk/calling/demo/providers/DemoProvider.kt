@@ -41,6 +41,11 @@ internal interface DemoProvider {
     fun connectData(setup: DemoSetup): JsonObject
     /** The `providerData` that `call()` sends for [setup]. */
     fun callData(setup: DemoSetup): JsonObject
+    /**
+     * [providerData] as it goes out for the call [callId], made with [setup]. A provider whose calls would share a room
+     * gives each call its own here. Most change nothing.
+     */
+    fun forCall(providerData: JsonObject, callId: String, setup: DemoSetup): JsonObject = providerData
     /** What the demo answers the SDK's token requests with, for [setup]. */
     fun tokenAnswer(setup: DemoSetup): JsonObject
     /** A token answer the provider refuses, to test that failure. */
@@ -66,8 +71,13 @@ internal fun DemoProvider.sameSettings(a: DemoSetup, b: DemoSetup) =
 internal object DemoProviders {
     val all: List<DemoProvider> by lazy { listOf(AgoraDemoProvider.local(), StreamDemoProvider.local()) }
     private val chosen by lazy { MutableStateFlow(all.first()) }
-    /** The provider the demo tests now. Both phones must pick the same one. */
+    /** The provider on screen: its form, its test data and the header's connection. The first of [picked], when any is. */
     val selection: StateFlow<DemoProvider> get() = chosen
+    private val pickedOnes by lazy { MutableStateFlow(all) }
+    /** The providers this phone signs in to, in the order they were picked. A call can use any of them. */
+    val picked: StateFlow<List<DemoProvider>> get() = pickedOnes
+    /** Signs in to the providers with [ids] from the next connect on. IDs the demo doesn't have are left out. */
+    fun pick(ids: List<String>) { pickedOnes.value = ids.mapNotNull(::byId) }
     val selected: DemoProvider get() = chosen.value
     fun byId(id: String): DemoProvider? = all.firstOrNull { it.id == id }
     /** The demo provider for a call of the SDK's [provider]: the selected one if it uses it, else the first that does. */
@@ -84,6 +94,9 @@ internal object DemoProviders {
 
 /** One provider in the picker: its name, and why it can't be used in this build, if it can't. */
 data class ProviderChoice(val id: String, val name: String, val problem: String?)
+
+/** One picked provider in the lobby: its login, whether its setup is the one on screen, why this build can't use it, if it can't, and the SDK's provider a call on it uses. */
+data class ProviderStatus(val name: String, val connection: com.lokalapps.sdk.calling.ProviderConnection, val selected: Boolean, val problem: String?, val provider: CallingProvider)
 
 /** Why this build can't use the provider, for example missing keys, or null. */
 internal val DemoProvider.configurationError: String? get() = backend.configurationError

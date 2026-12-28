@@ -1,5 +1,5 @@
 import type { CredentialRequest } from '@lokal-dev/react-native-calling';
-import type { DemoSettings } from '../data/DemoSettings';
+import type { BackendMode, DemoSettings } from '../data/DemoSettings';
 import type { JsonObject } from '../sdk/TestDocuments';
 import type { DemoTimeline } from '../timeline/DemoTimeline';
 import { DemoBackendService, type BackendDependencies } from './DemoBackendService.ts';
@@ -16,6 +16,7 @@ export class DemoBackend {
   }
 
   connect(setup: DemoSettings): Promise<JsonObject> { return this.exchange('Connect data', { setup }, () => this.service.connect(setup)); }
+  connectEntry(setup: DemoSettings, mode: BackendMode): Promise<JsonObject> { return this.exchange(`Connect entry for ${mode}`, { setup, mode }, () => this.service.connectEntry(setup, mode)); }
   call(setup: DemoSettings): Promise<JsonObject> { return this.exchange('Call data', { setup }, () => this.service.call(setup)); }
   credentials(setup: DemoSettings, request: CredentialRequest): Promise<JsonObject> {
     const callId = tokenCallId(request.data);

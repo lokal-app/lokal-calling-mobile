@@ -1,4 +1,5 @@
-import { checkLifetime, defaultSettings, NO_CREDENTIALS, STEP_DELAYS, STEP_MODES, STEP_REPLIES, type DemoSettings } from '../data/DemoSettings.ts';
+import { checkLifetime, defaultSettings, NO_CREDENTIALS, STEP_DELAYS, STEP_MODES, STEP_REPLIES, type BackendMode, type DemoSettings } from '../data/DemoSettings.ts';
+import { readPick, toggledPick } from '../providers/PickedProviders.ts';
 import { DemoUsers } from '../data/DemoUsers.ts';
 import { isObject, TestDocuments } from '../sdk/TestDocuments.ts';
 
@@ -17,8 +18,10 @@ export class DemoSession {
     if (typeof value.lifetime === 'number' && Number.isInteger(value.lifetime) && value.lifetime >= 60 && value.lifetime <= 86400) {
       this.state.lifetime = value.lifetime;
     }
+    if (typeof value.channel === 'string') this.state.channel = value.channel;
     // A mode this build no longer has, such as an earlier strict Agora backend, falls back to Agora.
-    if (value.backendMode === 'stream') this.state.backendMode = value.backendMode;
+    this.state.providers = readPick(value.providers, value.backendMode);
+    this.state.backendMode = this.state.providers[0] ?? (value.backendMode === 'stream' ? 'stream' : 'agora');
     // The step switches are kept, so a call that wakes a closed app is checked the same way.
     if (typeof value.stepHandler === 'boolean') this.state.stepHandler = value.stepHandler;
     const mode = STEP_MODES.find((it) => it === value.stepMode);
@@ -39,8 +42,26 @@ export class DemoSession {
   update(change: Partial<DemoSettings>): void {
     if (change.lifetime !== undefined) checkLifetime(change.lifetime);
     if (change.renewalLifetime != null) checkLifetime(change.renewalLifetime);
-    this.state = { ...this.state, ...change };
+    // The provider on screen is the first one picked.
+    const providers = change.backendMode !== undefined && change.providers === undefined
+      ? [change.backendMode, ...this.state.providers.filter((mode) => mode !== change.backendMode)] : change.providers;
+    this.state = { ...this.state, ...change, ...(providers ? { providers } : {}) };
     this.changed();
+  }
+
+  /**
+   * Picks the provider `mode`, or drops it if it was picked. The first one picked is the one on screen. The
+   * credentials and test data belong to it, so when it changes they start again. Returns whether it changed.
+   */
+  toggleProvider(mode: BackendMode): boolean {
+    const providers = toggledPick(this.state.providers, mode);
+    // The backup switch is only on screen with two providers.
+    const change = { providers, ...(providers.length < 2 ? { backup: false } : {}) };
+    const first = providers[0];
+    if (first === undefined || first === this.state.backendMode) { this.update(change); return false; }
+    this.documents.resetAll();
+    this.update({ ...change, backendMode: first, manualCredentials: false, ...NO_CREDENTIALS });
+    return true;
   }
 
   selectUser(userId: string): void {
@@ -79,7 +100,7 @@ export class DemoSession {
   saved(): object {
     const setup = this.connectedSetup ?? this.state;
     const { stepHandler, stepMode, stepReply, stepDelaySeconds } = this.state;
-    return { users: this.users.saved(), userId: setup.userId, lifetime: setup.lifetime, backendMode: setup.backendMode,
+    return { users: this.users.saved(), userId: setup.userId, lifetime: setup.lifetime, backendMode: setup.backendMode, providers: setup.providers, channel: setup.channel,
       connected: this.connectedSetup !== null, stepHandler, stepMode, stepReply, stepDelaySeconds };
   }
 

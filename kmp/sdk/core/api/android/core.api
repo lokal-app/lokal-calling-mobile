@@ -151,6 +151,22 @@ public final class com/lokalapps/sdk/calling/CallLinkKt {
 	public static final fun isCallLink (Lcom/lokalapps/sdk/calling/LokalCallingSdk;Landroid/content/Intent;)Z
 }
 
+public final class com/lokalapps/sdk/calling/CallMeasure {
+	public fun <init> (DDD)V
+	public synthetic fun <init> (DDDILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()D
+	public final fun component2 ()D
+	public final fun component3 ()D
+	public final fun copy (DDD)Lcom/lokalapps/sdk/calling/CallMeasure;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/CallMeasure;DDDILjava/lang/Object;)Lcom/lokalapps/sdk/calling/CallMeasure;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAverage ()D
+	public final fun getLatest ()D
+	public final fun getWorst ()D
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public abstract interface class com/lokalapps/sdk/calling/CallMicrophone {
 	public abstract fun setMuted (ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun toggle (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -220,6 +236,86 @@ public final class com/lokalapps/sdk/calling/CallPushAction : java/lang/Enum {
 
 public final class com/lokalapps/sdk/calling/CallPushAction$Companion {
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/lokalapps/sdk/calling/CallQuality {
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Boolean;Lcom/lokalapps/sdk/calling/CallMeasure;Lcom/lokalapps/sdk/calling/CallMeasure;Lcom/lokalapps/sdk/calling/CallMeasure;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Long;Ljava/lang/Long;Lcom/lokalapps/sdk/calling/NetworkQuality;Lcom/lokalapps/sdk/calling/NetworkQuality;Ljava/lang/Boolean;Ljava/lang/Boolean;Ljava/util/Set;)V
+	public synthetic fun <init> (Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Boolean;Lcom/lokalapps/sdk/calling/CallMeasure;Lcom/lokalapps/sdk/calling/CallMeasure;Lcom/lokalapps/sdk/calling/CallMeasure;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Long;Ljava/lang/Long;Lcom/lokalapps/sdk/calling/NetworkQuality;Lcom/lokalapps/sdk/calling/NetworkQuality;Ljava/lang/Boolean;Ljava/lang/Boolean;Ljava/util/Set;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/Long;
+	public final fun component10 ()Ljava/lang/Long;
+	public final fun component11 ()Lcom/lokalapps/sdk/calling/NetworkQuality;
+	public final fun component12 ()Lcom/lokalapps/sdk/calling/NetworkQuality;
+	public final fun component13 ()Ljava/lang/Boolean;
+	public final fun component14 ()Ljava/lang/Boolean;
+	public final fun component15 ()Ljava/util/Set;
+	public final fun component2 ()Ljava/lang/Long;
+	public final fun component3 ()Ljava/lang/Boolean;
+	public final fun component4 ()Lcom/lokalapps/sdk/calling/CallMeasure;
+	public final fun component5 ()Lcom/lokalapps/sdk/calling/CallMeasure;
+	public final fun component6 ()Lcom/lokalapps/sdk/calling/CallMeasure;
+	public final fun component7 ()Ljava/lang/Double;
+	public final fun component8 ()Ljava/lang/Double;
+	public final fun component9 ()Ljava/lang/Long;
+	public final fun copy (Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Boolean;Lcom/lokalapps/sdk/calling/CallMeasure;Lcom/lokalapps/sdk/calling/CallMeasure;Lcom/lokalapps/sdk/calling/CallMeasure;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Long;Ljava/lang/Long;Lcom/lokalapps/sdk/calling/NetworkQuality;Lcom/lokalapps/sdk/calling/NetworkQuality;Ljava/lang/Boolean;Ljava/lang/Boolean;Ljava/util/Set;)Lcom/lokalapps/sdk/calling/CallQuality;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/CallQuality;Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Boolean;Lcom/lokalapps/sdk/calling/CallMeasure;Lcom/lokalapps/sdk/calling/CallMeasure;Lcom/lokalapps/sdk/calling/CallMeasure;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Long;Ljava/lang/Long;Lcom/lokalapps/sdk/calling/NetworkQuality;Lcom/lokalapps/sdk/calling/NetworkQuality;Ljava/lang/Boolean;Ljava/lang/Boolean;Ljava/util/Set;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/CallQuality;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBytesReceived ()Ljava/lang/Long;
+	public final fun getBytesSent ()Ljava/lang/Long;
+	public final fun getDownlinkLossPercent ()Lcom/lokalapps/sdk/calling/CallMeasure;
+	public final fun getLocalSpeaking ()Ljava/lang/Boolean;
+	public final fun getLocalTalkMillis ()Ljava/lang/Long;
+	public final fun getNetworkQuality ()Lcom/lokalapps/sdk/calling/NetworkQuality;
+	public final fun getNotes ()Ljava/util/Set;
+	public final fun getReceiveKbps ()Ljava/lang/Double;
+	public final fun getRemoteAudioReceived ()Ljava/lang/Boolean;
+	public final fun getRemoteSpeaking ()Ljava/lang/Boolean;
+	public final fun getRemoteTalkMillis ()Ljava/lang/Long;
+	public final fun getRoundTripMillis ()Lcom/lokalapps/sdk/calling/CallMeasure;
+	public final fun getSendKbps ()Ljava/lang/Double;
+	public final fun getUplinkLossPercent ()Lcom/lokalapps/sdk/calling/CallMeasure;
+	public final fun getWorstNetworkQuality ()Lcom/lokalapps/sdk/calling/NetworkQuality;
+	public fun hashCode ()I
+	public final fun toJson ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/CallQualityNote : java/lang/Enum {
+	public static final field BYTES_UP_TO_LAST_REPORT Lcom/lokalapps/sdk/calling/CallQualityNote;
+	public static final field RECEIVE_LOSS_INCLUDES_SENDER Lcom/lokalapps/sdk/calling/CallQualityNote;
+	public static final field REMOTE_TALK_BY_VOLUME Lcom/lokalapps/sdk/calling/CallQualityNote;
+	public static final field SPEECH_BY_SERVER Lcom/lokalapps/sdk/calling/CallQualityNote;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/CallQualityNote;
+	public static fun values ()[Lcom/lokalapps/sdk/calling/CallQualityNote;
+}
+
+public final class com/lokalapps/sdk/calling/CallSample {
+	public fun <init> (JLcom/lokalapps/sdk/calling/NetworkQuality;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Boolean;Ljava/lang/Boolean;)V
+	public synthetic fun <init> (JLcom/lokalapps/sdk/calling/NetworkQuality;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Boolean;Ljava/lang/Boolean;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()J
+	public final fun component2 ()Lcom/lokalapps/sdk/calling/NetworkQuality;
+	public final fun component3 ()Ljava/lang/Double;
+	public final fun component4 ()Ljava/lang/Double;
+	public final fun component5 ()Ljava/lang/Double;
+	public final fun component6 ()Ljava/lang/Double;
+	public final fun component7 ()Ljava/lang/Double;
+	public final fun component8 ()Ljava/lang/Boolean;
+	public final fun component9 ()Ljava/lang/Boolean;
+	public final fun copy (JLcom/lokalapps/sdk/calling/NetworkQuality;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Boolean;Ljava/lang/Boolean;)Lcom/lokalapps/sdk/calling/CallSample;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/CallSample;JLcom/lokalapps/sdk/calling/NetworkQuality;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Boolean;Ljava/lang/Boolean;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/CallSample;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAtMillis ()J
+	public final fun getDownlinkLossPercent ()Ljava/lang/Double;
+	public final fun getLocalSpeaking ()Ljava/lang/Boolean;
+	public final fun getNetworkQuality ()Lcom/lokalapps/sdk/calling/NetworkQuality;
+	public final fun getReceiveKbps ()Ljava/lang/Double;
+	public final fun getRemoteSpeaking ()Ljava/lang/Boolean;
+	public final fun getRoundTripMillis ()Ljava/lang/Double;
+	public final fun getSendKbps ()Ljava/lang/Double;
+	public final fun getUplinkLossPercent ()Ljava/lang/Double;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/lokalapps/sdk/calling/CallState {
@@ -334,6 +430,124 @@ public final class com/lokalapps/sdk/calling/CallStepMode : java/lang/Enum {
 
 public final class com/lokalapps/sdk/calling/CallStepMode$Companion {
 	public final fun fromCode (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/CallStepMode;
+}
+
+public final class com/lokalapps/sdk/calling/CallSummary {
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component10 ()Lcom/lokalapps/sdk/calling/CallingError;
+	public final fun component11 ()Ljava/lang/Long;
+	public final fun component12 ()Lcom/lokalapps/sdk/calling/CallPhase;
+	public final fun component13 ()I
+	public final fun component14 ()J
+	public final fun component15 ()I
+	public final fun component16 ()J
+	public final fun component17 ()Lcom/lokalapps/sdk/calling/AudioRoute;
+	public final fun component18 ()I
+	public final fun component19 ()J
+	public final fun component2 ()Lcom/lokalapps/sdk/calling/CallingProvider;
+	public final fun component20 ()Z
+	public final fun component21 ()J
+	public final fun component22 ()J
+	public final fun component23 ()Lcom/lokalapps/sdk/calling/CallQuality;
+	public final fun component24 ()Lkotlinx/serialization/json/JsonObject;
+	public final fun component25 ()Lcom/lokalapps/sdk/calling/CallTimeline;
+	public final fun component3 ()Lcom/lokalapps/sdk/calling/CallDirection;
+	public final fun component4 ()Ljava/lang/Long;
+	public final fun component5 ()Ljava/lang/Long;
+	public final fun component6 ()I
+	public final fun component7 ()J
+	public final fun component8 ()I
+	public final fun component9 ()Lcom/lokalapps/sdk/calling/CallEndReason;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAudioRoute ()Lcom/lokalapps/sdk/calling/AudioRoute;
+	public final fun getAudioRouteChanges ()I
+	public final fun getCallId ()Ljava/lang/String;
+	public final fun getConnected ()Z
+	public final fun getDirection ()Lcom/lokalapps/sdk/calling/CallDirection;
+	public final fun getDurationSeconds ()I
+	public final fun getEndReason ()Lcom/lokalapps/sdk/calling/CallEndReason;
+	public final fun getEndedAtEpochMillis ()J
+	public final fun getEndedIn ()Lcom/lokalapps/sdk/calling/CallPhase;
+	public final fun getError ()Lcom/lokalapps/sdk/calling/CallingError;
+	public final fun getFromPush ()Z
+	public final fun getHeldMillis ()J
+	public final fun getHoldCount ()I
+	public final fun getLongestReconnectMillis ()J
+	public final fun getMuteCount ()I
+	public final fun getMutedMillis ()J
+	public final fun getProvider ()Lcom/lokalapps/sdk/calling/CallingProvider;
+	public final fun getProviderStats ()Lkotlinx/serialization/json/JsonObject;
+	public final fun getQuality ()Lcom/lokalapps/sdk/calling/CallQuality;
+	public final fun getReconnectCount ()I
+	public final fun getReconnectMillis ()J
+	public final fun getRingMillis ()Ljava/lang/Long;
+	public final fun getStartedAtEpochMillis ()J
+	public final fun getTimeToConnectMillis ()Ljava/lang/Long;
+	public final fun getTimeToRingMillis ()Ljava/lang/Long;
+	public final fun getTimeline ()Lcom/lokalapps/sdk/calling/CallTimeline;
+	public fun hashCode ()I
+	public final fun toJson ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/CallTimeline {
+	public fun <init> ()V
+	public fun <init> (Ljava/util/List;Ljava/util/List;J)V
+	public synthetic fun <init> (Ljava/util/List;Ljava/util/List;JILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun component2 ()Ljava/util/List;
+	public final fun component3 ()J
+	public final fun copy (Ljava/util/List;Ljava/util/List;J)Lcom/lokalapps/sdk/calling/CallTimeline;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/CallTimeline;Ljava/util/List;Ljava/util/List;JILjava/lang/Object;)Lcom/lokalapps/sdk/calling/CallTimeline;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getEvents ()Ljava/util/List;
+	public final fun getSampleIntervalMillis ()J
+	public final fun getSamples ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/CallTimelineEvent {
+	public fun <init> (JLcom/lokalapps/sdk/calling/CallTimelineEventType;Lcom/lokalapps/sdk/calling/AudioRoute;Ljava/lang/Double;)V
+	public synthetic fun <init> (JLcom/lokalapps/sdk/calling/CallTimelineEventType;Lcom/lokalapps/sdk/calling/AudioRoute;Ljava/lang/Double;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()J
+	public final fun component2 ()Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public final fun component3 ()Lcom/lokalapps/sdk/calling/AudioRoute;
+	public final fun component4 ()Ljava/lang/Double;
+	public final fun copy (JLcom/lokalapps/sdk/calling/CallTimelineEventType;Lcom/lokalapps/sdk/calling/AudioRoute;Ljava/lang/Double;)Lcom/lokalapps/sdk/calling/CallTimelineEvent;
+	public static synthetic fun copy$default (Lcom/lokalapps/sdk/calling/CallTimelineEvent;JLcom/lokalapps/sdk/calling/CallTimelineEventType;Lcom/lokalapps/sdk/calling/AudioRoute;Ljava/lang/Double;ILjava/lang/Object;)Lcom/lokalapps/sdk/calling/CallTimelineEvent;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAtMillis ()J
+	public final fun getAudioRoute ()Lcom/lokalapps/sdk/calling/AudioRoute;
+	public final fun getType ()Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public final fun getValue ()Ljava/lang/Double;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/lokalapps/sdk/calling/CallTimelineEventType : java/lang/Enum {
+	public static final field ANSWERED Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public static final field AUDIO_ARRIVING Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public static final field AUDIO_ROUTE_CHANGED Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public static final field CONNECTED Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public static final field DELAY_NORMAL Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public static final field HELD Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public static final field HIGH_DELAY Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public static final field HIGH_LOSS Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public static final field LOSS_NORMAL Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public static final field MUTED Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public static final field NETWORK_RECOVERED Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public static final field NO_AUDIO_ARRIVING Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public static final field POOR_NETWORK Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public static final field RECONNECTED Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public static final field RECONNECTING Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public static final field RESUMED Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public static final field RINGING Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public static final field SLOW_CONNECT Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public static final field UNMUTED Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public static fun values ()[Lcom/lokalapps/sdk/calling/CallTimelineEventType;
 }
 
 public final class com/lokalapps/sdk/calling/CallType : java/lang/Enum {
@@ -795,10 +1009,14 @@ public final class com/lokalapps/sdk/calling/LokalCallingSdk {
 	public static synthetic fun connect$default (Lcom/lokalapps/sdk/calling/LokalCallingSdk;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun disconnect (Lcom/lokalapps/sdk/calling/CallingProvider;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getBackendMessages ()Lkotlinx/coroutines/flow/SharedFlow;
+	public final fun getCallSummaries ()Lkotlinx/coroutines/flow/SharedFlow;
 	public final fun getCanRingInBackground ()Z
 	public final fun getConnections ()Lkotlinx/coroutines/flow/StateFlow;
 	public final fun getCurrentCall ()Lkotlinx/coroutines/flow/StateFlow;
 	public final fun getEvents ()Lkotlinx/coroutines/flow/SharedFlow;
+	public final fun getLiveCallQuality ()Lkotlinx/coroutines/flow/StateFlow;
+	public final fun getLiveProviderStats ()Lkotlinx/coroutines/flow/StateFlow;
+	public final fun getLiveProviderStatsJson ()Lkotlinx/coroutines/flow/StateFlow;
 	public final fun getOptions ()Lcom/lokalapps/sdk/calling/CallingOptions;
 	public final fun handlePush (Ljava/util/Map;)Z
 	public final fun providerStatus ()Lcom/lokalapps/sdk/calling/ProviderStatusReport;
@@ -807,6 +1025,15 @@ public final class com/lokalapps/sdk/calling/LokalCallingSdk {
 	public final fun setConnectRequestProvider (Lcom/lokalapps/sdk/calling/ConnectRequestProvider;)V
 	public final fun setCredentialProvider (Lcom/lokalapps/sdk/calling/CallingCredentialProvider;)V
 	public final fun shutdown ()V
+}
+
+public final class com/lokalapps/sdk/calling/NetworkQuality : java/lang/Enum {
+	public static final field EXCELLENT Lcom/lokalapps/sdk/calling/NetworkQuality;
+	public static final field GOOD Lcom/lokalapps/sdk/calling/NetworkQuality;
+	public static final field POOR Lcom/lokalapps/sdk/calling/NetworkQuality;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/lokalapps/sdk/calling/NetworkQuality;
+	public static fun values ()[Lcom/lokalapps/sdk/calling/NetworkQuality;
 }
 
 public final class com/lokalapps/sdk/calling/PeerStatus : java/lang/Enum {

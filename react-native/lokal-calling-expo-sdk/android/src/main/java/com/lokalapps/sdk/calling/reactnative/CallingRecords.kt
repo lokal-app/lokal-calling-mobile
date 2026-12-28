@@ -127,6 +127,11 @@ internal class BackendMessageRecord : Record {
     @Field var body: Map<String, Any?> = emptyMap()
 }
 
+/** One SDK value as the JSON text the SDK wrote. Null when there is none, as with no call in progress. */
+internal class JsonTextRecord : Record {
+    @Field var json: String? = null
+}
+
 internal fun BackendMessage.toBridgeRecord() = BackendMessageRecord().also { record ->
     record.provider = provider.code
     record.body = body.toBridgeMap()

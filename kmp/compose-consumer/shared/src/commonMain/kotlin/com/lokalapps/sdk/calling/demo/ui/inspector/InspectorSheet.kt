@@ -99,7 +99,9 @@ private fun InspectorPeek(entries: List<TimelineEntry>, open: Boolean, onToggle:
 
 /** Which entries the timeline shows. */
 internal enum class TimelineFilter(val label: String) {
-    ALL("All"), EVENTS("Events"), COMMANDS("Commands"), LOGS("Logs"), TOKENS("Tokens"), BACKEND("Backend"), STATE("State"), THIS_CALL("This call");
+    ALL("All"), EVENTS("Events"), COMMANDS("Commands"), LOGS("Logs"), TOKENS("Tokens"), BACKEND("Backend"), STATE("State"), THIS_CALL("This call"),
+    /** What went wrong: a rejected command, a failed call or job, an error log. */
+    ERRORS("Errors");
 
     fun keeps(entry: TimelineEntry, callId: String?) = when (this) {
         ALL -> true
@@ -110,6 +112,7 @@ internal enum class TimelineFilter(val label: String) {
         BACKEND -> entry.kind == EntryKind.BACKEND
         STATE -> entry.kind == EntryKind.STATE
         THIS_CALL -> callId != null && entry.callId == callId
+        ERRORS -> entry.tone == Tone.BAD
     }
 }
 

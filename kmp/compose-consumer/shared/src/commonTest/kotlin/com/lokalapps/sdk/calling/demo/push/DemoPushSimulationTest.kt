@@ -12,7 +12,7 @@ class DemoPushSimulationTest {
     private val sent = mutableListOf<BackendPush>()
     private var ringMillis = 30_000L
     // The provider's own push data; this test only checks that it's carried.
-    private val pushes = DemoPushSimulation(ringMillis = { ringMillis }, pushData = { data, callerId -> buildJsonObject { put("caller_id", callerId); put("for", data.getValue("channel_name")) } },
+    private val pushes = DemoPushSimulation(ringMillis = { ringMillis }, pushData = { _, data, callerId -> buildJsonObject { put("caller_id", callerId); put("for", data.getValue("channel_name")) } },
         send = { sent += it }, wallMillis = { 1_000L })
 
     private fun request(id: String) = backendCall(id, CallingProvider.AGORA,
@@ -37,7 +37,7 @@ class DemoPushSimulationTest {
 
     @Test fun theCancelCarriesTheChosenReason() {
         var reason: String? = "answered_elsewhere"
-        val withReason = DemoPushSimulation(ringMillis = { ringMillis }, pushData = { _, _ -> JsonObject(emptyMap()) }, send = { sent += it },
+        val withReason = DemoPushSimulation(ringMillis = { ringMillis }, pushData = { _, _, _ -> JsonObject(emptyMap()) }, send = { sent += it },
             cancelReason = { reason }, wallMillis = { 1_000L })
         withReason.callMade(request("c2"), callerId = "1001")
         withReason.onEvent(CallingEvent.OutgoingCall(handle("c2")))
