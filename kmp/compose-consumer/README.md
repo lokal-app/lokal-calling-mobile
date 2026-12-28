@@ -83,6 +83,8 @@ The demo is written for any calling provider. Everything a provider decides is i
 
 A user's setup (`DemoSetup`) is the user, their partner, and the provider's field values by key. The credentials screen draws the provider's fields: **settings** (Agora's channel) are always editable, and changing one makes new credentials; **credentials** (Agora's App ID and tokens) are made by the demo, and editable only with **Enter tokens manually** on.
 
+**Agora's room.** The credentials screen's **RTC channel** field starts as `cmp-audio-poc`. Left as it is, every call gets a room of its own, named by its call ID, so two calls at once never share one. A channel you type is every call's room. The starting name always means a room per call, even when typed again: for one shared room, type any other name. With tokens entered by hand, or a token edited in the call document, the channel they name is kept, as those tokens are for it.
+
 ### Two providers at once
 
 The home screen's **Providers** chips pick what this phone signs in to: each chip is on or off, and both start on. A connect signs the user in to every picked provider, with one connect document. With no chip on, the user rows are off. The first chip picked is the provider on screen: the credentials form and the test documents are its own, and the others use their defaults. To edit another provider's, drop the first chip and pick it again, so it goes last. The two phones may pick differently, to test a call on a provider one of them lacks.
