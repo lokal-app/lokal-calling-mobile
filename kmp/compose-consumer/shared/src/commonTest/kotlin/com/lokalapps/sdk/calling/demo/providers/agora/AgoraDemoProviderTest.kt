@@ -26,6 +26,12 @@ class AgoraDemoProviderTest {
         assertEquals(JsonPrimitive("alice"), agoraUserId("alice"))
     }
 
+    @Test fun aNewUserNeedsAnIdThatIsAPlainNumber() {
+        assertNull(agora.newUserProblem("2001"))
+        assertNull(agora.newUserProblem("4294967295"))
+        listOf("alice", "007", "+7", "-5", "0", "4294967296", "12 34").forEach { assertNotNull(agora.newUserProblem(it), it) }
+    }
+
     @Test fun aSetupNeedsAnAppIdBothTokensAndAChannel() {
         val good = setup()
         assertNull(agora.problem(good))

@@ -1,4 +1,5 @@
 import { checkLifetime, defaultSettings, NO_CREDENTIALS, SAMPLE_LIMITS, STEP_DELAYS, STEP_MODES, STEP_REPLIES, UPLOAD_REPLIES, type BackendMode, type DemoSettings } from '../data/DemoSettings.ts';
+import { providerFor } from '../providers/DemoProvider.ts';
 import { readPick, toggledPick } from '../providers/PickedProviders.ts';
 import { DemoUsers } from '../data/DemoUsers.ts';
 import { isObject, TestDocuments } from '../sdk/TestDocuments.ts';
@@ -76,7 +77,11 @@ export class DemoSession {
     this.update({ userId, userName: this.users.nameOf(userId), partnerId: this.users.partnerOf(userId), ...NO_CREDENTIALS, manualCredentials: false });
   }
 
-  addUser(id: string, name: string): void { this.users.add(id, name); this.changed(); }
+  /** Adds a test user, or throws why it can't: a picked provider may refuse the ID. */
+  addUser(id: string, name: string): void {
+    this.users.add(id, name, (userId) => this.state.providers.map((mode) => providerFor(mode).newUserProblem?.(userId)).find(Boolean) ?? null);
+    this.changed();
+  }
   removeUser(id: string): void {
     if (id === this.state.userId) throw new Error('Select another user before removing this one.');
     // The saved state names the user this phone last connected as, so they stay in the list until another connects.

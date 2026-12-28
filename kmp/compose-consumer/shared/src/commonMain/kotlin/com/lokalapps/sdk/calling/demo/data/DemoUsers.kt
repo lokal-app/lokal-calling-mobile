@@ -35,11 +35,12 @@ internal object DemoUsers {
         update(runCatching { json.decodeFromString(Saved.serializer(), saved) }.getOrDefault(Saved()), notify = false)
     }
 
-    /** Adds a user, or returns why it can't. A blank name becomes "User <id>". */
-    fun add(id: String, name: String): String? {
+    /** Adds a user, or returns why it can't. A blank name becomes "User <id>". [problem] is the caller's own check of the ID. */
+    fun add(id: String, name: String, problem: (id: String) -> String? = { null }): String? {
         val trimmed = id.trim()
         if (trimmed.isEmpty()) return "Enter a user ID."
         if (list.value.any { it.id == trimmed }) return "User $trimmed already exists."
+        problem(trimmed)?.let { return it }
         update(state.value.let { it.copy(added = it.added + DemoUser(trimmed, name.trim().ifEmpty { "User $trimmed" })) })
         return null
     }

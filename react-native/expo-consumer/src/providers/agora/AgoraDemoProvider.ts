@@ -30,6 +30,12 @@ export const agoraDemoProvider: DemoProvider = {
   manualNote: (userId) => `Use tokens for user ${userId} and the channel above. A combined RTC + RTM token can go in both ` +
     'fields. Manual tokens are used as entered; replace them when they expire.',
   summary: (setup) => setup.channel ? `channel ${setup.channel}` : 'a new room per call',
+  // The SDK's Agora data carries a user ID as a number, within Agora's own range.
+  newUserProblem(id) {
+    const number = agoraUserId(id);
+    return typeof number === 'number' && number >= 1 && number <= 4294967295 ? null
+      : 'Agora needs a number from 1 to 4294967295 as the ID, with no leading zeros.';
+  },
   newUserNote: 'Use a number from 1 to 4294967295 as the ID: Agora knows users by number. Agora needs no setup, and the demo makes its tokens.',
   fields: () => [
     { key: 'channel', label: 'RTC channel', setting: true },
