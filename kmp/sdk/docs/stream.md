@@ -115,6 +115,16 @@ Send either or both. Don't use the key `lokal`: the phones' own messages use it.
 
 **Only during a call.** A phone gets a call's events from its ring until the call ends. A phone that is rung asks Stream for the call's events as the ring arrives, so an event sent in that first moment can miss it. Unlike Agora, there is no way to reach a phone that has no call.
 
+## Audio devices
+
+**Android.** A Stream call lists the phone's audio devices in `state.audioDevices`, as an Agora call does: the earpiece, the speaker, a wired headset and Bluetooth. `call.audio.select` takes any of them. Stream moves the sound by itself when a headset connects or leaves, and `state.audioRoute` follows it.
+
+- The list comes once the call's audio has joined. Until then it is the earpiece and the speaker.
+- A device has no name: Stream gives only its kind, so earbuds are listed as `BLUETOOTH` with a null `name`.
+- Stream doesn't list USB audio devices.
+
+**iOS, for now.** The list is always the earpiece and the speaker.
+
 ## Waking the app with a push
 
 A phone that isn't connected to Stream gets no ring. Your backend's push wakes it, as [Waking the app with a push](receiving-calls.md#waking-the-app-with-a-push) describes. The app passes the push to `LokalCallingSdk.handlePush`, and Stream's own push service isn't used.

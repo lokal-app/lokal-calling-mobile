@@ -477,6 +477,50 @@ class StreamCallingHandlerTest {
         assertEquals(Triple(StreamCallRef("default", "call-9"), true, AudioRoute.SPEAKER), f.stream.joins.single())
     }
 
+    @Test fun streamsAudioDevicesAreListedAndItsRouteIsFollowed() = streamTest { f ->
+        val call = f.handler.startCall("call-90", callData); runCurrent()
+        f.stream.events.onAccepted("call-90"); runCurrent()
+        val buds = AudioDevice(AudioRoute.BLUETOOTH, "Test Buds")
+        // Earbuds connect, and Stream moves the sound to them by itself.
+        f.stream.events.onAudioDevices("call-90", listOf(AudioDevice(AudioRoute.EARPIECE), AudioDevice(AudioRoute.SPEAKER), buds), AudioRoute.BLUETOOTH)
+        val state = assertIs<ProviderCallState.Ongoing>(call.state.value)
+        assertEquals(listOf(AudioRoute.EARPIECE, AudioRoute.SPEAKER, AudioRoute.BLUETOOTH), state.audioDevices.map { it.route })
+        assertEquals("Test Buds", state.audioDevices.last().name)
+        assertEquals(AudioRoute.BLUETOOTH, state.audioRoute)
+        // A report that doesn't say where the sound plays keeps the route.
+        f.stream.events.onAudioDevices("call-90", listOf(AudioDevice(AudioRoute.EARPIECE), AudioDevice(AudioRoute.SPEAKER), buds), null)
+        assertEquals(AudioRoute.BLUETOOTH, assertIs<ProviderCallState.Ongoing>(call.state.value).audioRoute)
+    }
+
+    @Test fun aPhoneWithOnlyASpeakerPlaysThere() = streamTest { f ->
+        val call = f.handler.startCall("call-93", callData); runCurrent()
+        f.stream.events.onAccepted("call-93"); runCurrent()
+        // No earpiece, and Stream doesn't say where the sound plays.
+        f.stream.events.onAudioDevices("call-93", listOf(AudioDevice(AudioRoute.SPEAKER)), null)
+        assertEquals(AudioRoute.SPEAKER, assertIs<ProviderCallState.Ongoing>(call.state.value).audioRoute)
+    }
+
+    @Test fun anyListedDeviceCanBePickedAndOneThatIsNotListedIsRefused() = streamTest { f ->
+        val call = f.handler.startCall("call-91", callData); runCurrent()
+        f.stream.events.onAccepted("call-91"); runCurrent()
+        // Before Stream lists its devices: the earpiece and the speaker only.
+        assertIs<CommandResult.Rejected>(call.selectAudioRoute(AudioRoute.BLUETOOTH))
+        f.stream.events.onAudioDevices("call-91", listOf(AudioDevice(AudioRoute.SPEAKER), AudioDevice(AudioRoute.WIRED_HEADSET), AudioDevice(AudioRoute.BLUETOOTH, "Test Buds")), AudioRoute.WIRED_HEADSET)
+        assertEquals(CommandResult.Accepted, call.selectAudioRoute(AudioRoute.BLUETOOTH))
+        assertEquals(AudioRoute.BLUETOOTH, assertIs<ProviderCallState.Ongoing>(call.state.value).audioRoute)
+        // A wired headset hides the earpiece, as on a phone call.
+        assertIs<CommandResult.Rejected>(call.selectAudioRoute(AudioRoute.EARPIECE))
+        assertEquals(listOf(AudioRoute.BLUETOOTH), f.stream.routes)
+    }
+
+    @Test fun audioDevicesOfACallThatHasNotJoinedAreNotTaken() = streamTest { f ->
+        val call = f.handler.startCall("call-92", callData); runCurrent()
+        f.stream.events.onAudioDevices("call-92", listOf(AudioDevice(AudioRoute.SPEAKER)), AudioRoute.SPEAKER)
+        val state = assertIs<ProviderCallState.Ongoing>(call.state.value)
+        assertEquals(emptyList(), state.audioDevices)
+        assertEquals(AudioRoute.EARPIECE, state.audioRoute)
+    }
+
     @Test fun aFailedRingFailsTheCall() = streamTest { f ->
         f.stream.ringError = CallingError(CallingErrorCode.PROVIDER_FAILURE, "Stream refused the ring.")
         val call = f.handler.startCall("call-10", callData); runCurrent()
@@ -792,6 +836,7 @@ private class RecordingTransport : StreamTransport {
         return if (refusesMute) CommandResult.Rejected(CallingError(CallingErrorCode.INVALID_STATE, "Refused.")) else CommandResult.Accepted
     }
     override fun setOnHold(onHold: Boolean, microphoneMuted: Boolean): CommandResult { holds += onHold to microphoneMuted; return CommandResult.Accepted }
-    override fun setAudioRoute(route: AudioRoute) = CommandResult.Accepted
+    val routes = mutableListOf<AudioRoute>()
+    override fun setAudioRoute(route: AudioRoute): CommandResult { routes += route; return CommandResult.Accepted }
     override fun disconnect() { disconnects++ }
 }

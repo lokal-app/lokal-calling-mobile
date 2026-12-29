@@ -1,5 +1,6 @@
 package com.lokalapps.sdk.calling.stream.common
 
+import com.lokalapps.sdk.calling.AudioDevice
 import com.lokalapps.sdk.calling.AudioRoute
 import com.lokalapps.sdk.calling.CallingError
 import com.lokalapps.sdk.calling.CallingErrorCode
@@ -78,6 +79,11 @@ internal interface StreamTransportEvents {
     fun onCallFailed(callId: String, error: CallingError)
     /** A report on how the joined call is going, for the call's summary. Android only so far. */
     fun onCallStats(callId: String, stats: com.lokalapps.sdk.calling.stream.call.StreamStats) {}
+    /**
+     * Where the joined call's sound can play, and where it plays now. [selected] is null when Stream doesn't say.
+     * Sent when either changes, as when earbuds connect. Android only so far.
+     */
+    fun onAudioDevices(callId: String, devices: List<AudioDevice>, selected: AudioRoute?) {}
     /** Stream needs a new login token. Returns null when the host has none. */
     suspend fun userToken(): String?
 }
@@ -117,6 +123,7 @@ internal interface StreamTransport {
      */
     fun leave(call: StreamCallRef)
     fun setMicrophoneMuted(muted: Boolean): CommandResult
+    /** Moves the joined call's sound to [route]. Refused when no such device is connected. */
     fun setAudioRoute(route: AudioRoute): CommandResult
     /**
      * Holds the joined call or takes it off hold. Held: the microphone is off and the other phone isn't heard.

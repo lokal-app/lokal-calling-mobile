@@ -96,6 +96,16 @@ internal class StreamCallingHandler(
             call.stats.add(stats, now)
             call.live.value = call.stats.snapshot(now); call.liveStats.value = call.stats.liveProviderStats()
         }
+        override fun onAudioDevices(callId: String, devices: List<AudioDevice>, selected: AudioRoute?) {
+            val call = ongoingCall(callId)?.takeIf { live && it.joined } ?: return
+            // Stream moves the sound by itself when a headset connects or leaves, so the route follows what it says.
+            // When it doesn't say where the sound plays, the route stays if it is listed. A phone with no earpiece
+            // lists only its speaker, and the sound is there.
+            call.update { state ->
+                val route = selected ?: state.audioRoute.takeIf { kept -> devices.any { it.route == kept } } ?: devices.firstOrNull()?.route ?: state.audioRoute
+                state.copy(audioDevices = devices, audioRoute = route)
+            }
+        }
         override fun onCallReconnected(callId: String) {
             val call = ongoingCall(callId)?.takeIf { live && it.reconnecting } ?: return
             call.reconnecting = false
@@ -712,7 +722,9 @@ internal class StreamCallingHandler(
 
     internal suspend fun selectAudioRoute(call: StreamProviderCall, route: AudioRoute): CommandResult = onScope {
         if (call.phase == null || call.phase == CallPhase.PREPARING) return@onScope invalidState()
-        if (route != AudioRoute.EARPIECE && route != AudioRoute.SPEAKER) return@onScope rejectedWith(CallingErrorCode.INVALID_STATE, "$route isn't connected.")
+        // Stream's list once it gave one. Until then, and where it gives none, the earpiece and the speaker.
+        val listed = call.ongoing?.audioDevices.orEmpty().map { it.route }.ifEmpty { listOf(AudioRoute.EARPIECE, AudioRoute.SPEAKER) }
+        if (route !in listed) return@onScope rejectedWith(CallingErrorCode.INVALID_STATE, "$route isn't connected.")
         val result = if (call.joined) session?.stream?.setAudioRoute(route) ?: invalidState() else CommandResult.Accepted
         if (result == CommandResult.Accepted) call.update { it.copy(audioRoute = route) }
         result
