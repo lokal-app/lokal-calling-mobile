@@ -54,9 +54,10 @@ public object LokalCallingSdk {
      * later runs too, before your code sets it again, as for a call that wakes a closed app. Null stops that and
      * removes the stored ones.
      *
-     * At a logout, which is [disconnect] of the only provider the user is on, or [shutdown], what waits gets one last
-     * try and is then removed. [disconnect] returns when that is over, after five seconds at most, so sign your own
-     * session out after it returns. With no user connected, as right after the app starts, neither is a logout:
+     * At a logout, which is [disconnect] of the only provider the user is on, or [shutdown], the SDK makes one last
+     * upload run, of five seconds at most, and then removes what waits, tried or not: with many waiting, the run can
+     * end before some are handed over. [disconnect] returns when that is over, so sign your own session out after it
+     * returns. With no user connected, as right after the app starts, neither is a logout:
      * what waits stays for the next connect.
      */
     public fun setCallSummaryUploader(uploader: CallSummaryUploader?) {

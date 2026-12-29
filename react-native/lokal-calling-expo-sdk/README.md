@@ -311,14 +311,14 @@ LokalCalling.setCallSummaryUploader(async (summary) => {
 ```
 
 - Set it at the top level of `index.ts`. The phone remembers that the app has one, so a summary made before JS runs waits for JS to set it again.
-- The SDK hands over what waits when you set it, after each call and after `connect()`. Oldest first, up to ten at once. No run starts while a call is in progress, though one that was running goes on, and a logout's last try runs even then.
+- The SDK hands over what waits when you set it, after each call and after `connect()`. Oldest first, up to ten at once. No run starts while a call is in progress, though one that was running goes on, and a logout's last run happens even then.
 - After a `'try_later'`, a throw, or no answer within thirty seconds, the run starts no further upload: the rest wait for the next one.
 - An uploader call that got no answer in thirty seconds isn't stopped, and no longer counts toward the ten. Give your request its own timeout, under thirty seconds.
 - A summary is dropped when it has waited seven days or been tried fifteen times, and the oldest go when more than fifty wait.
 - The summary your uploader gets has at most `call_summary_max_samples` of the call's `timeline.samples`, thinned evenly when the call has more. That is 0 unless your backend's connect data sets it, and `timeline.samples_included` is then false. The listener's summary always has them.
 - The same summary can come twice. Keep one per call and user on your backend.
 - Take the user from the summary's `user_id`, never from who is signed in when it arrives.
-- At a logout, what waits gets one last try, for five seconds at most, and is then removed, sent or not. A logout is `disconnect` of the only provider the user is on, or `shutdown()`. With no user connected, as right after the app starts, neither is a logout: what waits stays for the next connect. Sign your own session out after `disconnect` resolves.
+- At a logout, the SDK makes one last upload run, of five seconds at most, and then removes what waits, tried or not. With many waiting, the run can end before some are handed to the uploader. A logout is `disconnect` of the only provider the user is on, or `shutdown()`. With no user connected, as right after the app starts, neither is a logout: what waits stays for the next connect. Sign your own session out after `disconnect` resolves.
 - A lost summary is reported to your crash reporter as a `call_summary_lost` non-fatal, with its `reason`.
 - `null` stops keeping summaries and removes the stored ones.
 

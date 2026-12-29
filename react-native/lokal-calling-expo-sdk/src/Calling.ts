@@ -797,8 +797,9 @@ export const LokalCalling = {
    *
    * A summary is dropped, and reported as a non-fatal, when it has waited seven days or been tried fifteen times, and
    * the oldest go when more than fifty wait. At a logout, which is `disconnect` of the only provider the user is on,
-   * or `shutdown()`, what waits gets one last try, for five seconds at most, and is then removed, sent or not. So a
-   * `disconnect` doesn't promise that every summary reached your backend. With no user connected, as right after the
+   * or `shutdown()`, the SDK makes one last upload run, of five seconds at most, and then removes what waits, tried
+   * or not: with many waiting, the run can end before some are handed over. So a `disconnect` doesn't promise that
+   * every summary reached your backend. With no user connected, as right after the
    * app starts, neither is a logout: what waits stays for the next connect. Null stops keeping summaries and removes
    * the stored ones.
    */

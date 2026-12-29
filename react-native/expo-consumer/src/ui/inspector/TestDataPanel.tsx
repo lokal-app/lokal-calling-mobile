@@ -9,7 +9,7 @@ import { CodeBlock, DemoButton, SectionHeading, StatusChip, TextAction } from '.
 import { colors, mono } from '../theme/DemoTheme';
 
 const documents: { document: TestDocument; title: string; about: string }[] = [
-  { document: 'connect', title: 'Connect data', about: 'What the backend answers for a connect: calling settings, and each provider with its data for this user, such as the login token.' },
+  { document: 'connect', title: 'Connect data', about: "What the backend answers for a connect: calling settings, and each provider with its data for this user, such as the login token. An edited one keeps its own settings, so the State panel's sample limit and step mode don't change it until it is reset. The refused-token switch still applies." },
   { document: 'call', title: 'Call data', about: "What the backend answers for a call: the provider's data, whether a push wakes the callee, and metadata for the other phone. A fresh call ID and the provider are added each time." },
   { document: 'tokens', title: 'Token answer', about: 'What the demo answers when the SDK asks for fresh tokens.' },
 ];
@@ -61,7 +61,7 @@ export function TestDataPanel() {
   const vm = useDemo();
   const edited = Object.keys(demoSession.documents.edits()).length > 0;
   return <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
-    <SectionHeading title="Test data" copy="The exact JSON the demo sends. Edits apply to the next connect, call or token request. An edited document is sent as it is, so the State panel's switches, such as the sample limit, don't change it until it is reset."
+    <SectionHeading title="Test data" copy="The exact JSON the demo sends. Edits apply to the next connect, call or token request."
       trailing={edited ? <TextAction label="Reset all" name="Reset all test data" onPress={() => demoSession.resetDocuments()} /> : undefined} />
     {documents.map((one) => <DocumentCard key={`${vm.setup.userId}-${one.document}`} {...one} />)}
   </ScrollView>;

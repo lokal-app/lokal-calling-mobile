@@ -169,13 +169,13 @@ LokalCallingSdk.setCallSummaryUploader { summaryJson ->
 ```
 
 - Set it at startup, in your Application class on Android, beside the credential provider.
-- The SDK hands over what waits when you set it, after each call and after `connect()`. Oldest first, up to ten at once. No run starts while a call is in progress, though one that was running goes on, and a logout's last try runs even then.
+- The SDK hands over what waits when you set it, after each call and after `connect()`. Oldest first, up to ten at once. No run starts while a call is in progress, though one that was running goes on, and a logout's last run happens even then.
 - After a `TRY_LATER`, or an uploader that throws, the run starts no further upload: the rest wait for the next one.
 - A summary is dropped when it has waited seven days or been tried fifteen times, and the oldest go when more than fifty wait.
 - The summary your uploader gets has at most `settings.call_summary_max_samples` of the call's `timeline.samples`, thinned evenly when the call has more. That is 0 unless your backend's connect data sets it, and `timeline.samples_included` is then false. The events stay either way, and `callSummaries` always has the samples.
 - The same summary can come twice, as when the app stops right after sending it. Keep one per call and user on your backend.
 - Take the user from the summary's `user_id`, never from who is signed in when it arrives: a summary can wait through a sign-out and be sent by the next user's session. Your backend knows who was in each call, so it can refuse a summary whose user wasn't.
-- At a logout, what waits gets one last try and is then removed, sent or not. A logout is `disconnect` of the only provider the user is on, or `shutdown()`. Disconnecting one of two providers isn't one. With no user connected, as right after the app starts, neither is a logout: what waits stays for the next connect. `disconnect` returns when the try is over, after five seconds at most, so sign your own session out after it returns.
+- At a logout, the SDK makes one last upload run, of five seconds at most, and then removes what waits, tried or not. With many waiting, the run can end before some are handed to the uploader. A logout is `disconnect` of the only provider the user is on, or `shutdown()`. Disconnecting one of two providers isn't one. With no user connected, as right after the app starts, neither is a logout: what waits stays for the next connect. `disconnect` returns when that run is over, so sign your own session out after it returns.
 - A lost summary is reported to your crash reporter as a non-fatal, `call_summary_lost`, with its `reason`: `too_old`, `too_many_tries`, `over_cap`, `broken`, `not_saved`, `gave_up` or `logout`. One report covers every summary lost for that reason at that moment, with their `count`. A `TRY_LATER` is not reported.
 - `setCallSummaryUploader(null)` stops keeping summaries and removes the stored ones.
 
