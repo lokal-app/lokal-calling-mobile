@@ -65,6 +65,11 @@ internal class AgoraDemoProvider(private val source: TokenSource) : DemoProvider
 
     override fun peerOf(providerData: JsonObject): String? = (providerData["peer_id"] as? JsonPrimitive)?.content
 
+    /** The SDK's Agora data carries a user ID as a number, so the same rule as [agoraUserId], and Agora's own range. */
+    override fun newUserProblem(id: String): String? =
+        if (id.toLongOrNull()?.takeIf { it.toString() == id && it in 1L..4294967295L } == null)
+            "Agora needs a number from 1 to 4294967295 as the ID, with no leading zeros." else null
+
     override val newUserNote = "Use a number from 1 to 4294967295 as the ID: Agora knows users by number. Agora needs no setup, and the demo makes its tokens."
 
     companion object {

@@ -1,4 +1,4 @@
-package com.lokalapps.sdk.calling.internal.runtime
+package com.lokalapps.sdk.calling.internal.summaries
 
 import com.lokalapps.sdk.calling.AudioRoute
 import com.lokalapps.sdk.calling.CallLossDirection

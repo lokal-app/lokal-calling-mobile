@@ -1,6 +1,6 @@
 package com.lokalapps.sdk.calling
 
-import com.lokalapps.sdk.calling.internal.json
+import com.lokalapps.sdk.calling.internal.summaries.json
 import kotlinx.serialization.json.JsonObject
 
 /**

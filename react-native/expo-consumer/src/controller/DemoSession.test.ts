@@ -102,3 +102,15 @@ test('picking providers keeps their order, and the first one picked is the one o
   // An older build saved only the provider on screen.
   assert.deepEqual(new DemoSession('1001', { backendMode: 'stream' }).getSnapshot().providers, ['stream', 'agora']);
 });
+
+test('a new user needs an ID every picked provider takes', () => {
+  const session = new DemoSession('1001');
+  assert.throws(() => session.addUser('alice', ''), /Agora needs a number/);
+  assert.throws(() => session.addUser('007', ''), /Agora needs a number/);
+  assert.throws(() => session.addUser('4294967296', ''), /Agora needs a number/);
+  session.addUser('2001', '');
+  // With Stream alone, any ID will do.
+  session.toggleProvider('agora');
+  session.addUser('alice', '');
+  assert.equal(session.users.has('alice'), true);
+});

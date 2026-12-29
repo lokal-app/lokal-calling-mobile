@@ -43,8 +43,13 @@ class SetupController internal constructor(private val session: DemoSession) {
     }
     /** After a restart, before [restoreUser]: the users added here and each user's partner. */
     fun restoreUsers(saved: String?) = DemoUsers.restore(saved)
-    /** Adds a user, or returns why it can't. A provider that creates users gets the new one created at once. */
-    fun addUser(id: String, name: String): String? = DemoUsers.add(id, name).also { problem ->
+    /**
+     * Adds a user, or returns why it can't: a picked provider may refuse the ID. A provider that creates users gets
+     * the new one created at once.
+     */
+    fun addUser(id: String, name: String): String? = DemoUsers.add(id, name) { userId ->
+        DemoProviders.picked.value.firstNotNullOfOrNull { it.newUserProblem(userId) }
+    }.also { problem ->
         if (problem == null && capabilities.createsUsers) createUser(id.trim())
     }
     fun removeUser(id: String) { if (id != input.value.userId) DemoUsers.remove(id) }

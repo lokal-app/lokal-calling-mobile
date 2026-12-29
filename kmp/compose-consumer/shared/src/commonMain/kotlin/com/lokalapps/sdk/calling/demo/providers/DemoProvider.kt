@@ -58,6 +58,8 @@ internal interface DemoProvider {
 
     /** What a new test user needs from this provider, shown when adding one. */
     val newUserNote: String
+    /** Why a new test user can't have [id] with this provider, or null if they can. Most take any ID. */
+    fun newUserProblem(id: String): String? = null
 }
 
 /** A new setup for [userId], with this provider's default settings and no credentials yet. */

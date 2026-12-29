@@ -34,10 +34,13 @@ export class DemoUsers {
   isAdded(id: string): boolean { return this.added.some((user) => user.id === id); }
   nameOf(id: string): string { return this.list().find((user) => user.id === id)?.name ?? `User ${id}`; }
 
-  add(id: string, name: string): void {
+  /** Adds a user, or throws why it can't. `problem` is the caller's own check of the ID. */
+  add(id: string, name: string, problem?: (id: string) => string | null): void {
     const trimmed = id.trim();
     if (!trimmed) throw new Error('Enter a user ID.');
     if (this.has(trimmed)) throw new Error(`User ${trimmed} already exists.`);
+    const refused = problem?.(trimmed);
+    if (refused) throw new Error(refused);
     this.added = [...this.added, { id: trimmed, name: name.trim() || `User ${trimmed}` }];
   }
 

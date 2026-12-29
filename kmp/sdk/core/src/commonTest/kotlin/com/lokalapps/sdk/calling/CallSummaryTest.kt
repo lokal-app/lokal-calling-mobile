@@ -1,7 +1,7 @@
 package com.lokalapps.sdk.calling
 
-import com.lokalapps.sdk.calling.internal.runtime.ByteRate
-import com.lokalapps.sdk.calling.internal.runtime.TimelineRecorder
+import com.lokalapps.sdk.calling.internal.summaries.ByteRate
+import com.lokalapps.sdk.calling.internal.summaries.TimelineRecorder
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject

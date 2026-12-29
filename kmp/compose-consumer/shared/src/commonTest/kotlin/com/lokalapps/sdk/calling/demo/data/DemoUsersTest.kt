@@ -24,6 +24,13 @@ class DemoUsersTest {
         assertEquals("Enter a user ID.", DemoUsers.add("  ", "Nobody"))
     }
 
+    @Test fun anIdTheCallerRefusesIsNotAdded() {
+        assertEquals("No 2001.", DemoUsers.add(" 2001 ", "") { id -> "No $id." })
+        assertEquals(4, DemoUsers.users.value.size)
+        // The built-in checks come first.
+        assertEquals("User 1001 already exists.", DemoUsers.add("1001", "") { "Refused." })
+    }
+
     @Test fun aChosenPartnerIsKeptUntilRemoved() {
         DemoUsers.add("2001", "")
         DemoUsers.choosePartner("1001", "2001")

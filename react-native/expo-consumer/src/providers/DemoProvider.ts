@@ -62,6 +62,8 @@ export type DemoProvider = {
   summary(setup: DemoSettings): string;
   /** What a new test user needs from this provider, shown when adding one. */
   newUserNote: string;
+  /** Why a new test user can't have `id` with this provider, or null if they can. Absent when any ID will do. */
+  newUserProblem?(id: string): string | null;
   /** The credentials screen's fields, in order. */
   fields(setup: DemoSettings): CredentialField[];
 

@@ -33,6 +33,45 @@ internal class MicrophoneTakenTest {
     }
 }
 
+/** A mobile call that ends lets the held call resume, whatever records then. Seen stuck on an emulator, about 1 time in 10. */
+internal class MicrophoneWatchTest {
+    @Test fun theHeldCallsOwnRecordingDoesNotKeepItHeldAfterTheMobileCall() {
+        val watch = MicrophoneWatch()
+        assertFalse(watch.taken(onPhone = true, silenced = emptyList(), held = false))
+        assertFalse(watch.taken(onPhone = true, silenced = emptyList(), held = true))
+        // The provider opens the call's microphone again as the mobile call ends: silenced first, then not.
+        assertTrue(watch.taken(onPhone = true, silenced = listOf(true), held = true))
+        assertFalse(watch.taken(onPhone = false, silenced = listOf(true), held = true))
+        assertFalse(watch.taken(onPhone = false, silenced = listOf(false), held = true))
+        // Resumed: the call records alone again.
+        assertFalse(watch.taken(onPhone = false, silenced = listOf(false), held = false))
+    }
+
+    @Test fun anotherAppIsStillSeenOnceTheCallHasResumed() {
+        val watch = MicrophoneWatch()
+        watch.taken(onPhone = true, silenced = emptyList(), held = true)
+        assertFalse(watch.taken(onPhone = false, silenced = listOf(false), held = true))
+        assertTrue(watch.taken(onPhone = false, silenced = listOf(false, true), held = false))
+        // Held for that app, with no mobile call: its recording alone keeps the hold.
+        assertTrue(watch.taken(onPhone = false, silenced = listOf(false), held = true))
+    }
+
+    @Test fun aSecondMobileCallHoldsAsTheFirstDid() {
+        val watch = MicrophoneWatch()
+        watch.taken(onPhone = true, silenced = emptyList(), held = true)
+        assertFalse(watch.taken(onPhone = false, silenced = listOf(false), held = true))
+        assertTrue(watch.taken(onPhone = true, silenced = listOf(false), held = true))
+    }
+
+    // Otherwise the other app's recording alone would resume the call.
+    @Test fun withNoMobileCallAnyRecordingKeepsTheHeldCallHeld() {
+        val watch = MicrophoneWatch()
+        assertTrue(watch.taken(onPhone = false, silenced = listOf(true), held = false))
+        assertTrue(watch.taken(onPhone = false, silenced = listOf(false), held = true))
+        assertFalse(watch.taken(onPhone = false, silenced = emptyList(), held = true))
+    }
+}
+
 /** With no call of the SDK's own, the phone is busy for a mobile call or for any recording. */
 internal class OtherCallActiveTest {
     @Test fun aMobileCallRingingOrInProgressIsBusy() {
