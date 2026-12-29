@@ -16,7 +16,7 @@ import kotlinx.serialization.json.JsonObject
 
 /** Serializes public commands, native callbacks and timers; owns only its child job. */
 internal class CallCoordinator(
-    private val bridge: AgoraTransport,
+    private val transport: AgoraTransport,
     parentScope: CoroutineScope?,
     private val clock: CallClock,
     private val credentials: CredentialSource = CredentialSource { null },
@@ -30,17 +30,17 @@ internal class CallCoordinator(
     private val queue = Channel<Work>(Channel.UNLIMITED)
     private val closing = MutableStateFlow(false)
     private val disposed = CompletableDeferred<Unit>()
-    private val mutable = MutableStateFlow(AgoraCallState())
-    val state = mutable.asStateFlow()
+    private val stateMutable = MutableStateFlow(AgoraCallState())
+    val state = stateMutable.asStateFlow()
     private val handlerMutable = MutableStateFlow<SessionCallState>(SessionCallState.Idle)
     val handlerState = handlerMutable.asStateFlow()
     private val connectionMutable = MutableStateFlow(ProviderConnection())
     val connection = connectionMutable.asStateFlow()
-    private val emitted = MutableSharedFlow<SessionCallState>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    val updates = emitted.asSharedFlow()
-    private val forApp = MutableSharedFlow<JsonObject>(extraBufferCapacity = Channel.UNLIMITED)
+    private val updatesMutable = MutableSharedFlow<SessionCallState>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val updates = updatesMutable.asSharedFlow()
+    private val backendMessagesMutable = MutableSharedFlow<JsonObject>(extraBufferCapacity = Channel.UNLIMITED)
     /** The app parts of the backend's messages, each once. */
-    val backendMessages = forApp.asSharedFlow()
+    val backendMessages = backendMessagesMutable.asSharedFlow()
     private val protocol = CallProtocol()
     private val finished = FinishedCalls(clock)
     private val timers: CallTimers = CallTimers(scope) { kind, id, version -> post { if (timers.isCurrent(kind, version)) timer(kind, id) } }
@@ -48,6 +48,10 @@ internal class CallCoordinator(
     /** Ring pushes waiting for the connection. */
     private val pushes = PendingPushes(clock, timers) { config?.options?.clockSkewMillis ?: RING_CLOCK_ALLOWANCE_MILLIS }
     internal val pendingPushCount: Int get() = pushes.count
+    /**
+     * Which connection this is, counted up each time one begins or closes. Work that waits, such as a token
+     * request, notes it at the start as its epoch, and does nothing if it has changed by the time the answer comes.
+     */
     private var generation = 0
     private var invitationDeadline = 0L
     /** The incoming call whose RINGING was already sent again after the caller couldn't be reached. */
@@ -62,7 +66,7 @@ internal class CallCoordinator(
     val liveProviderStats = MutableStateFlow<JsonObject?>(null)
     /** False until this phone joins the call's audio; settings chosen before then are applied on joining. */
     private var audioJoined = false
-    private val routing = AudioRouting(bridge)
+    private val routing = AudioRouting(transport)
     private var joinedDisconnectDetectionMillis = 10_000L
     private val tokens = AgoraTokenRequests(scope, credentials)
     /** How many renewals each scope has started. Agora keeps the last token it was given, so only the last one's credentials are kept. */
@@ -91,7 +95,7 @@ internal class CallCoordinator(
                     pushes.clear()
                     tokens.cancelAll()
                     generation++
-                    safely("disconnect") { bridge.disconnect() }
+                    safely("disconnect") { transport.disconnect() }
                     config = null
                     update(state.value.copy(connection = ConnectionState.CLOSED, active = null, lastEndReason = CallEndReason.DISPOSED))
                     queue.close()
@@ -123,7 +127,7 @@ internal class CallCoordinator(
     private fun update(next: AgoraCallState, finalDurationSeconds: Int? = null, stats: CallStats? = null) {
         val old = state.value
         val previous = handlerMutable.value
-        mutable.value = next
+        stateMutable.value = next
         connectionMutable.value = ProviderConnection(next.connection, next.connectionError)
         val active = next.active
         val snapshot = when {
@@ -143,7 +147,7 @@ internal class CallCoordinator(
         val transition = snapshot != previous && (snapshot !is SessionCallState.Ongoing ||
             previous !is SessionCallState.Ongoing || snapshot.context.callId != previous.context.callId ||
             snapshot.phase != previous.phase)
-        if (transition) emitted.tryEmit(snapshot)
+        if (transition) updatesMutable.tryEmit(snapshot)
     }
     private fun rejected(code: CallingErrorCode, message: String) = CommandResult.Rejected(CallingError(code, message))
     /** Runs one cleanup step. A failure is logged and never changes how the call or connection ended. */
@@ -152,7 +156,7 @@ internal class CallCoordinator(
     }
     /** Lists the call's audio devices from ringing on. Without the list, the call shows the earpiece and the speaker. */
     private fun watchAudioDevices(callId: String) {
-        try { bridge.watchAudioDevices(callId) } catch (e: Exception) {
+        try { transport.watchAudioDevices(callId) } catch (e: Exception) {
             reportUnexpected("audio_devices_watch_failed", mapOf("call_id" to callId), e) { "Could not watch the audio devices: callId=$callId" }
         }
     }
@@ -171,7 +175,7 @@ internal class CallCoordinator(
         update(AgoraCallState(connection = ConnectionState.CONNECTING))
         timers.start(TimerKind.CONNECTION, value.options.connectionTimeoutMillis)
         fun dispatch(action: suspend () -> Unit) = post { if (epoch == generation) action() }
-        bridge.connect(value, object : AgoraTransportEvents {
+        transport.connect(value, object : AgoraTransportEvents {
             override fun onReady() = dispatch {
                 if (!state.value.connecting) return@dispatch
                 Log.i { if (state.value.connection == ConnectionState.RECONNECTING) "Signaling link is back" else "Signaling connected" }
@@ -324,20 +328,20 @@ internal class CallCoordinator(
      * here would let a hang-up slip in after INVITE went out but before the handler saw the call.
      */
     suspend fun startCall(request: AgoraCallRequest): CommandResult {
-        val c = config ?: return rejected(CallingErrorCode.INVALID_STATE, "Connect before calling.")
+        val connectionConfig = config ?: return rejected(CallingErrorCode.INVALID_STATE, "Connect before calling.")
         if (!state.value.ready || state.value.active != null) return rejected(CallingErrorCode.INVALID_STATE, "A connected idle session is required.")
         val call = AgoraActiveCall(
             request.callId, request.peerId, request.channel,
-            clock.wallMillis() + c.options.invitationTimeoutMillis, CallPhase.OUTGOING,
+            clock.wallMillis() + connectionConfig.options.invitationTimeoutMillis, CallPhase.OUTGOING,
             speakerphoneEnabled = startOnSpeaker(), metadata = request.metadata, version = CallProtocol.VERSION,
             pushWakesCallee = request.pushWakesCallee, callType = request.callType, caller = request.caller,
         )
-        invitationDeadline = clock.elapsedMillis() + c.options.invitationTimeoutMillis
+        invitationDeadline = clock.elapsedMillis() + connectionConfig.options.invitationTimeoutMillis
         update(state.value.start(call))
         watchAudioDevices(call.callId)
-        callCredentials = request.rtcToken?.takeIf { it.isNotBlank() }?.let { c.credentials.copy(rtcToken = it) }
+        callCredentials = request.rtcToken?.takeIf { it.isNotBlank() }?.let { connectionConfig.credentials.copy(rtcToken = it) }
         send(call, SignalAction.INVITE)
-        timers.start(TimerKind.INVITATION, c.options.invitationTimeoutMillis, request.callId)
+        timers.start(TimerKind.INVITATION, connectionConfig.options.invitationTimeoutMillis, request.callId)
         return CommandResult.Accepted
     }
     private var callCredentials: AgoraCredentials? = null
@@ -377,7 +381,7 @@ internal class CallCoordinator(
         // Before audio is joined there is nothing to change yet; the setting is applied on joining.
         // While held nothing is sent; the choice applies when the call resumes.
         if (call.microphoneMuted != value && audioJoined && !call.onHold) {
-            val result = bridge.setMicrophoneMuted(value)
+            val result = transport.setMicrophoneMuted(value)
             if (result is CommandResult.Rejected) return result
         }
         update(state.value.copy(active = call.copy(microphoneMuted = value)))
@@ -453,7 +457,7 @@ internal class CallCoordinator(
     private fun fromServer(body: String) {
         val message = protocol.decodeServer(body)
             ?: return reportUnexpected("unreadable_server_message", mapOf("body" to body)) { "Ignored the backend's message: unreadable, body=$body" }
-        message.app?.let { forApp.tryEmit(it) }
+        message.app?.let { backendMessagesMutable.tryEmit(it) }
         val call = message.call ?: return
         val signal = protocol.decode(call.toString())
             ?: return reportUnexpected("unreadable_server_message", mapOf("body" to body)) {
@@ -510,11 +514,11 @@ internal class CallCoordinator(
      * [rtcToken] is a ring push's audio token for the call: answering then joins with it, without asking the host.
      */
     private suspend fun invite(publisher: String, signal: Signal, rtcToken: String? = null) {
-        val c = config ?: return
+        val connectionConfig = config ?: return
         if (finished.contains(signal.callId, publisher)) return
         val current = state.value.active
         val remaining = signal.expiresAt - clock.wallMillis()
-        if (remaining < -c.options.clockSkewMillis || remaining > 60_000 + c.options.clockSkewMillis) {
+        if (remaining < -connectionConfig.options.clockSkewMillis || remaining > 60_000 + connectionConfig.options.clockSkewMillis) {
             return reportUnexpected("invitation_out_of_time", mapOf("sender" to publisher, "call_id" to signal.callId,
                 "expires_at" to signal.expiresAt.toString(), "now" to clock.wallMillis().toString())) {
                 "Ignored invitation: expired or dated too far ahead, sender=$publisher, callId=${signal.callId}, expiresAt=${signal.expiresAt}"
@@ -548,9 +552,9 @@ internal class CallCoordinator(
                 send(incoming, SignalAction.BUSY); finished.remember(signal.callId); return
             }
         }
-        val ttl = remaining.coerceIn(1, c.options.invitationTimeoutMillis)
+        val ttl = remaining.coerceIn(1, connectionConfig.options.invitationTimeoutMillis)
         invitationDeadline = clock.elapsedMillis() + ttl
-        callCredentials = rtcToken?.let { c.credentials.copy(rtcToken = it) }
+        callCredentials = rtcToken?.let { connectionConfig.credentials.copy(rtcToken = it) }
         update(state.value.start(incoming))
         watchAudioDevices(incoming.callId)
         timers.start(TimerKind.INVITATION, ttl, signal.callId)
@@ -580,10 +584,10 @@ internal class CallCoordinator(
      * the call rings and has no token of its own. Returns whether it was kept.
      */
     private fun keepPushToken(callId: String, rtcToken: String?): Boolean {
-        val c = config ?: return false
+        val connectionConfig = config ?: return false
         val call = state.value.active?.takeIf { it.callId == callId && it.phase == CallPhase.INCOMING } ?: return false
         if (rtcToken == null || callCredentials != null) return false
-        callCredentials = c.credentials.copy(rtcToken = rtcToken)
+        callCredentials = connectionConfig.credentials.copy(rtcToken = rtcToken)
         Log.i { "Ring push for a call already ringing: answering joins with its audio token, callId=${call.callId}" }
         return true
     }
@@ -642,12 +646,12 @@ internal class CallCoordinator(
             "Ignored reply: not from this call's peer, sender=$publisher, callId=${signal.callId}, action=${signal.action}, channel=${signal.channel}"
         }
     private suspend fun join() {
-        val c = config ?: return
+        val connectionConfig = config ?: return
         val call = state.value.active ?: return
         val explicitCredentials = callCredentials
         timers.cancel(TimerKind.INVITATION)
         update(state.value.joining())
-        timers.start(TimerKind.MEDIA, c.options.mediaTimeoutMillis, call.callId)
+        timers.start(TimerKind.MEDIA, connectionConfig.options.mediaTimeoutMillis, call.callId)
         val epoch = generation
         Log.i { "Joining the audio: callId=${call.callId}, channel=${call.channel}" }
         tokens.startMedia {
@@ -655,7 +659,7 @@ internal class CallCoordinator(
             // Asking the host anyway, the same request renews the Signaling token, so the call starts with both fresh.
             val media = AgoraTokenRequest.Media(call.channel, call.callId)
             val fresh = try {
-                explicitCredentials?.rtcToken?.let { mapOf(media to it) } ?: tokens.fetch(c, listOf(AgoraTokenRequest.Signaling, media))
+                explicitCredentials?.rtcToken?.let { mapOf(media to it) } ?: tokens.fetch(connectionConfig, listOf(AgoraTokenRequest.Signaling, media))
             } catch (_: TimeoutCancellationException) {
                 post { if (epoch == generation && state.value.active?.callId == call.callId) fail(CallingError(CallingErrorCode.TIMEOUT, "Media credential request timed out.")) }
                 return@startMedia
@@ -669,8 +673,8 @@ internal class CallCoordinator(
                     else {
                         // The latest choice, which may have changed while the token was fetched.
                         routing.joiningOn(active.speakerphoneEnabled)
-                        joinedDisconnectDetectionMillis = c.options.disconnectDetectionTimeoutMillis
-                        bridge.joinAudio(call.callId, call.channel, c.uid, c.credentials.copy(rtcToken = token), routing.joinedOnSpeaker, joinedDisconnectDetectionMillis)
+                        joinedDisconnectDetectionMillis = connectionConfig.options.disconnectDetectionTimeoutMillis
+                        transport.joinAudio(call.callId, call.channel, connectionConfig.uid, connectionConfig.credentials.copy(rtcToken = token), routing.joinedOnSpeaker, joinedDisconnectDetectionMillis)
                     }
                 }
                 fresh[AgoraTokenRequest.Signaling]?.let { renewToken(AgoraCredentialScope.SIGNALING, it) }
@@ -709,7 +713,7 @@ internal class CallCoordinator(
     private fun applyChosenSettings() {
         val call = state.value.active ?: return
         var actual = call
-        if (call.microphoneMuted && bridge.setMicrophoneMuted(true) is CommandResult.Rejected) actual = actual.copy(microphoneMuted = false)
+        if (call.microphoneMuted && transport.setMicrophoneMuted(true) is CommandResult.Rejected) actual = actual.copy(microphoneMuted = false)
         if (!routing.applyChoice(call)) actual = actual.copy(speakerphoneEnabled = routing.joinedOnSpeaker, audioRoute = null)
         if (actual != call) {
             reportUnexpected("join_settings_refused", mapOf("call_id" to call.callId, "muted" to call.microphoneMuted.toString(),
@@ -730,7 +734,7 @@ internal class CallCoordinator(
         timers.start(TimerKind.PEER_LEFT, PEER_LEFT_GRACE_MILLIS, callId)
     }
 
-    private val holds = CallHolds(bridge, timers, active = { state.value.active }, audioJoined = { audioJoined }) { call, held ->
+    private val holds = CallHolds(transport, timers, active = { state.value.active }, audioJoined = { audioJoined }) { call, held ->
         update(state.value.copy(active = call.copy(onHold = held)))
         // So the other phone can say "On hold" rather than play silence.
         send(call, if (held) SignalAction.HOLD else SignalAction.RESUME)
@@ -793,7 +797,7 @@ internal class CallCoordinator(
         val body = protocol.encode(message.signal)
         Log.d { "Sending message: to=${message.recipient}, body=$body" }
         unconfirmed[message.id] = message
-        bridge.publish(message.recipient, body, message.id)
+        transport.publish(message.recipient, body, message.id)
     }
     /** The link is back: the held messages go out, in order. */
     private fun sendHeld() {
@@ -828,8 +832,8 @@ internal class CallCoordinator(
         timers.cancelCall()
         holds.reset()
         tokens.cancelMedia()
-        safely("stop watching audio devices") { bridge.stopWatchingAudioDevices() }
-        safely("leave audio") { bridge.leaveAudio() }
+        safely("stop watching audio devices") { transport.stopWatchingAudioDevices() }
+        safely("leave audio") { transport.leaveAudio() }
         val stats = audioStats.finish()
         liveQuality.value = null; liveProviderStats.value = null
         callCredentials = null
@@ -868,7 +872,7 @@ internal class CallCoordinator(
         // Pushes outlive a failed connection, and still expire.
         pushes.scheduleExpiry()
         tokens.cancelAll()
-        safely("disconnect") { bridge.disconnect() }
+        safely("disconnect") { transport.disconnect() }
         config = null
         // The call's outcome was set by finish(); this records only why the connection closed.
         update(state.value.copy(connection = ConnectionState.DISCONNECTED, active = null, connectionError = error))
@@ -894,7 +898,7 @@ internal class CallCoordinator(
      * drops it and the connection fails with CREDENTIAL_FAILURE, which tells the app to connect again.
      */
     private fun requestCredentials(expiring: AgoraCredentialScope) {
-        val c = config ?: return
+        val connectionConfig = config ?: return
         val call = state.value.active
         // An audio token belongs to one call's channel; with no call there's nothing to renew.
         if (expiring == AgoraCredentialScope.MEDIA && call == null) { Log.w { "Audio token expiring with no call; not renewing it." }; return }
@@ -903,7 +907,7 @@ internal class CallCoordinator(
         val names = requests.joinToString(",") { it.credentialScope.name.lowercase() }
         val epoch = generation
         tokens.startRenewal(requests.map { it.credentialScope }.toSet()) {
-            val fresh = try { tokens.fetch(c, requests) }
+            val fresh = try { tokens.fetch(connectionConfig, requests) }
             catch (_: TimeoutCancellationException) {
                 Log.w { "Token refresh timed out: scope=$names" }
                 return@startRenewal
@@ -927,9 +931,9 @@ internal class CallCoordinator(
     }
     /** New settings from a connect for the same user. New operations use these values; native disconnect detection changes on the next call. */
     fun useOptions(options: AgoraSessionOptions): CommandResult {
-        val c = config ?: return rejected(CallingErrorCode.INVALID_STATE, "Connect before changing settings.")
+        val connectionConfig = config ?: return rejected(CallingErrorCode.INVALID_STATE, "Connect before changing settings.")
         Log.i { "New settings: $options" }
-        config = c.copy(options = options)
+        config = connectionConfig.copy(options = options)
         return CommandResult.Accepted
     }
     /** Hands Agora new [credentials] for [target], and returns Agora's answer. Calls go on while Agora answers. */
@@ -943,7 +947,7 @@ internal class CallCoordinator(
      * network, so it's awaited outside the queue, and only the result comes back to it.
      */
     private fun startRenewal(credentials: AgoraCredentials, target: AgoraCredentialScope): Deferred<CommandResult> {
-        val c = config ?: return CompletableDeferred(rejected(CallingErrorCode.INVALID_STATE, "Connect before renewing credentials."))
+        val connectionConfig = config ?: return CompletableDeferred(rejected(CallingErrorCode.INVALID_STATE, "Connect before renewing credentials."))
         val number = (renewalsStarted[target] ?: 0) + 1
         renewalsStarted[target] = number
         val epoch = generation
@@ -951,7 +955,7 @@ internal class CallCoordinator(
         val forCall = state.value.active?.callId
         val result = CompletableDeferred<CommandResult>()
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val error = try { withTimeout(c.options.operationTimeoutMillis) { bridge.renewCredentials(credentials, target) } }
+            val error = try { withTimeout(connectionConfig.options.operationTimeoutMillis) { transport.renewCredentials(credentials, target) } }
             catch (_: TimeoutCancellationException) { CallingError(CallingErrorCode.TIMEOUT, "Credential renewal timed out.") }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { CallingError(CallingErrorCode.PROVIDER_FAILURE, "Credential renewal failed: $e") }
@@ -970,8 +974,8 @@ internal class CallCoordinator(
                 "provider_code" to error.providerCode.orEmpty())) { "Agora refused the new token: scope=$scopeName, code=${error.code}" }
             return CommandResult.Rejected(error)
         }
-        val c = config
-        if (c == null || epoch != generation) {
+        val connectionConfig = config
+        if (connectionConfig == null || epoch != generation) {
             Log.i { "Token renewed for a closed connection; not kept: scope=$scopeName, credentials=$credentials" }
             return rejected(CallingErrorCode.INVALID_STATE, "The connection closed during the renewal.")
         }
@@ -980,7 +984,7 @@ internal class CallCoordinator(
             return CommandResult.Accepted
         }
         Log.i { "Token renewed: scope=$scopeName, credentials=$credentials" }
-        if (target == AgoraCredentialScope.SIGNALING) config = c.copy(credentials = credentials)
+        if (target == AgoraCredentialScope.SIGNALING) config = connectionConfig.copy(credentials = credentials)
         if (target == AgoraCredentialScope.MEDIA) {
             if (forCall == state.value.active?.callId) callCredentials = credentials
             else Log.i { "Audio token renewed for a call that ended meanwhile; not kept: callId=$forCall" }

@@ -9,14 +9,14 @@ import com.lokalapps.sdk.core.logging.Log
 /**
  * Why the current call is on hold, and the wait for the microphone to come back after another call. The call is
  * held while any cause remains. The coordinator owns the call's state: [active] reads the call, [audioJoined] says
- * whether this phone has joined its audio, and [changed] is called when the call goes on or off hold.
+ * whether this phone has joined its audio, and [onHoldChanged] is called when the call goes on or off hold.
  */
 internal class CallHolds(
-    private val bridge: AgoraTransport,
+    private val transport: AgoraTransport,
     private val timers: CallTimers,
     private val active: () -> AgoraActiveCall?,
     private val audioJoined: () -> Boolean,
-    private val changed: (call: AgoraActiveCall, held: Boolean) -> Unit,
+    private val onHoldChanged: (call: AgoraActiveCall, held: Boolean) -> Unit,
 ) {
     /** Why the call is on hold: another call (core asks), or a taken microphone (Agora says). Empty when it isn't. */
     private val holds = mutableSetOf<HoldCause>()
@@ -95,7 +95,7 @@ internal class CallHolds(
     /** Turns the microphone on or off once the audio has joined. Returns false if Agora refused. */
     private fun setMicrophoneOn(callId: String, on: Boolean): Boolean {
         if (!audioJoined()) return true
-        val result = bridge.setMicrophoneOn(on)
+        val result = transport.setMicrophoneOn(on)
         if (result !is CommandResult.Rejected) return true
         val name = if (on) "on" else "off"
         reportUnexpected("microphone_${name}_rejected", mapOf("call_id" to callId, "code" to result.error.providerCode.orEmpty())) {
@@ -115,11 +115,11 @@ internal class CallHolds(
         val held = holds.isNotEmpty()
         if (held == call.onHold) return CommandResult.Accepted
         if (audioJoined()) {
-            val result = bridge.setOnHold(held, call.microphoneMuted)
+            val result = transport.setOnHold(held, call.microphoneMuted)
             if (result is CommandResult.Rejected) { if (on) holds -= cause else holds += cause; return result }
         }
         Log.i { "Call ${if (held) "on hold" else "off hold"}: callId=${call.callId}, causes=$holds" }
-        changed(call, held)
+        onHoldChanged(call, held)
         return CommandResult.Accepted
     }
 

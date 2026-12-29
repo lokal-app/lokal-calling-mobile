@@ -9,7 +9,7 @@ import com.lokalapps.sdk.core.logging.Log
  * Where the current call's sound plays: the user's choice, and the moves that follow headsets as they come and go.
  * It keeps no call state. The coordinator owns that, and says whether this phone has joined the call's audio.
  */
-internal class AudioRouting(private val bridge: AgoraTransport) {
+internal class AudioRouting(private val transport: AgoraTransport) {
     /**
      * A headset left during the call. Agora may then move the sound by itself, ignoring the speaker setting, so
      * its next route is checked against that setting once.
@@ -31,7 +31,7 @@ internal class AudioRouting(private val bridge: AgoraTransport) {
     fun choose(route: AudioRoute, audioJoined: Boolean): CommandResult {
         headsetLeft = false
         if (audioJoined) {
-            val result = bridge.setAudioRoute(route)
+            val result = transport.setAudioRoute(route)
             if (result is CommandResult.Rejected) return result
         } else {
             chosenBeforeJoin = route
@@ -60,7 +60,7 @@ internal class AudioRouting(private val bridge: AgoraTransport) {
         val joinedOn = if (joinedOnSpeaker) AudioRoute.SPEAKER else call.headsetOrEarpiece
         val chosen = chosenBeforeJoin?.takeIf { it in call.selectable } ?: if (call.speakerphoneEnabled) AudioRoute.SPEAKER else call.headsetOrEarpiece
         chosenBeforeJoin = null
-        return chosen == joinedOn || bridge.setAudioRoute(chosen) !is CommandResult.Rejected
+        return chosen == joinedOn || transport.setAudioRoute(chosen) !is CommandResult.Rejected
     }
 
     /**
@@ -101,7 +101,7 @@ internal class AudioRouting(private val bridge: AgoraTransport) {
 
     private fun move(call: AgoraActiveCall, target: AudioRoute) {
         Log.i { "Moving the sound to $target: callId=${call.callId}" }
-        val result = bridge.setAudioRoute(target)
+        val result = transport.setAudioRoute(target)
         if (result is CommandResult.Rejected) reportUnexpected("audio_route_refused", mapOf("call_id" to call.callId, "route" to target.name,
             "error_code" to result.error.code.name, "provider_code" to result.error.providerCode.orEmpty())) { "Could not move the sound to $target: ${result.error}" }
     }
