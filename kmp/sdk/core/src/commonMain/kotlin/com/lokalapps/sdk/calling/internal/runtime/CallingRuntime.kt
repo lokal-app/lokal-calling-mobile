@@ -29,7 +29,7 @@ internal class CallingRuntime(
     /** Where finished calls' summaries wait for the app's uploader. */
     summaryFiles: SummaryFiles,
     private val microphone: SystemMicrophone = platformMicrophone,
-    private val phoneCalls: PhoneCalls = platformPhoneCalls,
+    phoneCalls: PhoneCalls = platformPhoneCalls,
     private val audioLog: AudioLog = platformAudioLog,
     private val incomingAlerts: () -> IncomingCallAlerts? = { PlatformIncomingCallAlerts.current },
     private val backgroundRinging: () -> Boolean = ::platformCanRingInBackground,
@@ -115,8 +115,8 @@ internal class CallingRuntime(
 
     /** Whether a call already rang with no platform ringing plugged in; that's reported once. */
     private var reportedNoRinging = false
-    /** When a call last ended here, by [elapsedMillis]. Its audio may still be recording for a moment after. */
-    private var lastCallEndedAt: Long? = null
+    /** The calls outside this SDK: whether one holds the phone, and holding the SDK's own call during one. */
+    private val otherCalls = OtherCalls(phoneCalls, elapsedMillis)
 
     /** How many of the app's connects are asking for data or applying it now. The SDK's own connect waits for them. */
     private val appConnects = MutableStateFlow(0)
@@ -492,7 +492,7 @@ internal class CallingRuntime(
     private fun refusal(handler: CallingProviderHandler): CallingError? = when {
         active != null -> CallingError(CallingErrorCode.PROVIDER_BUSY, "Another call is active.")
         // The other call holds the microphone, so this one would fail once it joined.
-        otherCallActive() -> CallingError(CallingErrorCode.PROVIDER_BUSY, "The phone is on another call.")
+        otherCalls.active() -> CallingError(CallingErrorCode.PROVIDER_BUSY, "The phone is on another call.")
         else -> providers.readinessError(handler)
     }
 
@@ -625,7 +625,7 @@ internal class CallingRuntime(
         val busyReason = when {
             active != null -> "another call is active"
             // Ringing over another call would only end in a busy microphone. The caller hears busy instead.
-            otherCallActive() -> "the phone is on another call"
+            otherCalls.active() -> "the phone is on another call"
             else -> null
         }
         if (busyReason != null) return rejectAsBusy(provider, providerCall, busyReason)
@@ -712,7 +712,7 @@ internal class CallingRuntime(
         active = call
         shown.value = call
         call.follow(providerCall)
-        scope.launch { holdForPhoneCalls(call, providerCall) }
+        scope.launch { otherCalls.holdDuring(call, providerCall) }
         scope.launch { logAudio(call) }
         scope.launch {
             live.follow(call, providerCall, isActive = { active === call }) {
@@ -727,37 +727,6 @@ internal class CallingRuntime(
         val logging = launch { audioLog.follow(call.callId) }
         call.state.first { it.status !is CallStatus.Ongoing }
         logging.cancel()
-    }
-
-    /**
-     * Holds [call] while the user is on another answered call, a phone call or another app's, and resumes it after,
-     * so taking one doesn't end it. Watches until the call ends. No time limit: either side can still hang up.
-     */
-    private suspend fun holdForPhoneCalls(call: RuntimeCall, providerCall: ProviderCall) {
-        val held = MutableStateFlow(false)
-        // What the watcher is told: the call's microphone is off. A provider that records while held keeps it on.
-        val microphoneOff = MutableStateFlow(false)
-        call.state.combine(phoneCalls.answered(microphoneOff)) { state, answered -> state to answered }
-            // Stops once the call ends, which also stops watching other calls.
-            .transformWhile { (state, answered) ->
-                val phase = (state.status as? CallStatus.Ongoing)?.phase ?: return@transformWhile false
-                emit((phase == CallPhase.IN_CALL || phase == CallPhase.RECONNECTING) && answered)
-                true
-            }
-            .distinctUntilChanged()
-            // Stops too if the provider can't hold the call.
-            .takeWhile { onPhone ->
-                if (onPhone == held.value) return@takeWhile true
-                Log.i { "${if (onPhone) "Another call was answered; holding" else "The other call ended; resuming"} the call: callId=${call.callId}" }
-                val result = call.hold(onPhone)
-                if (result is CommandResult.Accepted) {
-                    held.value = onPhone
-                    microphoneOff.value = onPhone && !providerCall.recordsWhileOnHold
-                }
-                else Log.w { "The provider couldn't hold the call; it carries on: callId=${call.callId}, result=$result" }
-                result is CommandResult.Accepted
-            }
-            .collect()
     }
 
     /** Keeps [call]'s audio alive in the background until it ends. Started by the user calling or answering. */
@@ -793,7 +762,7 @@ internal class CallingRuntime(
 
     private fun callFinished(call: RuntimeCall) {
         recent.finished(call.callId)
-        lastCallEndedAt = elapsedMillis()
+        otherCalls.ownCallEnded()
         if (keptAlive === call) {
             keptAlive = null
             withBackgroundAudio("stop") { it.callEnded() }
@@ -851,12 +820,6 @@ internal class CallingRuntime(
         }
     }
 
-    /** Whether a call outside this SDK holds the phone. Right after a call here, its own audio may still be recording. */
-    private fun otherCallActive(): Boolean {
-        val ended = lastCallEndedAt
-        return phoneCalls.active(ownAudioEnding = ended != null && elapsedMillis() - ended < OWN_AUDIO_ENDING_MILLIS)
-    }
-
     private suspend fun providerCommand(handler: CallingProviderHandler, name: String, action: suspend () -> CommandResult): CommandResult =
         try {
             action()
@@ -910,8 +873,6 @@ internal fun readPush(data: Map<String, String>): PushData {
     }
 }
 
-/** How long after a call ends here its audio may still be recording. Agora's engine takes about 250 ms to release. */
-private const val OWN_AUDIO_ENDING_MILLIS = 2_000L
 
 /** How long a new call waits for its provider to connect, as long as Agora's connection timeout. */
 private const val CALL_CONNECT_WAIT_MILLIS = 15_000L
