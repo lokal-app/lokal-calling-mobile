@@ -67,15 +67,7 @@ internal class CallCoordinator(
     val liveProviderStats = MutableStateFlow<JsonObject?>(null)
     /** False until this phone joins the call's audio; settings chosen before then are applied on joining. */
     private var audioJoined = false
-    /**
-     * A headset left during the call. Agora may then move the sound by itself, ignoring the speaker setting, so
-     * its next route is checked against that setting once.
-     */
-    private var headsetLeft = false
-    /** The route the user picked before this call's audio joined, applied on joining. Null: none, or its device left. */
-    private var chosenBeforeJoin: AudioRoute? = null
-    /** The route the current engine started on. */
-    private var joinedOnSpeaker = true
+    private val routing = AudioRouting(bridge)
     private var joinedDisconnectDetectionMillis = 10_000L
     private val tokens = AgoraTokenRequests(scope, credentials)
     /** How many renewals each scope has started. Agora keeps the last token it was given, so only the last one's credentials are kept. */
@@ -309,7 +301,7 @@ internal class CallCoordinator(
             override fun onAudioRouteChanged(callId: String, route: AudioRoute) = dispatch {
                 val call = state.value.active?.takeIf { it.callId == callId && it.audioRoute != route } ?: return@dispatch
                 update(state.value.copy(active = call.copy(audioRoute = route)))
-                if (audioJoined) keepSpeakerSetting(call, route)
+                if (audioJoined) routing.keepSpeakerSetting(call, route)
             }
             override fun onAudioStats(callId: String, stats: AudioStats) = dispatch {
                 val call = state.value.active?.takeIf { it.callId == callId } ?: return@dispatch
@@ -323,15 +315,10 @@ internal class CallCoordinator(
                 val call = state.value.active?.takeIf { it.callId == callId && it.audioDevices != devices } ?: return@dispatch
                 Log.i { "Audio devices: ${devices.joinToString { d -> d.name?.let { "${d.route} ($it)" } ?: d.route.name }}, callId=$callId" }
                 var next = call.copy(audioDevices = devices)
-                val chosen = chosenBeforeJoin
-                if (!audioJoined && chosen != null && chosen !in next.selectable) {
-                    // The device the user picked while the call rang is gone: back to where the call would start.
-                    Log.i { "The route chosen before the audio joined is gone: $chosen, callId=$callId" }
-                    chosenBeforeJoin = null
-                    next = next.copy(audioRoute = null)
-                }
+                // The device the user picked while the call rang is gone: back to where the call would start.
+                if (!audioJoined && routing.chosenLeft(next.selectable, callId)) next = next.copy(audioRoute = null)
                 update(state.value.copy(active = next))
-                if (audioJoined) followDevices(call, next)
+                if (audioJoined) routing.followDevices(call, next)
             }
             override fun onMicrophoneBack(callId: String) = dispatch {
                 if (state.value.active?.callId != callId || HoldCause.MICROPHONE !in holds) return@dispatch
@@ -425,56 +412,13 @@ internal class CallCoordinator(
     }
     /**
      * Plays the sound on [route], the user's choice, and remembers whether that's the speaker. It shows at once;
-     * Agora's next report corrects it if the sound ends up elsewhere. Before audio is joined only the choice is
-     * kept ([chosenBeforeJoin]); it's applied on joining.
+     * Agora's next report corrects it if the sound ends up elsewhere.
      */
     private fun route(call: AgoraActiveCall, route: AudioRoute): CommandResult {
-        headsetLeft = false
-        if (audioJoined) {
-            val result = bridge.setAudioRoute(route)
-            if (result is CommandResult.Rejected) return result
-        } else {
-            chosenBeforeJoin = route
-        }
+        val result = routing.choose(route, audioJoined)
+        if (result is CommandResult.Rejected) return result
         update(state.value.copy(active = call.copy(speakerphoneEnabled = route == AudioRoute.SPEAKER, audioRoute = route)))
         return CommandResult.Accepted
-    }
-    /**
-     * Moves the sound when headsets come and go, like a phone call does. A headset that connects takes the sound.
-     * When the one playing leaves, the sound goes back to the speaker setting: the speaker, or else another headset
-     * or the earpiece. The speaker setting itself stays, so it's there to go back to.
-     */
-    private fun followDevices(before: AgoraActiveCall, after: AgoraActiveCall) {
-        val playing = after.audioRoute
-        if ((before.headsets - after.headsets.toSet()).isNotEmpty()) headsetLeft = true
-        val target = when {
-            // The first list only says what was already there.
-            before.audioDevices.isNotEmpty() && (after.headsets - before.headsets.toSet()).isNotEmpty() ->
-                (after.headsets - before.headsets.toSet()).first()
-            playing != null && playing !in BUILT_IN_ROUTES && playing !in after.headsets ->
-                if (after.speakerphoneEnabled) AudioRoute.SPEAKER else after.headsetOrEarpiece
-            else -> return
-        }
-        if (target !in BUILT_IN_ROUTES) headsetLeft = false
-        move(after, target)
-    }
-    /**
-     * After a headset left, Agora picks a route by itself: on Android, the earpiece even when the speaker was on.
-     * With no headset left, the first route that disagrees with the speaker setting is put back.
-     */
-    private fun keepSpeakerSetting(call: AgoraActiveCall, route: AudioRoute) {
-        if (!headsetLeft || call.headsets.isNotEmpty() || route !in BUILT_IN_ROUTES) return
-        val wanted = if (call.speakerphoneEnabled) AudioRoute.SPEAKER else AudioRoute.EARPIECE
-        if (route == wanted) return
-        headsetLeft = false
-        Log.i { "Agora moved the sound to $route after a headset left; back to the speaker setting" }
-        move(call, wanted)
-    }
-    private fun move(call: AgoraActiveCall, target: AudioRoute) {
-        Log.i { "Moving the sound to $target: callId=${call.callId}" }
-        val result = bridge.setAudioRoute(target)
-        if (result is CommandResult.Rejected) reportUnexpected("audio_route_refused", mapOf("call_id" to call.callId, "route" to target.name,
-            "error_code" to result.error.code.name, "provider_code" to result.error.providerCode.orEmpty())) { "Could not move the sound to $target: ${result.error}" }
     }
     /** The active call, if it's [id] and takes mute and speaker commands: while ringing, connecting or in the call. */
     private fun controllable(id: String) = state.value.active?.takeIf { it.callId == id && it.phase in CONTROLLABLE_PHASES }
@@ -789,9 +733,9 @@ internal class CallCoordinator(
                     if (token == null) fail(CallingError(CallingErrorCode.CREDENTIAL_FAILURE, "No media token is available for this call."))
                     else {
                         // The latest choice, which may have changed while the token was fetched.
-                        joinedOnSpeaker = active.speakerphoneEnabled
+                        routing.joiningOn(active.speakerphoneEnabled)
                         joinedDisconnectDetectionMillis = c.options.disconnectDetectionTimeoutMillis
-                        bridge.joinAudio(call.callId, call.channel, c.uid, c.credentials.copy(rtcToken = token), joinedOnSpeaker, joinedDisconnectDetectionMillis)
+                        bridge.joinAudio(call.callId, call.channel, c.uid, c.credentials.copy(rtcToken = token), routing.joinedOnSpeaker, joinedDisconnectDetectionMillis)
                     }
                 }
                 fresh[AgoraTokenRequest.Signaling]?.let { renewToken(AgoraCredentialScope.SIGNALING, it) }
@@ -831,13 +775,7 @@ internal class CallCoordinator(
         val call = state.value.active ?: return
         var actual = call
         if (call.microphoneMuted && bridge.setMicrophoneMuted(true) is CommandResult.Rejected) actual = actual.copy(microphoneMuted = false)
-        // Where the engine starts by itself: the speaker if it joined on it, else a connected headset or the earpiece.
-        val joinedOn = if (joinedOnSpeaker) AudioRoute.SPEAKER else call.headsetOrEarpiece
-        val chosen = chosenBeforeJoin?.takeIf { it in call.selectable } ?: if (call.speakerphoneEnabled) AudioRoute.SPEAKER else call.headsetOrEarpiece
-        chosenBeforeJoin = null
-        if (chosen != joinedOn && bridge.setAudioRoute(chosen) is CommandResult.Rejected) {
-            actual = actual.copy(speakerphoneEnabled = joinedOnSpeaker, audioRoute = null)
-        }
+        if (!routing.applyChoice(call)) actual = actual.copy(speakerphoneEnabled = routing.joinedOnSpeaker, audioRoute = null)
         if (actual != call) {
             reportUnexpected("join_settings_refused", mapOf("call_id" to call.callId, "muted" to call.microphoneMuted.toString(),
                 "speaker" to call.speakerphoneEnabled.toString())) { "Could not apply a mute or speaker choice made while audio was starting" }
@@ -1012,8 +950,7 @@ internal class CallCoordinator(
         callCredentials = null
         timing.reset()
         audioJoined = false
-        headsetLeft = false
-        chosenBeforeJoin = null
+        routing.reset()
         update(state.value.finish(reason, error), finalDurationSeconds, stats)
         // Signaling failed while the call went on: the connection closes now, with that error.
         closingAfterCall?.let { closeConnection(error = it) }
