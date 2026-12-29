@@ -78,8 +78,10 @@ internal class RuntimeCall(
     override val audio = Audio()
 
     val provider get() = context.call.provider
-    // Read at the start too: a call that ends because the user logged out has no login left when its summary is made.
-    private val userIdAtStart = userId()
+    // Kept from the first time it is known: a call that ends because the user logged out has no login left when its
+    // summary is made. A call that started before the login gets it once the provider has the call.
+    private var userIdSeen = userId()
+    private fun knownUserId(): String? = userIdSeen ?: userId()?.also { userIdSeen = it }
     /** Starts every log line about this call. */
     private val about get() = "provider=${provider.code}, callId=$callId"
     val completed get() = state.value.status.let { it is CallStatus.Ended || it is CallStatus.Failed }
@@ -203,6 +205,7 @@ internal class RuntimeCall(
 
     /** Gives this call to the provider's [call] and follows its state until it ends. */
     fun follow(call: ProviderCall) {
+        knownUserId()
         providerCall = call
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             call.state
@@ -230,6 +233,7 @@ internal class RuntimeCall(
     }
 
     private fun update(snapshot: ProviderCallState.Ongoing) {
+        knownUserId()
         val wasPreparing = (state.value.status as? CallStatus.Ongoing)?.phase == CallPhase.PREPARING
         // The provider still rings until the accept check says GO; here, the user has already answered.
         val phase = if (waitingForCheck && snapshot.phase == CallPhase.INCOMING) CallPhase.CONNECTING else snapshot.phase
@@ -337,7 +341,7 @@ internal class RuntimeCall(
                 startedAtEpochMillis = startedAtWall, endedAtEpochMillis = wallMillis(),
                 quality = providerCall?.quality, providerStats = providerCall?.providerStats,
                 timeline = timeline.timeline(),
-                userId = userIdAtStart ?: userId(),
+                userId = knownUserId(),
             ))
         } catch (e: CancellationException) {
             throw e

@@ -81,9 +81,10 @@ internal class CallSummarySync(
     /**
      * The user logged out. What waits gets one last try, for up to [LOGOUT_MILLIS], and is then removed whether it was
      * sent or not: the next user's session shouldn't be left to send it. A summary stored after this began stays,
-     * as for a call the logout itself ended.
+     * as for a call the logout itself ended. So does one saved after [savedBy], which a session that signed in
+     * during the disconnect made.
      */
-    suspend fun logout() = logoutLock.withLock {
+    suspend fun logout(savedBy: Long = Long.MAX_VALUE) = logoutLock.withLock {
         loggingOut = true
         var waiting = emptyList<Waiting>()
         val handled = mutableSetOf<String>()
@@ -92,7 +93,8 @@ internal class CallSummarySync(
             run?.cancel()
             run = null
             askedMeanwhile = false
-            waiting = store.waiting()
+            // Read even when the caller was cancelled, so the removal below has its list.
+            waiting = withContext(NonCancellable) { store.waiting() }.filter { it.savedAt <= savedBy }
             val uploader = uploader
             if (uploader != null && waiting.isNotEmpty()) {
                 Log.i { "Logout: one last try to upload ${waiting.size} stored call summaries" }
@@ -126,6 +128,12 @@ internal class CallSummarySync(
                 slots.withPermit {
                     if (tryLater && stopAtTryLater || this@CallSummarySync.uploader !== uploader) return@withPermit
                     val text = store.startTry(next) ?: return@withPermit
+                    // The app may have set another uploader while storage was read. The summary waits for that one's run.
+                    if (this@CallSummarySync.uploader !== uploader) {
+                        // No upload was made, so the try isn't used up.
+                        store.undoTry(next)
+                        return@withPermit
+                    }
                     when (upload(uploader, text)) {
                         CallSummaryUpload.SENT -> { handled += next.base; store.remove(next) }
                         CallSummaryUpload.GIVE_UP -> {

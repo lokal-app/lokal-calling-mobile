@@ -273,6 +273,16 @@ class CallSummaryTest : CallingRuntimeTestBase() {
         assertEquals("1002", heard.single().userId)
     }
 
+    @Test fun aCallThatBeganBeforeTheLoginKeepsItsUserThroughALogout() = runTest {
+        val s = setup(); val heard = summaries(s)
+        val call = s.runtime.call(request("early")); runCurrent()
+        s.provider.userId = "1003"
+        call.microphone.setMuted(true); runCurrent()
+        s.provider.userId = null
+        call.hangup(); runCurrent()
+        assertEquals("1003", heard.single().userId)
+    }
+
     /** A call with samples, ended, with [samples] as the backend's `call_summary_max_samples`. Returns what was heard and what was uploaded. */
     private suspend fun TestScope.sampledCall(samples: Int?): Pair<CallSummary, JsonObject> {
         val s = setup(); val heard = summaries(s)

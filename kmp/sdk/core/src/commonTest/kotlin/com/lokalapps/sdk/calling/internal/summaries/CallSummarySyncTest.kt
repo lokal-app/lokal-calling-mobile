@@ -185,6 +185,28 @@ class CallSummarySyncTest {
         assertEquals("1", report["count"])
     }
 
+    @Test fun aTryThatWasCountedCanBeTakenBack() = runTest {
+        stored(1)
+        val waiting = store.waiting().single()
+        store.startTry(waiting)
+        assertEquals(listOf(1), tries())
+        store.undoTry(waiting)
+        assertEquals(listOf(0), tries())
+    }
+
+    @Test fun aLogoutLeavesWhatASessionThatSignedInMeanwhileStored() = runTest {
+        stored(2)
+        val disconnectBegan = time
+        time += 1_000
+        store.save("call-next", "summary-next")
+        val sync = sync(); val uploader = Uploader { CallSummaryUpload.TRY_LATER }
+        inCall = true
+        sync.setUploader(uploader); runCurrent()
+        sync.logout(savedBy = disconnectBegan)
+        assertEquals(listOf("summary-0", "summary-1"), uploader.got)
+        assertEquals(1, store.count())
+    }
+
     @Test fun aLogoutWaitsFiveSecondsForItsUploadsAndNoLonger() = runTest {
         stored(3)
         val sync = sync(); val uploader = Uploader().also { it.gate = CompletableDeferred() }

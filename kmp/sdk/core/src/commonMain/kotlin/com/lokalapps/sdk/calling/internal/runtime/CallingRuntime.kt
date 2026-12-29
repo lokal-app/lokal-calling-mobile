@@ -447,13 +447,15 @@ internal class CallingRuntime(
         // A logout: the user was on this provider and is on no other. Disconnecting one of two isn't one. A provider
         // whose connection dropped still counts: the user is on it until the app disconnects it.
         val logout = autoConnect.session() == setOf(provider)
+        val began = wallMillis()
         // On purpose, so the SDK doesn't connect it again by itself.
         autoConnect.disconnected(provider)
         afterCall.remove(provider)
         disconnecting(provider)
         val result = providerCommand(handler, "disconnect") { handler.disconnect() }
         Log.d { "Disconnect: provider=${provider.code}, result=$result" }
-        if (logout) summarySync.logout()
+        // A connect that began meanwhile is the next session. Its summaries, saved since, aren't this logout's to remove.
+        if (logout) summarySync.logout(savedBy = if (autoConnect.session().isEmpty()) Long.MAX_VALUE else began)
         result
     }
 

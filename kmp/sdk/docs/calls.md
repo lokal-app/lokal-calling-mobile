@@ -169,7 +169,7 @@ LokalCallingSdk.setCallSummaryUploader { summaryJson ->
 ```
 
 - Set it at startup, in your Application class on Android, beside the credential provider.
-- The SDK hands over what waits when you set it, after each call and after `connect()`. Oldest first, up to ten at once, and none while a call is in progress.
+- The SDK hands over what waits when you set it, after each call and after `connect()`. Oldest first, up to ten at once. No run starts while a call is in progress, though one that was running goes on, and a logout's last try runs even then.
 - After a `TRY_LATER`, or an uploader that throws, the run starts no further upload: the rest wait for the next one.
 - A summary is dropped when it has waited seven days or been tried fifteen times, and the oldest go when more than fifty wait.
 - The summary your uploader gets has at most `settings.call_summary_max_samples` of the call's `timeline.samples`, thinned evenly when the call has more. That is 0 unless your backend's connect data sets it, and `timeline.samples_included` is then false. The events stay either way, and `callSummaries` always has the samples.

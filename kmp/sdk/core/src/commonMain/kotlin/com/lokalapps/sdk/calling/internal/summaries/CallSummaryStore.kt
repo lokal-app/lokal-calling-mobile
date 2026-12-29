@@ -123,6 +123,18 @@ internal class CallSummaryStore(
         return text
     }
 
+    /** Takes back the try [startTry] counted for [waiting], when no upload was made after all. */
+    suspend fun undoTry(waiting: Waiting) {
+        lock.withLock {
+            try {
+                val tries = readTries(waiting.base) ?: return@withLock
+                if (tries > 0) files.write(waiting.base + HEADER_SUFFIX, headerText(tries - 1))
+            } catch (_: SummaryFilesUnavailable) {
+                // The try stays counted: storage can't be written now.
+            }
+        }
+    }
+
     /** Removes [waiting], after it was sent or refused. True when both of its files are gone. */
     suspend fun remove(waiting: Waiting): Boolean = lock.withLock { deletePair(waiting.base) }
 
