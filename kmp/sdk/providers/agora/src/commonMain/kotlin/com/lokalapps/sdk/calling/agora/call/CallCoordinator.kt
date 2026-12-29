@@ -58,6 +58,7 @@ internal class CallCoordinator(
     /** The incoming call whose RINGING was already sent again after the caller couldn't be reached. */
     private var ringingRetried: String? = null
     private val timing = CallTiming(clock)
+    private val reconnect = ReconnectWindow(timing, timers)
     /** The current call's numbers, for its summary. */
     private val audioStats = AudioStatsCollector()
     /** The active call's numbers so far, renewed with each of Agora's channel reports. Null with no call. */
@@ -253,7 +254,7 @@ internal class CallCoordinator(
                 if (call.peerReconnecting) {
                     Log.i { "The other phone is back: callId=$callId" }
                     update(state.value.reconnecting(callId, peerReconnecting = false))
-                    reconnectWindowDone()
+                    reconnect.done(state.value.active)
                 }
                 media(callId, remote = true)
             }
@@ -262,13 +263,13 @@ internal class CallCoordinator(
                 if (call.reconnecting) return@dispatch
                 Log.i { "Audio connection dropped; Agora is reconnecting: callId=$callId" }
                 update(state.value.reconnecting(callId, reconnecting = true))
-                if (state.value.active?.reconnecting == true) startReconnectWindow(callId)
+                if (state.value.active?.reconnecting == true) reconnect.start(callId, reconnectWindowMillis)
             }
             override fun onAudioConnected(callId: String) = dispatch {
                 Log.i { "Audio connected: callId=$callId" }
                 val wasReconnecting = state.value.active?.takeIf { it.callId == callId }?.reconnecting == true
                 update(state.value.reconnecting(callId, reconnecting = false))
-                reconnectWindowDone()
+                reconnect.done(state.value.active)
                 if (wasReconnecting) askWhetherTheCallGoesOn()
             }
             override fun onRemoteLeft(callId: String, userId: String, dropped: Boolean) = dispatch {
@@ -281,7 +282,7 @@ internal class CallCoordinator(
                         Log.i { "The other phone dropped out; waiting for it: callId=$callId" }
                         update(state.value.reconnecting(callId, peerReconnecting = true))
                         // Count the detection interval used by this call, even if settings changed after joining.
-                        startReconnectWindow(callId, alreadyWaited = joinedDisconnectDetectionMillis)
+                        reconnect.start(callId, reconnectWindowMillis, alreadyWaited = joinedDisconnectDetectionMillis)
                     }
                     dropped -> fail(CallingError(CallingErrorCode.CONNECTION_LOST, "The other phone lost its connection."))
                     else -> peerLeft(callId)
@@ -918,23 +919,7 @@ internal class CallCoordinator(
         return CommandResult.Accepted
     }
 
-    /** A connection dropped: wait up to the reconnect window, from the drop, unless already waiting. */
-    private fun startReconnectWindow(callId: String, alreadyWaited: Long = 0) {
-        if (timing.recovering) return
-        val window = config?.options?.reconnectTimeoutMillis ?: return
-        timing.startRecovery(alreadyWaited)
-        Log.i { "Waiting up to ${window}ms for the connection to come back: callId=$callId" }
-        timers.start(TimerKind.RECONNECT, (window - alreadyWaited).coerceAtLeast(0), callId)
-    }
-
-    /** Stops waiting once neither phone is reconnecting. */
-    private fun reconnectWindowDone() {
-        val call = state.value.active
-        if (!timing.recovering || call?.reconnecting == true || call?.peerReconnecting == true) return
-        Log.i { "The connection came back after ${timing.recoveryMillis()}ms: callId=${call?.callId}" }
-        timing.recovered()
-        timers.cancel(TimerKind.RECONNECT)
-    }
+    private val reconnectWindowMillis: Long? get() = config?.options?.reconnectTimeoutMillis
 
     val durationSeconds: Int get() = timing.durationSeconds()
     /** The current call's numbers, taken out: for a shutdown, which ends the call before this coordinator can. */
@@ -1084,10 +1069,7 @@ internal class CallCoordinator(
             }
             TimerKind.MICROPHONE_SETTLING -> microphoneSettling = false
             TimerKind.RINGING_RETRY -> state.value.active?.takeIf { it.callId == id && it.phase == CallPhase.INCOMING }?.let { send(it, SignalAction.RINGING) }
-            TimerKind.RECONNECT -> state.value.active?.takeIf { it.callId == id && it.phase == CallPhase.RECONNECTING }?.let {
-                fail(CallingError(CallingErrorCode.CONNECTION_LOST,
-                    if (it.reconnecting) "Audio connection lost." else "The other phone lost its connection."))
-            }
+            TimerKind.RECONNECT -> reconnect.ranOut(state.value.active, id)?.let { fail(it) }
         }
     }
     /**
