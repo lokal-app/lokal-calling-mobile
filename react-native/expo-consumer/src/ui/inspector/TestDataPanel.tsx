@@ -54,14 +54,14 @@ function DocumentCard({ document, title, about }: { document: TestDocument; titl
 }
 
 /**
- * The exact JSON the demo sends, editable. Edits apply to the next connect, call or token request, so a bad token
+ * The JSON the demo's answers are made from, editable. Edits apply to the next connect, call or token request, so a bad token
  * answer, say, can be tried in the middle of a call.
  */
 export function TestDataPanel() {
   const vm = useDemo();
   const edited = Object.keys(demoSession.documents.edits()).length > 0;
   return <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
-    <SectionHeading title="Test data" copy="The exact JSON the demo sends. Edits apply to the next connect, call or token request."
+    <SectionHeading title="Test data" copy="The JSON the demo answers with, before the State panel's switches and a call's own ID are applied. Edits apply to the next connect, call or token request."
       trailing={edited ? <TextAction label="Reset all" name="Reset all test data" onPress={() => demoSession.resetDocuments()} /> : undefined} />
     {documents.map((one) => <DocumentCard key={`${vm.setup.userId}-${one.document}`} {...one} />)}
   </ScrollView>;
