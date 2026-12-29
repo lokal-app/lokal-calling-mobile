@@ -626,6 +626,71 @@ class CallSummaryTest : CallingRuntimeTestBase() {
         )
     }
 
+    @Test fun theOtherPhonesHoldIsMarkedAndIsNoSilence() = runTest {
+        val s = setup(); val heard = summaries(s)
+        val call = s.runtime.call(request("out")); runCurrent()
+        s.provider.last().move(CallPhase.IN_CALL); runCurrent()
+        val live = s.provider.last().liveQuality
+        live.value = report(received = 1_000); runCurrent()
+        advanceTimeBy(2_000); live.value = report(received = 5_000); runCurrent()
+        s.provider.last().peerHolds(); runCurrent()
+        // Nothing arrives for well over the provider's pace, as the other phone said it would.
+        advanceTimeBy(2_000); live.value = report(received = 5_000, delay = 50.0); runCurrent()
+        advanceTimeBy(8_000); live.value = report(received = 5_000, delay = 51.0); runCurrent()
+        s.provider.last().peerHolds(held = false); runCurrent()
+        // The first report after the hold has the same count.
+        advanceTimeBy(1_000); live.value = report(received = 5_000, delay = 52.0); runCurrent()
+        advanceTimeBy(2_000); live.value = report(received = 8_000); runCurrent()
+        call.hangup(); runCurrent()
+        assertEquals(
+            listOf(CallTimelineEventType.CONNECTED to 0L, CallTimelineEventType.PEER_HELD to 2_000L, CallTimelineEventType.PEER_RESUMED to 12_000L),
+            heard.single().timeline.events.map { it.type to it.atMillis }.filter { it.first != CallTimelineEventType.RINGING },
+        )
+        // The hold is the other phone's: this phone's own count stays at none.
+        assertEquals(0, heard.single().holdCount)
+    }
+
+    @Test fun silenceAfterTheOtherPhoneResumesIsStillMarked() = runTest {
+        val s = setup(); val heard = summaries(s)
+        val call = s.runtime.call(request("out")); runCurrent()
+        s.provider.last().move(CallPhase.IN_CALL); runCurrent()
+        val live = s.provider.last().liveQuality
+        live.value = report(received = 1_000); runCurrent()
+        s.provider.last().peerHolds(); runCurrent()
+        advanceTimeBy(6_000); s.provider.last().peerHolds(held = false); runCurrent()
+        live.value = report(received = 1_000, delay = 50.0); runCurrent()
+        advanceTimeBy(2_000); live.value = report(received = 5_000); runCurrent()
+        // The count stands still for well over the provider's pace, with no hold to explain it.
+        advanceTimeBy(2_000); live.value = report(received = 5_000, delay = 51.0); runCurrent()
+        advanceTimeBy(4_000); live.value = report(received = 5_000, delay = 52.0); runCurrent()
+        call.hangup(); runCurrent()
+        assertEquals(1, heard.single().timeline.events.count { it.type == CallTimelineEventType.NO_AUDIO_ARRIVING })
+    }
+
+    @Test fun theOtherPhonesHoldStandsWhileThatPhoneReconnects() = runTest {
+        val s = setup(); val heard = summaries(s)
+        val call = s.runtime.call(request("out")); runCurrent()
+        s.provider.last().move(CallPhase.IN_CALL); runCurrent()
+        s.provider.last().peerHolds(); runCurrent()
+        // Its status now says only that it reconnects. It is still on hold when it is back.
+        advanceTimeBy(2_000); s.provider.last().peerReconnects(); runCurrent()
+        advanceTimeBy(3_000); s.provider.last().peerHolds(); runCurrent()
+        s.provider.last().move(CallPhase.IN_CALL); runCurrent()
+        advanceTimeBy(1_000); s.provider.last().peerHolds(held = false); runCurrent()
+        call.hangup(); runCurrent()
+        val peer = heard.single().timeline.events.filter { it.type == CallTimelineEventType.PEER_HELD || it.type == CallTimelineEventType.PEER_RESUMED }
+        assertEquals(listOf(CallTimelineEventType.PEER_HELD to 0L, CallTimelineEventType.PEER_RESUMED to 6_000L), peer.map { it.type to it.atMillis })
+    }
+
+    @Test fun aHoldTheOtherPhoneReportsBeforeTheCallConnectsIsNotMarked() = runTest {
+        val s = setup(); val heard = summaries(s)
+        val call = s.runtime.call(request("out")); runCurrent()
+        s.provider.last().peerHolds(); runCurrent()
+        s.provider.last().peerHolds(held = false); runCurrent()
+        call.hangup(); runCurrent()
+        assertTrue(heard.single().timeline.events.none { it.type == CallTimelineEventType.PEER_HELD || it.type == CallTimelineEventType.PEER_RESUMED })
+    }
+
     @Test fun theFirstReportAfterAHoldIsNotTakenForSilence() = runTest {
         val s = setup(); val heard = summaries(s)
         val call = s.runtime.call(request("out")); runCurrent()

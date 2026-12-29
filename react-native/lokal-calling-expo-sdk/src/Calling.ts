@@ -373,6 +373,8 @@ export type CallTimelineEventType =
   | 'UNMUTED'
   | 'HELD'
   | 'RESUMED'
+  | 'PEER_HELD'
+  | 'PEER_RESUMED'
   | 'RECONNECTING'
   | 'RECONNECTED'
   | 'AUDIO_ROUTE_CHANGED'

@@ -165,6 +165,7 @@ internal fun CallSummary.timelineSteps() = timelineSteps(
 private val closing = mapOf(
     CallTimelineEventType.MUTED to CallTimelineEventType.UNMUTED,
     CallTimelineEventType.HELD to CallTimelineEventType.RESUMED,
+    CallTimelineEventType.PEER_HELD to CallTimelineEventType.PEER_RESUMED,
     CallTimelineEventType.RECONNECTING to CallTimelineEventType.RECONNECTED,
     CallTimelineEventType.HIGH_LOSS to CallTimelineEventType.LOSS_NORMAL,
     CallTimelineEventType.HIGH_DELAY to CallTimelineEventType.DELAY_NORMAL,
@@ -174,6 +175,9 @@ private val closing = mapOf(
 
 /** The pairs that colour the line between them: muted, on hold, reconnecting. An unusual moment has its dots, not a colour. */
 private val colouring = closing.filterKeys { it == CallTimelineEventType.MUTED || it == CallTimelineEventType.HELD || it == CallTimelineEventType.RECONNECTING }
+
+/** The other phone's hold, in the demo's words. */
+private val peerTitles = mapOf(CallTimelineEventType.PEER_HELD to "They put the call on hold", CallTimelineEventType.PEER_RESUMED to "They resumed the call")
 
 /** The SDK's unusual moments, in the demo's words. The ones that end a stretch are good news. */
 private val unusualTitles = mapOf(
@@ -242,11 +246,12 @@ internal fun timelineSteps(
             CallTimelineEventType.NETWORK_RECOVERED, CallTimelineEventType.AUDIO_ARRIVING -> StepKind.GOOD
             CallTimelineEventType.HIGH_LOSS, CallTimelineEventType.HIGH_DELAY, CallTimelineEventType.POOR_NETWORK, CallTimelineEventType.NO_AUDIO_ARRIVING,
             CallTimelineEventType.SLOW_CONNECT -> StepKind.BAD
-            CallTimelineEventType.MUTED, CallTimelineEventType.UNMUTED, CallTimelineEventType.HELD, CallTimelineEventType.RESUMED -> StepKind.CARE
+            CallTimelineEventType.MUTED, CallTimelineEventType.UNMUTED, CallTimelineEventType.HELD, CallTimelineEventType.RESUMED,
+            CallTimelineEventType.PEER_HELD, CallTimelineEventType.PEER_RESUMED -> StepKind.CARE
             CallTimelineEventType.RECONNECTING -> StepKind.BAD
             else -> StepKind.PLAIN
         }
-        val title = unusualTitles[event.type] ?: if (event.type == CallTimelineEventType.AUDIO_ROUTE_CHANGED) "Sound moved" else event.type.toString().replace('_', ' ').capitalized()
+        val title = unusualTitles[event.type] ?: peerTitles[event.type] ?: if (event.type == CallTimelineEventType.AUDIO_ROUTE_CHANGED) "Sound moved" else event.type.toString().replace('_', ' ').capitalized()
         marks += Mark(event.atMillis, TimelineStep(millisText(event.atMillis), title, detail, kind), event.type)
     }
     // A dot where loss begins and where it clears, so the strip changes colour there and not at the nearest event.

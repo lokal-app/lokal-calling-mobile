@@ -233,6 +233,8 @@ class FakeProviderCall internal constructor(
     fun routes(route: AudioRoute) = ongoing { it.copy(audioRoute = route) }
     /** Where the sound can play now, as when earbuds connect. */
     fun devices(vararg devices: AudioDevice) = ongoing { it.copy(audioDevices = devices.toList()) }
+    /** The other phone put the call on hold ([held] false: it resumed). */
+    fun peerHolds(held: Boolean = true) = ongoing { it.copy(peer = if (held) PeerStatus.ON_HOLD else PeerStatus.NONE) }
     /** The other phone lost its connection, and the call waits for it ([back]: it returned). */
     fun peerReconnects(back: Boolean = false) =
         ongoing { it.copy(phase = if (back) CallPhase.IN_CALL else CallPhase.RECONNECTING, peer = if (back) PeerStatus.NONE else PeerStatus.RECONNECTING) }

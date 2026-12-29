@@ -116,7 +116,7 @@ Agora and Stream both fill `quality` and `providerStats`, on Android and iOS.
 
 **Over time.** `CallSummary.timeline` holds the call as it went, for a closer look than the totals give. Every time in it is in milliseconds since the call started.
 
-- `events`: what happened and when. The types are `RINGING`, `ANSWERED` (an incoming call, by the user), `CONNECTED`, `MUTED`, `UNMUTED`, `HELD`, `RESUMED`, `RECONNECTING`, `RECONNECTED` and `AUDIO_ROUTE_CHANGED`, which says where the sound moved to. The rest are the unusual moments, below. More types may be added, so skip one you don't know.
+- `events`: what happened and when. The types are `RINGING`, `ANSWERED` (an incoming call, by the user), `CONNECTED`, `MUTED`, `UNMUTED`, `HELD`, `RESUMED`, `PEER_HELD`, `PEER_RESUMED`, `RECONNECTING`, `RECONNECTED` and `AUDIO_ROUTE_CHANGED`, which says where the sound moved to. `HELD` is a hold on this phone. `PEER_HELD` is one the other phone reported, as when a phone call comes in there: nothing arrives from it until `PEER_RESUMED`. The rest are the unusual moments, below. More types may be added, so skip one you don't know.
 - Unusual moments are events too, for finding what went wrong and when. Each has a start and an end, and `value` holds its number:
 
   | Start | End | What it means | `value` |
@@ -124,7 +124,7 @@ Agora and Stream both fill `quality` and `providerStats`, on Android and iOS.
   | `HIGH_LOSS` | `LOSS_NORMAL` | Packet loss, either way, reached 10%. It ends under 5%. | The loss that started it; at the end, the worst of the stretch. `direction` says which way that loss was: `UPLINK`, in what this phone sent, or `DOWNLINK`, in what it received. |
   | `HIGH_DELAY` | `DELAY_NORMAL` | The round trip reached 400 ms. It ends under 300 ms. | The delay that started it; at the end, the worst of the stretch. |
   | `POOR_NETWORK` | `NETWORK_RECOVERED` | The provider graded this phone's network as poor. | None. |
-  | `NO_AUDIO_ARRIVING` | `AUDIO_ARRIVING` | Nothing arrived from the other person, while connected and not on hold here. | None. |
+  | `NO_AUDIO_ARRIVING` | `AUDIO_ARRIVING` | Nothing arrived from the other person, while connected and not on hold, here or on the other phone. | None. |
   | `SLOW_CONNECT` | | The call took five seconds or more to connect after it was answered. | That time, in milliseconds. |
 
   In the JSON, an event is `at_millis`, `type` and, for a type that carries something, a `data` object:

@@ -27,6 +27,7 @@ internal class TimelineRecorder(private val startedAt: Long) {
     private val received = ByteRate()
 
     private var held = false
+    private var peerHeld = false
     private var reconnecting = false
     private var unusual = 0
     /** The worst loss of the high stretch going on, or null outside one. The same for the delay. */
@@ -43,6 +44,9 @@ internal class TimelineRecorder(private val startedAt: Long) {
             // Nothing went either way while on hold or reconnecting. That is no silence from here on, and no slow
             // rate: both counts start again.
             CallTimelineEventType.RESUMED -> { held = false; sent.restart(); received.restart() }
+            CallTimelineEventType.PEER_HELD -> peerHeld = true
+            // This phone went on sending, so only the receiving count starts again.
+            CallTimelineEventType.PEER_RESUMED -> { peerHeld = false; received.restart() }
             CallTimelineEventType.RECONNECTING -> reconnecting = true
             CallTimelineEventType.RECONNECTED -> { reconnecting = false; sent.restart(); received.restart() }
             else -> Unit
@@ -92,8 +96,8 @@ internal class TimelineRecorder(private val startedAt: Long) {
             poor = !poor
             unusual(if (poor) CallTimelineEventType.POOR_NETWORK else CallTimelineEventType.NETWORK_RECOVERED, now)
         }
-        // On hold nothing is played here, and a reconnect has its own events.
-        val nothing = receiveKbps == 0.0 && !held && !reconnecting
+        // On hold nothing is played here, the other phone on hold sends nothing, and a reconnect has its own events.
+        val nothing = receiveKbps == 0.0 && !held && !peerHeld && !reconnecting
         if (receiveKbps != null && nothing != silent && (nothing || receiveKbps > 0.0)) {
             silent = nothing
             unusual(if (nothing) CallTimelineEventType.NO_AUDIO_ARRIVING else CallTimelineEventType.AUDIO_ARRIVING, now)

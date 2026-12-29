@@ -158,6 +158,8 @@ final enum class com.lokalapps.sdk.calling/CallTimelineEventType : kotlin/Enum<c
     enum entry MUTED // com.lokalapps.sdk.calling/CallTimelineEventType.MUTED|null[0]
     enum entry NETWORK_RECOVERED // com.lokalapps.sdk.calling/CallTimelineEventType.NETWORK_RECOVERED|null[0]
     enum entry NO_AUDIO_ARRIVING // com.lokalapps.sdk.calling/CallTimelineEventType.NO_AUDIO_ARRIVING|null[0]
+    enum entry PEER_HELD // com.lokalapps.sdk.calling/CallTimelineEventType.PEER_HELD|null[0]
+    enum entry PEER_RESUMED // com.lokalapps.sdk.calling/CallTimelineEventType.PEER_RESUMED|null[0]
     enum entry POOR_NETWORK // com.lokalapps.sdk.calling/CallTimelineEventType.POOR_NETWORK|null[0]
     enum entry RECONNECTED // com.lokalapps.sdk.calling/CallTimelineEventType.RECONNECTED|null[0]
     enum entry RECONNECTING // com.lokalapps.sdk.calling/CallTimelineEventType.RECONNECTING|null[0]

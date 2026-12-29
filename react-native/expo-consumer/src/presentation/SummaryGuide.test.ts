@@ -114,6 +114,16 @@ test('the JSON view keeps the keys and values as they are sent', () => {
   assert.deepEqual([by['timeline/events/end'].key, by['timeline/end'].key], [']', '}']);
 });
 
+test('the other phone\'s hold has its own words and its length', () => {
+  const events = [{ at_millis: 1000, type: 'CONNECTED' as const }, { at_millis: 4000, type: 'PEER_HELD' as const }, { at_millis: 18_000, type: 'PEER_RESUMED' as const }];
+  const steps = timelineSteps({ ...summary, timeline: { ...summary.timeline, samples: [], events } });
+  const held = steps.find((step) => step.title === 'They put the call on hold');
+  assert.equal(held?.detail, 'for 14.0 s');
+  assert.equal(steps.find((step) => step.title === 'They resumed the call')?.kind, 'CARE');
+  // Amber on the line says muted or on hold here, so the other phone's hold has its two dots only.
+  assert.equal(held?.stretch, null);
+});
+
 test('the end never reads earlier than the mark before it', () => {
   const event = (at_millis: number, type: 'CONNECTED' | 'AUDIO_ROUTE_CHANGED') => (type === 'CONNECTED' ? { at_millis, type } : { at_millis, type, data: { audio_route: 'SPEAKER' as const } });
   const timeline = (last: number) => ({ ...summary.timeline, samples: [], events: [event(500, 'CONNECTED'), event(last, 'AUDIO_ROUTE_CHANGED')] });

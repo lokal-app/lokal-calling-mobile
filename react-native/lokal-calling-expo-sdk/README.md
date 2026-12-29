@@ -328,7 +328,7 @@ The summary has snake_case keys and can go to your backend as it is. The Kotlin 
 - **Its timings and counts:** time to ring and to connect, how long it rang, reconnects, mutes, holds and audio route changes.
 - **`quality`:** talk time, whether the other person's sound arrived, packet loss, round trip, bitrate, bytes and the network grade. Its `notes` say how a number was measured where that matters.
 - **`provider_stats`:** the provider's own numbers. Their keys differ by provider: the Agora and Stream guides list them.
-- **`timeline`:** the call's events, and a sample of its numbers every five seconds. The events include the unusual moments, each with its time: `HIGH_LOSS`, `HIGH_DELAY`, `POOR_NETWORK`, `NO_AUDIO_ARRIVING` and `SLOW_CONNECT`, and the event that ends each stretch.
+- **`timeline`:** the call's events, and a sample of its numbers every five seconds. The events include the unusual moments, each with its time: `HIGH_LOSS`, `HIGH_DELAY`, `POOR_NETWORK`, `NO_AUDIO_ARRIVING` and `SLOW_CONNECT`, and the event that ends each stretch. A hold on the other phone is `PEER_HELD` and `PEER_RESUMED`, and its silence is no `NO_AUDIO_ARRIVING`.
 
 `LokalCalling.liveCallQuality()` gives the same `quality` so far, during the call, and `addLiveCallQualityListener` hears its changes. `useLiveCallQuality()` is the hook. `LokalCalling.liveProviderStats()` gives the provider's own numbers so far, what `provider_stats` will hold, with `addLiveProviderStatsListener` and `useLiveProviderStats()`. The [Calls guide](../../kmp/sdk/docs/calls.md#a-summary-of-each-call) says what each field means.
 

@@ -111,6 +111,8 @@ internal class RuntimeCall(
     private val reconnects = Spans()
     private val mutes = Spans()
     private val holds = Spans()
+    /** The other phone has the call on hold. */
+    private var peerHeld = false
     /** The provider's last audio route, or null before it gave one. */
     private var lastRoute: AudioRoute? = null
     private var routeChanges = 0
@@ -284,6 +286,17 @@ internal class RuntimeCall(
         holds.set(connectedAt != null && snapshot.onHold, now)
         if (mutes.on != wasMuted) timeline.event(if (wasMuted) CallTimelineEventType.UNMUTED else CallTimelineEventType.MUTED, now)
         if (holds.on != wasHeld) timeline.event(if (wasHeld) CallTimelineEventType.RESUMED else CallTimelineEventType.HELD, now)
+        // The other phone's hold, as it reports it. While that phone reconnects, its status says only that, so its
+        // hold is taken as unchanged.
+        val peerHeldNow = connectedAt != null && when (snapshot.peer) {
+            PeerStatus.ON_HOLD -> true
+            PeerStatus.RECONNECTING -> peerHeld
+            else -> false
+        }
+        if (peerHeldNow != peerHeld) {
+            peerHeld = peerHeldNow
+            timeline.event(if (peerHeldNow) CallTimelineEventType.PEER_HELD else CallTimelineEventType.PEER_RESUMED, now)
+        }
     }
 
     /** Takes the provider's numbers so far as a sample for the summary's timeline, once the two phones are in the call. */

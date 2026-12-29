@@ -74,6 +74,13 @@ public enum class CallTimelineEventType {
     UNMUTED,
     HELD,
     RESUMED,
+    /**
+     * The other phone put the call on hold, as it said itself: for a phone call, or because it lost its microphone.
+     * Nothing arrives from it until [PEER_RESUMED], and that is no [NO_AUDIO_ARRIVING].
+     */
+    PEER_HELD,
+    /** The other phone resumed the call. */
+    PEER_RESUMED,
     /** The call lost its connection. */
     RECONNECTING,
     /** The connection came back. */
@@ -97,7 +104,8 @@ public enum class CallTimelineEventType {
     NETWORK_RECOVERED,
     /**
      * Nothing arrived from the other person for longer than the provider's reports are apart, while the call was
-     * connected and not on hold here. Their phone dropped, or their sound doesn't reach the provider.
+     * connected and not on hold, here or on the other phone. Their phone dropped, or their sound doesn't reach the
+     * provider.
      */
     NO_AUDIO_ARRIVING,
     /** Their sound arrived again. */

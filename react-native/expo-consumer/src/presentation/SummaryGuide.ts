@@ -140,17 +140,19 @@ export type StepKind = 'PLAIN' | 'GOOD' | 'CARE' | 'BAD';
  */
 export type TimelineStep = { at: string; title: string; detail: string | null; kind: StepKind; stretch: StepKind | null; loss: ValueTone };
 
-const closing: Partial<Record<CallTimelineEventType, CallTimelineEventType>> = { MUTED: 'UNMUTED', HELD: 'RESUMED', RECONNECTING: 'RECONNECTED',
+const closing: Partial<Record<CallTimelineEventType, CallTimelineEventType>> = { MUTED: 'UNMUTED', HELD: 'RESUMED', PEER_HELD: 'PEER_RESUMED', RECONNECTING: 'RECONNECTED',
   HIGH_LOSS: 'LOSS_NORMAL', HIGH_DELAY: 'DELAY_NORMAL', POOR_NETWORK: 'NETWORK_RECOVERED', NO_AUDIO_ARRIVING: 'AUDIO_ARRIVING' };
 /** The pairs that colour the line between them. An unusual moment has its dots, not a colour. */
 const colouring: Partial<Record<CallTimelineEventType, CallTimelineEventType>> = { MUTED: 'UNMUTED', HELD: 'RESUMED', RECONNECTING: 'RECONNECTED' };
+/** The other phone's hold, in the demo's words. */
+const peerTitles: Partial<Record<CallTimelineEventType, string>> = { PEER_HELD: 'They put the call on hold', PEER_RESUMED: 'They resumed the call' };
 /** The SDK's unusual moments, in the demo's words. The ones that end a stretch are good news. */
 const unusualTitles: Partial<Record<CallTimelineEventType, string>> = { HIGH_LOSS: 'High loss', LOSS_NORMAL: 'Loss back to normal', HIGH_DELAY: 'High delay',
   DELAY_NORMAL: 'Delay back to normal', POOR_NETWORK: 'Poor network', NETWORK_RECOVERED: 'Network recovered', NO_AUDIO_ARRIVING: 'No sound arriving',
   AUDIO_ARRIVING: 'Sound arriving again', SLOW_CONNECT: 'Slow to connect' };
 const goodTypes: CallTimelineEventType[] = ['CONNECTED', 'RECONNECTED', 'LOSS_NORMAL', 'DELAY_NORMAL', 'NETWORK_RECOVERED', 'AUDIO_ARRIVING'];
 const badTypes: CallTimelineEventType[] = ['HIGH_LOSS', 'HIGH_DELAY', 'POOR_NETWORK', 'NO_AUDIO_ARRIVING', 'SLOW_CONNECT', 'RECONNECTING'];
-const careTypes: CallTimelineEventType[] = ['MUTED', 'UNMUTED', 'HELD', 'RESUMED'];
+const careTypes: CallTimelineEventType[] = ['MUTED', 'UNMUTED', 'HELD', 'RESUMED', 'PEER_HELD', 'PEER_RESUMED'];
 const LOSS_BEGAN = 'Loss began';
 
 /** The number behind an unusual moment, in words, or null when it has none. */
@@ -195,7 +197,7 @@ export function timelineSteps(summary: CallSummaryJson): TimelineStep[] {
     else if (event.type === 'RINGING') detail = summary.ring_millis === null ? null : `rang for ${millisText(summary.ring_millis)}`;
     const kind: StepKind = goodTypes.includes(event.type) ? 'GOOD' : badTypes.includes(event.type) ? 'BAD' : careTypes.includes(event.type) ? 'CARE' : 'PLAIN';
     // A type from a newer SDK than this app knows is shown by its name.
-    const title = unusualTitles[event.type] ?? (event.type === 'AUDIO_ROUTE_CHANGED' ? 'Sound moved' : capitalized(event.type.replaceAll('_', ' ')));
+    const title = unusualTitles[event.type] ?? peerTitles[event.type] ?? (event.type === 'AUDIO_ROUTE_CHANGED' ? 'Sound moved' : capitalized(event.type.replaceAll('_', ' ')));
     marks.push({ at: event.at_millis, step: step(millisText(event.at_millis), title, detail, kind), type: event.type });
   });
   // A dot where loss begins and where it clears, so the strip changes colour there and not at the nearest event.

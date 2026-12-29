@@ -565,6 +565,8 @@ public final class com/lokalapps/sdk/calling/CallTimelineEventType : java/lang/E
 	public static final field MUTED Lcom/lokalapps/sdk/calling/CallTimelineEventType;
 	public static final field NETWORK_RECOVERED Lcom/lokalapps/sdk/calling/CallTimelineEventType;
 	public static final field NO_AUDIO_ARRIVING Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public static final field PEER_HELD Lcom/lokalapps/sdk/calling/CallTimelineEventType;
+	public static final field PEER_RESUMED Lcom/lokalapps/sdk/calling/CallTimelineEventType;
 	public static final field POOR_NETWORK Lcom/lokalapps/sdk/calling/CallTimelineEventType;
 	public static final field RECONNECTED Lcom/lokalapps/sdk/calling/CallTimelineEventType;
 	public static final field RECONNECTING Lcom/lokalapps/sdk/calling/CallTimelineEventType;
