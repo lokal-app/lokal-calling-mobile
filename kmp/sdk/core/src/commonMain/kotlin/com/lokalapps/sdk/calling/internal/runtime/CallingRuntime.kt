@@ -40,14 +40,14 @@ internal class CallingRuntime(
     private val providers = ProviderRegistry()
 
     /** The call [currentCall] shows the app: the active call, or else the last one to finish. */
-    private val shown = MutableStateFlow<RuntimeCall?>(null)
-    val currentCall: StateFlow<CallHandle?> = shown.asStateFlow()
+    private val shownCall = MutableStateFlow<RuntimeCall?>(null)
+    val currentCall: StateFlow<CallHandle?> = shownCall.asStateFlow()
 
     // Unbounded so tryEmit never drops for a slow subscriber; a call yields only a few lifecycle events.
-    private val notifications = MutableSharedFlow<CallingEvent>(extraBufferCapacity = Channel.UNLIMITED)
-    val events = notifications.asSharedFlow()
-    private val summaries = MutableSharedFlow<CallSummary>(extraBufferCapacity = Channel.UNLIMITED)
-    val callSummaries = summaries.asSharedFlow()
+    private val eventsMutable = MutableSharedFlow<CallingEvent>(extraBufferCapacity = Channel.UNLIMITED)
+    val events = eventsMutable.asSharedFlow()
+    private val summariesMutable = MutableSharedFlow<CallSummary>(extraBufferCapacity = Channel.UNLIMITED)
+    val callSummaries = summariesMutable.asSharedFlow()
     private val summaryLosses = SummaryLosses()
     private val summarySync = CallSummarySync(
         CallSummaryStore(summaryFiles, wallMillis) { dropped ->
@@ -57,16 +57,16 @@ internal class CallingRuntime(
         scope, callInProgress = { active != null }, losses = summaryLosses,
     )
     /** The call in progress's numbers so far. */
-    private val live = LiveNumbers()
-    val liveCallQuality: StateFlow<CallQuality?> get() = live.quality
-    val liveProviderStats: StateFlow<JsonObject?> get() = live.providerStats
+    private val liveNumbers = LiveNumbers()
+    val liveCallQuality: StateFlow<CallQuality?> get() = liveNumbers.quality
+    val liveProviderStats: StateFlow<JsonObject?> get() = liveNumbers.providerStats
     /** [liveProviderStats] as JSON text, set with it. */
-    val liveProviderStatsJson: StateFlow<String?> get() = live.providerStatsJson
+    val liveProviderStatsJson: StateFlow<String?> get() = liveNumbers.providerStatsJson
     // Commands hop onto the runtime dispatcher but stay cancellable by their caller.
-    private val confined = scope.coroutineContext.minusKey(Job)
+    private val runtimeContext = scope.coroutineContext.minusKey(Job)
 
-    private val connectionStates = MutableStateFlow<Map<CallingProvider, ProviderConnection>>(emptyMap())
-    val connections = connectionStates.asStateFlow()
+    private val connectionsMutable = MutableStateFlow<Map<CallingProvider, ProviderConnection>>(emptyMap())
+    val connections = connectionsMutable.asStateFlow()
     @Volatile private var credentialProvider: CallingCredentialProvider? = null
     private val acceptCheck = AcceptCheck(scope)
     /** Each provider's settings from its latest applied connect data. */
@@ -85,7 +85,7 @@ internal class CallingRuntime(
     /** How many times each provider was told to disconnect, so a connect can tell whether one came after it began. */
     private val disconnects = mutableMapOf<CallingProvider, Int>()
     /** The backend's messages for the app: passed on, or kept for the first listener. */
-    private val fromBackend = BackendMessages(confined) { it in disconnected }
+    private val fromBackend = BackendMessages(runtimeContext) { it in disconnected }
     val backendMessages: SharedFlow<BackendMessage> get() = fromBackend.messages
     private fun disconnecting(provider: CallingProvider) {
         nextConnectTurn(provider)
@@ -107,11 +107,11 @@ internal class CallingRuntime(
     private val starting = mutableSetOf<RuntimeCall>()
 
     /** The latest calls' ring pushes, endings and providers. */
-    private val recent = RecentCalls()
+    private val recentCalls = RecentCalls()
 
     /** Whether [callId] is [provider]'s. A ring or push from the wrong provider is reported: [what] names it. */
     private fun owns(provider: CallingProvider, callId: String, what: String): Boolean =
-        recent.owns(provider, callId, what) { setOfNotNull(active?.callId, keptAlive?.callId) + starting.map { it.callId } }
+        recentCalls.owns(provider, callId, what) { setOfNotNull(active?.callId, keptAlive?.callId) + starting.map { it.callId } }
 
     /** Whether a call already rang with no platform ringing plugged in; that's reported once. */
     private var reportedNoRinging = false
@@ -139,7 +139,7 @@ internal class CallingRuntime(
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             handler.pushedCallsNotRinging.collect { callId ->
                 // Only a push this runtime holds, for this provider. A call that rings here after all is left alone.
-                val push = recent.ringPush(callId)?.takeIf { it.provider == handler.provider } ?: return@collect
+                val push = recentCalls.ringPush(callId)?.takeIf { it.provider == handler.provider } ?: return@collect
                 if (active?.let { it.callId == callId && it.ringing } == true) return@collect
                 pushCantRing(push, "${handler.provider.code} says the call is over")
             }
@@ -151,7 +151,7 @@ internal class CallingRuntime(
             }
         }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            handler.connection.collect { status -> connectionStates.update { it + (handler.provider to status) } }
+            handler.connection.collect { status -> connectionsMutable.update { it + (handler.provider to status) } }
         }
     }
 
@@ -201,7 +201,7 @@ internal class CallingRuntime(
      * The app's connect: asks the app for the backend's latest data and applies it. Unless [forceFetchConfig], it
      * skips that when every provider the latest data lists is already connected.
      */
-    suspend fun connect(forceFetchConfig: Boolean = false): ConnectResult = withContext(confined) {
+    suspend fun connect(forceFetchConfig: Boolean = false): ConnectResult = withContext(runtimeContext) {
         if (!forceFetchConfig) autoConnect.allConnected()?.let { connected ->
             Log.i { "Connect skipped: every provider the latest connect data lists is connected: ${connected.map { it.code }}" }
             // An app may call connect() each time it comes to the front: what waits gets its try then too.
@@ -209,16 +209,16 @@ internal class CallingRuntime(
             return@withContext ConnectResult.Applied(connected.associateWith { ProviderOutcome.Online })
         }
         val snapshot = autoConnect.source
-        val source = snapshot.provider ?: return@withContext noData(CallingErrorCode.INVALID_STATE, "No connect request provider is set.")
+        val requestProvider = snapshot.provider ?: return@withContext noData(CallingErrorCode.INVALID_STATE, "No connect request provider is set.")
         appConnects.update { it + 1 }
-        try { appConnect(source, snapshot) } finally { appConnects.update { it - 1 } }
+        try { appConnect(requestProvider, snapshot) } finally { appConnects.update { it - 1 } }
     }
 
     /** The app's connect, once it has [source] to ask. */
-    private suspend fun appConnect(source: ConnectRequestProvider, snapshot: AutoConnect.Source): ConnectResult {
+    private suspend fun appConnect(requestProvider: ConnectRequestProvider, snapshot: AutoConnect.Source): ConnectResult {
         Log.i { "Connecting: asking the app for connect data" }
-        val asked = autoConnect.stops
-        val request = try { source.connectRequestInTime(providers.configurable()) }
+        val stopsWhenAsked = autoConnect.stops
+        val request = try { requestProvider.connectRequestInTime(providers.configurable()) }
             catch (e: CancellationException) { throw e }
             catch (e: ConnectDataTimeout) { return noData(CallingErrorCode.TIMEOUT, e.message.orEmpty()) }
             catch (e: InvalidBackendDataException) {
@@ -232,7 +232,7 @@ internal class CallingRuntime(
             ?: return noData(CallingErrorCode.INVALID_STATE, "The connect request provider gave no data, for example because the user is logged out.")
         Log.d { "The app gave connect data: $request" }
         // A logout meanwhile: applying the data would sign the user back in.
-        if (autoConnect.stops != asked || autoConnect.source !== snapshot) {
+        if (autoConnect.stops != stopsWhenAsked || autoConnect.source !== snapshot) {
             return noData(CallingErrorCode.INVALID_STATE, "The app disconnected, shut down or replaced its connect request provider while the data was coming, so it wasn't applied.")
         }
         reportUnknownProviders(request)
@@ -257,11 +257,11 @@ internal class CallingRuntime(
      * that logs in again for one would drop its connection, and a ring with it, each time another provider retries.
      */
     private suspend fun apply(request: ConnectRequest, onlyThoseDown: Boolean = false): Map<CallingProvider, ProviderOutcome> = coroutineScope {
-        val listed = request.providers.map { it.provider }.toSet()
-        autoConnect.listed(listed)
+        val listedProviders = request.providers.map { it.provider }.toSet()
+        autoConnect.listed(listedProviders)
         val listedTwice = request.providers.groupingBy { it.provider }.eachCount().filterValues { it > 1 }.keys
-        val dropped = providers.registered.map { it.provider }.filter { it !in listed && (online(it) || it in afterCall) }
-        val updates = request.providers.distinctBy { it.provider }.map { entry ->
+        val dropped = providers.registered.map { it.provider }.filter { it !in listedProviders && (online(it) || it in afterCall) }
+        val updateJobs = request.providers.distinctBy { it.provider }.map { entry ->
             entry.provider to async {
                 if (onlyThoseDown && online(entry.provider)) {
                     // Listed again: a disconnect that waited for the call's end is off. New data that waited stays.
@@ -272,8 +272,8 @@ internal class CallingRuntime(
                 else update(entry, request.settings, entry.provider in listedTwice)
             }
         }
-        val drops = dropped.map { provider -> provider to async { drop(provider) } }
-        (updates + drops).associate { (provider, pending) -> provider to pending.await() }
+        val dropJobs = dropped.map { provider -> provider to async { drop(provider) } }
+        (updateJobs + dropJobs).associate { (provider, pending) -> provider to pending.await() }
     }
 
     private fun online(provider: CallingProvider) = connections.value[provider]?.state.let {
@@ -284,13 +284,13 @@ internal class CallingRuntime(
     private suspend fun update(entry: ProviderConnect, settings: CallingSettings, listedTwice: Boolean): ProviderOutcome {
         // Only a connect that reaches the provider takes a turn: one refused before that changes nothing there.
         val reachesProvider = !listedTwice && providers[entry.provider] != null
-        val turn = if (reachesProvider) nextConnectTurn(entry.provider) else connectTurns[entry.provider]
+        val connectTurn = if (reachesProvider) nextConnectTurn(entry.provider) else connectTurns[entry.provider]
         val disconnectsBefore = disconnects[entry.provider]
         val result = connectProvider(entry, settings, listedTwice)
         // The provider is connected, so its messages are kept again. This holds for a connect a newer connect
         // overtook too, but not once a disconnect came after this connect began.
         if (result == CommandResult.Accepted && disconnects[entry.provider] == disconnectsBefore) disconnected -= entry.provider
-        if (connectTurns[entry.provider] != turn) {
+        if (connectTurns[entry.provider] != connectTurn) {
             Log.i { "A newer connect or disconnect started for ${entry.provider.code} meanwhile; this connect's settings aren't kept" }
             return when (result) {
                 CommandResult.Accepted -> ProviderOutcome.Online
@@ -355,7 +355,7 @@ internal class CallingRuntime(
     }
 
     private suspend fun credentials(provider: CallingProvider, data: JsonObject): JsonObject? {
-        val source = credentialProvider ?: run {
+        val credentialSource = credentialProvider ?: run {
             Log.unexpected("no_credential_provider", mapOf("provider" to provider.code, "data" to data.toString())) {
                 "Credentials requested but no credential provider is set: provider=${provider.code}, data=$data"
             }
@@ -363,7 +363,7 @@ internal class CallingRuntime(
         }
         Log.d { "Asking the app for credentials: provider=${provider.code}, data=$data" }
         return try {
-            val answer = source.credentials(CredentialRequest(provider, data)).data
+            val answer = credentialSource.credentials(CredentialRequest(provider, data)).data
             Log.d { "The app gave credentials: provider=${provider.code}, answer=$answer" }
             answer
         } catch (e: CancellationException) {
@@ -374,13 +374,13 @@ internal class CallingRuntime(
         }
     }
 
-    suspend fun disconnect(provider: CallingProvider): CommandResult = withContext(confined) {
+    suspend fun disconnect(provider: CallingProvider): CommandResult = withContext(runtimeContext) {
         val handler = providers[provider] ?: return@withContext CommandResult.Rejected(providers.unavailableError(provider))
         Log.i { "Disconnecting: provider=${provider.code}" }
         // A logout: the user was on this provider and is on no other. Disconnecting one of two isn't one. A provider
         // whose connection dropped still counts: the user is on it until the app disconnects it.
         val logout = autoConnect.session() == setOf(provider)
-        val began = wallMillis()
+        val disconnectBeganAt = wallMillis()
         // On purpose, so the SDK doesn't connect it again by itself.
         autoConnect.disconnected(provider)
         afterCall.remove(provider)
@@ -388,7 +388,7 @@ internal class CallingRuntime(
         val result = providerCommand(handler, "disconnect") { handler.disconnect() }
         Log.d { "Disconnect: provider=${provider.code}, result=$result" }
         // A connect that began meanwhile is the next session. Its summaries, saved since, aren't this logout's to remove.
-        if (logout) summarySync.logout(savedBy = if (autoConnect.session().isEmpty()) Long.MAX_VALUE else began)
+        if (logout) summarySync.logout(savedBy = if (autoConnect.session().isEmpty()) Long.MAX_VALUE else disconnectBeganAt)
         result
     }
 
@@ -405,12 +405,12 @@ internal class CallingRuntime(
      * unavailable microphone isn't: asking earlier wouldn't have helped, and Core reported what the app's build lacks.
      */
     private suspend fun microphoneFor(call: RuntimeCall, command: String): PermissionState {
-        val before = microphone.state()
-        if (before == PermissionState.GRANTED || before == PermissionState.UNAVAILABLE) return before
+        val permissionBefore = microphone.state()
+        if (permissionBefore == PermissionState.GRANTED || permissionBefore == PermissionState.UNAVAILABLE) return permissionBefore
         Log.unexpected("microphone_not_ready", mapOf("command" to command, "provider" to call.provider.code, "call_id" to call.callId)) {
             "The microphone wasn't allowed before $command(): callId=${call.callId}. Ask earlier with Lokal Core's Permissions.request(Permission.Microphone)."
         }
-        return withContext(confined) { microphone.request() }
+        return withContext(runtimeContext) { microphone.request() }
     }
 
     fun call(request: CallRequest): CallHandle {
@@ -420,7 +420,7 @@ internal class CallingRuntime(
         scope.launch {
             starting += call
             // Shown while it prepares, which can take a while (the microphone prompt, a reconnect). Not over an active call.
-            if (active == null) shown.value = call
+            if (active == null) shownCall.value = call
             try {
                 startOutgoing(call, request)
             } finally {
@@ -476,7 +476,7 @@ internal class CallingRuntime(
         Log.i { "The call waits for ${provider.code} to connect: state=${connections.value[provider]?.state}, callId=${call.callId}" }
         // A dropped provider is DISCONNECTED until its connect starts. A DISCONNECTED after that is a failed connect.
         var started = false
-        val ready = withTimeoutOrNull(CALL_CONNECT_WAIT_MILLIS) {
+        val providerReady = withTimeoutOrNull(CALL_CONNECT_WAIT_MILLIS) {
             combine(connections, call.state, autoConnect.changes) { states, _, _ -> states[provider]?.state }.first { state ->
                 if (state != null && state != ConnectionState.DISCONNECTED) started = true
                 call.completed || providers.readinessError(handler) == null || (started && state == ConnectionState.DISCONNECTED) ||
@@ -484,8 +484,8 @@ internal class CallingRuntime(
             }
             providers.readinessError(handler) == null
         } ?: false
-        Log.i { "${provider.code} ${if (ready) "connected" else "didn't connect"} for the call: callId=${call.callId}" }
-        return ready
+        Log.i { "${provider.code} ${if (providerReady) "connected" else "didn't connect"} for the call: callId=${call.callId}" }
+        return providerReady
     }
 
     /** Why [handler] can't start a call now, or null if it can. */
@@ -544,26 +544,26 @@ internal class CallingRuntime(
         // Not handed to either provider. What iOS shows for the call's own provider is left alone: it may still ring.
         // What it showed for this push goes. A call that already ended here has nothing left to ring at all.
         if (!owns(push.provider, push.callId, "${push.action.name.lowercase()} push")) {
-            if (recent.hasFinished(push.callId)) pushCantRing(push, "the call already ended") else pushNotOwned(push)
+            if (recentCalls.hasFinished(push.callId)) pushCantRing(push, "the call already ended") else pushNotOwned(push)
             return
         }
         if (push.action == CallPushAction.RING) {
-            recent.ringPushed(push, arrived)
+            recentCalls.ringPushed(push, arrived)
             // The call rang first, through Signaling: the push's name and photo replace what it showed.
             active?.takeIf { it.callId == push.callId && it.isIncoming }?.let { it.pushArrived(arrived); it.showCaller(callerOf(it.context, push, it.invited)) }
         }
         val expiresAt = push.expiresAt
-        val now = wallMillis()
+        val wallNow = wallMillis()
         // A missed call: the push came late, or the phone's clock is wrong by more than the allowance. How late tells which.
-        if (push.action == CallPushAction.RING && expiresAt != null && now - expiresAt >= RING_CLOCK_ALLOWANCE_MILLIS) {
+        if (push.action == CallPushAction.RING && expiresAt != null && wallNow - expiresAt >= RING_CLOCK_ALLOWANCE_MILLIS) {
             return Log.unexpected("ring_push_expired", mapOf("provider" to push.provider.code, "call_id" to push.callId,
-                "expires_at" to "$expiresAt", "now" to "$now", "late_by_millis" to "${now - expiresAt}")) {
-                "Ignored call push: the call stopped ringing ${now - expiresAt} ms ago, expiresAt=$expiresAt, now=$now, callId=${push.callId}"
+                "expires_at" to "$expiresAt", "now" to "$wallNow", "late_by_millis" to "${wallNow - expiresAt}")) {
+                "Ignored call push: the call stopped ringing ${wallNow - expiresAt} ms ago, expiresAt=$expiresAt, now=$wallNow, callId=${push.callId}"
             }
         }
         // The push came after its call was over, or after the user answered it: nothing is left to ring. The provider
         // would drop it too, but iOS has already shown a call for it, which ends at once instead of ringing on.
-        if (push.action == CallPushAction.RING && recent.hasFinished(push.callId)) {
+        if (push.action == CallPushAction.RING && recentCalls.hasFinished(push.callId)) {
             Log.i { "Ignored call push: the call already ended here, callId=${push.callId}" }
             return pushCantRing(push, "the call already ended")
         }
@@ -631,7 +631,7 @@ internal class CallingRuntime(
         if (busyReason != null) return rejectAsBusy(provider, providerCall, busyReason)
         val context = providerCall.context
         val callContext = CallContext(context.callId, Call(provider, context.providerData), CallDirection.INCOMING, context.metadata, context.callType)
-        val call = newCall(callContext, CallPhase.INCOMING, callerOf(callContext, recent.ringPush(context.callId), context.caller), context.caller)
+        val call = newCall(callContext, CallPhase.INCOMING, callerOf(callContext, recentCalls.ringPush(context.callId), context.caller), context.caller)
         Log.i { "Incoming call: provider=${provider.code}, callId=${context.callId}, data=${context.providerData}, metadata=${context.metadata}" }
         // Choose native presentation before publishing the handle so the app cannot flash a second ringing screen.
         try {
@@ -642,7 +642,7 @@ internal class CallingRuntime(
             Log.unexpected("incoming_alert_failed", mapOf("provider" to provider.code, "call_id" to context.callId), e) { "Incoming call alert failed: callId=${context.callId}" }
         }
         activate(call, providerCall)
-        notifications.tryEmit(CallingEvent.IncomingCall(call))
+        eventsMutable.tryEmit(CallingEvent.IncomingCall(call))
         try {
             providerCall.ringing()
         } catch (e: Exception) {
@@ -680,7 +680,7 @@ internal class CallingRuntime(
     private fun newCall(context: CallContext, firstPhase: CallPhase, caller: Caller = Caller(), invited: Caller = Caller()) =
         RuntimeCall(
             context, firstPhase, scope, caller = caller, invited = invited,
-            notify = { notifications.tryEmit(it) },
+            notify = { eventsMutable.tryEmit(it) },
             onFinished = ::callFinished,
             onAnswered = { call ->
                 keepAlive(call)
@@ -693,10 +693,10 @@ internal class CallingRuntime(
             startOnSpeaker = startOnSpeaker,
             elapsedMillis = elapsedMillis, wallMillis = wallMillis,
             // Read only for an incoming call, which is made on the SDK's own thread. call() may come from any thread.
-            pushedAt = if (firstPhase == CallPhase.INCOMING) recent.pushArrivedAt(context.callId) else null,
+            pushedAt = if (firstPhase == CallPhase.INCOMING) recentCalls.pushArrivedAt(context.callId) else null,
             onSummary = { summary ->
                 Log.i { "Call summary: $summary" }
-                summaries.tryEmit(summary)
+                summariesMutable.tryEmit(summary)
                 // The backend says how many samples the copy it is sent carries. The app's own listeners get them all.
                 val maxSamples = (appliedSettings[context.call.provider] ?: CallingSettings()).callSummaryMaxSamples
                 summarySync.add(summary.callId, summary.copy(timeline = summary.timeline.withAtMost(maxSamples)).toJson())
@@ -710,14 +710,14 @@ internal class CallingRuntime(
     /** Makes [call] the one active call and lets it follow the provider's call. */
     private fun activate(call: RuntimeCall, providerCall: ProviderCall) {
         active = call
-        shown.value = call
+        shownCall.value = call
         call.follow(providerCall)
         scope.launch { otherCalls.holdDuring(call, providerCall) }
         scope.launch { logAudio(call) }
         scope.launch {
-            live.follow(call, providerCall, isActive = { active === call }) {
+            liveNumbers.follow(call, providerCall, isActive = { active === call }) {
                 // Unless another call took over meanwhile. One that is only shown, and not yet active, follows nothing yet.
-                shown.value === call || active.let { it == null || it === call }
+                shownCall.value === call || active.let { it == null || it === call }
             }
         }
     }
@@ -761,7 +761,7 @@ internal class CallingRuntime(
     }
 
     private fun callFinished(call: RuntimeCall) {
-        recent.finished(call.callId)
+        recentCalls.finished(call.callId)
         otherCalls.ownCallEnded()
         if (keptAlive === call) {
             keptAlive = null
@@ -773,7 +773,7 @@ internal class CallingRuntime(
             applyAfterCall(call.provider)
         }
         // A refused second attempt keeps its own outcome without replacing the active call.
-        if (wasActive || active == null) shown.value = call
+        if (wasActive || active == null) shownCall.value = call
     }
 
     // Shutdown.
@@ -856,9 +856,9 @@ internal sealed interface PushData {
 }
 
 internal fun readPush(data: Map<String, String>): PushData {
-    val value = data[CallPush.DATA_KEY] ?: return PushData.NotOurs
+    val pushJson = data[CallPush.DATA_KEY] ?: return PushData.NotOurs
     val push = try {
-        val json = CallPush.json.parseToJsonElement(value).jsonObject
+        val json = CallPush.json.parseToJsonElement(pushJson).jsonObject
         val callId = (json[Keys.CALL_ID] as? JsonPrimitive)?.contentOrNull.orEmpty()
         CallPush.json.decodeFromJsonElement(CallPush.serializer(), withUsableCaller(json, CallerSource.RING_PUSH, callId))
     } catch (e: Exception) { return PushData.Invalid("unreadable: ${e.message}") }
