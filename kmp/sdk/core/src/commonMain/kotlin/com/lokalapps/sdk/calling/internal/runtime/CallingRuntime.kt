@@ -64,47 +64,6 @@ internal class CallingRuntime(
     /** [liveProviderStats] as JSON text, set with it. */
     val liveProviderStatsJson: StateFlow<String?> = liveStatsJson.asStateFlow()
     private fun setLiveStats(stats: JsonObject?) { liveStats.value = stats; liveStatsJson.value = stats?.toString() }
-    private val fromBackend = MutableSharedFlow<BackendMessage>(extraBufferCapacity = Channel.UNLIMITED)
-    /**
-     * Messages from the backend that came while nobody listened, as when a push started the app and its own code
-     * isn't running yet. The first listener gets them, in order, and then they're gone: a later listener gets only
-     * what comes after. The newest [KEPT_BACKEND_MESSAGES] are kept, and a provider's are dropped when it's
-     * disconnected, so one user's messages never reach the next.
-     */
-    private val keptFromBackend = ArrayDeque<BackendMessage>()
-    // Each listener takes what was kept as it starts, before anything live, so only one listener gets them: the
-    // first to ask. A listener is counted before it asks, so a message never falls between kept and live.
-    val backendMessages: SharedFlow<BackendMessage> = fromBackend.onSubscription {
-        withContext(confined) { takeKept() }.forEach { emit(it) }
-    }
-
-    /** Hands a backend message to the app's listeners, or keeps it for the first one. */
-    private fun passOn(message: BackendMessage) {
-        if (fromBackend.subscriptionCount.value > 0) { fromBackend.tryEmit(message); return }
-        if (message.provider in disconnected) {
-            Log.i { "Nobody listens to the backend's messages, and ${message.provider.code} was disconnected and isn't connected again yet; not kept: body=${message.body}" }
-            return
-        }
-        keptFromBackend.addLast(message)
-        if (keptFromBackend.size > KEPT_BACKEND_MESSAGES) {
-            val dropped = keptFromBackend.removeFirst()
-            Log.w { "Nobody listens to the backend's messages, and $KEPT_BACKEND_MESSAGES are kept already; dropped the oldest: provider=${dropped.provider.code}, body=${dropped.body}" }
-        }
-    }
-
-    private fun takeKept(): List<BackendMessage> {
-        if (keptFromBackend.isEmpty()) return emptyList()
-        Log.i { "Giving the first listener the ${keptFromBackend.size} backend message(s) kept for it" }
-        return keptFromBackend.toList().also { keptFromBackend.clear() }
-    }
-
-    /** Drops the kept messages of [provider], or of every provider. */
-    private fun forgetKept(provider: CallingProvider? = null) {
-        val before = keptFromBackend.size
-        keptFromBackend.removeAll { provider == null || it.provider == provider }
-        if (keptFromBackend.size != before) Log.i { "Dropped ${before - keptFromBackend.size} kept backend message(s): ${provider?.code ?: "every provider"} was disconnected" }
-    }
-
     // Commands hop onto the runtime dispatcher but stay cancellable by their caller.
     private val confined = scope.coroutineContext.minusKey(Job)
 
@@ -127,11 +86,14 @@ internal class CallingRuntime(
     private val disconnected = mutableSetOf<CallingProvider>()
     /** How many times each provider was told to disconnect, so a connect can tell whether one came after it began. */
     private val disconnects = mutableMapOf<CallingProvider, Int>()
+    /** The backend's messages for the app: passed on, or kept for the first listener. */
+    private val fromBackend = BackendMessages(confined) { it in disconnected }
+    val backendMessages: SharedFlow<BackendMessage> get() = fromBackend.messages
     private fun disconnecting(provider: CallingProvider) {
         nextConnectTurn(provider)
         disconnects[provider] = (disconnects[provider] ?: 0) + 1
         disconnected += provider
-        forgetKept(provider)
+        fromBackend.forgetKept(provider)
     }
     private fun nextConnectTurn(provider: CallingProvider): Int = ((connectTurns[provider] ?: 0) + 1).also { connectTurns[provider] = it }
 
@@ -216,7 +178,7 @@ internal class CallingRuntime(
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             handler.backendMessages.collect {
                 Log.i { "Message from the backend: provider=${handler.provider.code}, body=$it" }
-                passOn(BackendMessage(handler.provider, it))
+                fromBackend.passOn(BackendMessage(handler.provider, it))
             }
         }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -922,7 +884,7 @@ internal class CallingRuntime(
             afterCall.clear()
             // As after a disconnect: a message still on its way isn't kept for a later listener.
             providers.registered.forEach { disconnecting(it.provider) }
-            forgetKept()
+            fromBackend.forgetKept()
             starting.toList().forEach {
                 Log.i { "Ending a call still being set up: callId=${it.callId}" }
                 it.end(CallEndReason.DISPOSED)
@@ -1023,6 +985,3 @@ private const val OWN_AUDIO_ENDING_MILLIS = 2_000L
 
 /** How long a new call waits for its provider to connect, as long as Agora's connection timeout. */
 private const val CALL_CONNECT_WAIT_MILLIS = 15_000L
-/** How many of the backend's messages are kept while nobody listens. */
-private const val KEPT_BACKEND_MESSAGES = 20
-
