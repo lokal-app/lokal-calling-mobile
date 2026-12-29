@@ -51,6 +51,9 @@ internal class CallStats(val quality: CallQuality, val providerStats: JsonObject
  * Adds up one call's [AudioStats]. Not thread-safe: the call's coordinator owns it. A fault in here never reaches
  * the call: [guard] reports it, and the call's summary then has no numbers.
  */
+
+/** A delay Agora measured. It reports 0 before it has one, and 65535 when it has none. */
+private val MEASURED_MILLIS = 1 until 65_535
 internal class AudioStatsCollector(private val guard: CallStatsGuard = CallStatsGuard("agora")) {
     private var seen = false
     private var localTalk = 0L
@@ -115,11 +118,11 @@ internal class AudioStatsCollector(private val guard: CallStatsGuard = CallStats
                 if (sentSince) txLoss.add(stats.txLossPercent)
                 if (playedSince) rxLoss.add(stats.rxLossPercent)
                 sentSince = !silenced; playedSince = !held
-                // Zero is Agora's "not measured yet".
-                if (stats.serverDelayMillis > 0) delay.add(stats.serverDelayMillis)
+                // Zero is Agora's "not measured yet", and 65535 its "can't measure now", as while reconnecting.
+                if (stats.serverDelayMillis in MEASURED_MILLIS) delay.add(stats.serverDelayMillis)
                 txKbps.add(stats.txAudioKbps); rxKbps.add(stats.rxAudioKbps)
                 txBytes = stats.txAudioBytes; rxBytes = stats.rxAudioBytes
-                if (stats.gatewayRoundTripMillis > 0) gateway.add(stats.gatewayRoundTripMillis)
+                if (stats.gatewayRoundTripMillis in MEASURED_MILLIS) gateway.add(stats.gatewayRoundTripMillis)
                 if (stats.cpuAppPercent > 0) cpuApp.add(stats.cpuAppPercent)
                 if (stats.cpuTotalPercent > 0) cpuTotal.add(stats.cpuTotalPercent)
                 if (stats.memoryAppPercent > 0) memoryApp.add(stats.memoryAppPercent)

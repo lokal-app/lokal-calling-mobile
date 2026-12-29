@@ -225,6 +225,11 @@ export type CallingSettings = {
    * same time; 'sequential' answers only after the handler says 'go'. See `CallStep`.
    */
   call_step_mode?: CallStepMode;
+  /**
+   * The most `timeline.samples` a call's summary keeps when the SDK stores it for the call summary uploader. A call
+   * with more is thinned evenly. Default 0, which keeps none: a call measures up to 720, about 165 KB.
+   */
+  call_summary_max_samples?: number;
 };
 
 /** The backend's `call_step_mode`: whether an accept waits for the call step handler. */
@@ -290,6 +295,25 @@ export type CallStep = {
 
 export type StepAnswer = 'go' | 'stop';
 
+/** What became of a summary given to a `CallSummaryUploader`. */
+export type CallSummaryUpload =
+  /** Your backend has it. The SDK forgets it. */
+  | 'sent'
+  /** It didn't get through this time, as with no network or a server error. The SDK keeps it and asks again later. */
+  | 'try_later'
+  /** Your backend refused it for good, so no later try would work. The SDK forgets it. */
+  | 'give_up';
+
+/**
+ * Sends a finished call's summary to your backend and says what happened: see `setCallSummaryUploader`. Up to ten
+ * run at once. Throwing, or no answer within thirty seconds, counts as 'try_later'. A call that got no answer isn't
+ * stopped and no longer counts toward the ten, so give your request its own timeout, under thirty seconds.
+ *
+ * The same summary can come twice, as when the app stops right after sending it: your backend keeps one per call and
+ * user. It takes the user from the summary's `user_id`, not from who is signed in now.
+ */
+export type CallSummaryUploader = (summary: CallSummaryJson) => Promise<CallSummaryUpload>;
+
 /**
  * Checks a call's steps with your backend: see `CallStep`. Throwing, or no answer within the backend's
  * `call_step_timeout_millis` (10 s by default), fails an accepted call.
@@ -321,7 +345,7 @@ export type CallQualityNote =
  * How a call sounded and how its network held, as its provider measured it on this phone. The Kotlin SDK writes it,
  * as `CallQuality.toJson()`, so the keys are the same on Android, iOS and React Native. A value is null when the
  * provider couldn't measure it. `network_quality`, `local_speaking` and `remote_speaking` say how things are now,
- * so they matter during the call.
+ * so they matter during the call. A summary's quality leaves the two speaking keys out.
  */
 export type CallQualityJson = {
   local_talk_millis: number | null;
@@ -336,8 +360,8 @@ export type CallQualityJson = {
   bytes_received: number | null;
   worst_network_quality: NetworkQuality | null;
   network_quality: NetworkQuality | null;
-  local_speaking: boolean | null;
-  remote_speaking: boolean | null;
+  local_speaking?: boolean | null;
+  remote_speaking?: boolean | null;
   notes: CallQualityNote[];
 };
 
@@ -366,36 +390,68 @@ export type CallTimelineEventType =
 export type CallTimelineEventJson = {
   at_millis: number;
   type: CallTimelineEventType;
-  audio_route: AudioRoute | null;
-  /** The number behind an unusual moment: the loss in percent, the delay or the connect time in milliseconds. Null otherwise. */
-  value: number | null;
+  /** What this type of event carries. Left out for a type that carries nothing. */
+  data?: CallTimelineEventData;
 };
 
-/** The call's numbers at one moment, `at_millis` after it started. */
+/**
+ * What an event carries beyond its time and type. The keys depend on the type:
+ * - AUDIO_ROUTE_CHANGED: `audio_route`, where the sound moved to.
+ * - HIGH_LOSS: `percent`, the loss that started it, and `direction`.
+ * - LOSS_NORMAL: `worst_percent`, the worst loss of the stretch that ended, and `direction`.
+ * - HIGH_DELAY: `millis`, the delay that started it. DELAY_NORMAL: `worst_millis`, the worst of the stretch.
+ * - SLOW_CONNECT: `millis`, the time from the answer to the connection.
+ */
+export type CallTimelineEventData = {
+  audio_route?: AudioRoute;
+  percent?: number;
+  worst_percent?: number;
+  millis?: number;
+  worst_millis?: number;
+  /** Which way the loss was. */
+  direction?: CallLossDirection;
+};
+
+/** Which way packets were lost, as this phone saw it: in the sound it sent (UPLINK) or received (DOWNLINK). */
+export type CallLossDirection = 'UPLINK' | 'DOWNLINK';
+
+/** The call's numbers at one moment, `at_millis` after it started. A number that wasn't measured then is left out. */
 export type CallSampleJson = {
   at_millis: number;
-  network_quality: NetworkQuality | null;
-  round_trip_millis: number | null;
-  uplink_loss_percent: number | null;
-  downlink_loss_percent: number | null;
-  send_kbps: number | null;
-  receive_kbps: number | null;
-  local_speaking: boolean | null;
-  remote_speaking: boolean | null;
+  network_quality?: NetworkQuality;
+  round_trip_millis?: number;
+  uplink_loss_percent?: number;
+  downlink_loss_percent?: number;
+  send_kbps?: number;
+  receive_kbps?: number;
+  local_speaking?: boolean;
+  remote_speaking?: boolean;
 };
 
-/** A call over time: its events, and a sample of its numbers every `sample_interval_millis`. */
-export type CallTimelineJson = { events: CallTimelineEventJson[]; samples: CallSampleJson[]; sample_interval_millis: number };
+/**
+ * A call over time: its events, and a sample of its numbers every `sample_interval_millis`. `samples_included` is
+ * false when the samples were left out of this copy, as in a summary given to the call summary uploader while the
+ * backend's `call_summary_max_samples` is 0: `samples` is then empty though the call may have measured.
+ */
+export type CallTimelineJson = { events: CallTimelineEventJson[]; samples: CallSampleJson[]; sample_interval_millis: number; samples_included: boolean };
 
 /**
  * One finished call, for your analytics: which call, how long each step took, how it ended, how it sounded
  * (`quality`), the provider's own numbers (`provider_stats`, whose keys differ by provider) and the call over time
  * (`timeline`). The Kotlin SDK writes it, as `CallSummary.toJson()`, so it is the same on Android, iOS and React
- * Native, and can go to your backend as it is. A value the call did not measure is null.
+ * Native, and can go to your backend as it is. A value the call did not measure is null; a sample leaves it out
+ * instead, and an event keeps what it carries in `data`. Numbers with a fraction are rounded to two decimals.
  */
 export type CallSummaryJson = {
+  /** The shape of this JSON. It goes up when a key is removed or changes its meaning, not when one is added. */
+  schema_version: number;
+  /** The Calling SDK's version that wrote it. */
+  sdk_version: string;
+  platform: 'android' | 'ios';
   call_id: string;
   provider: CallingProvider;
+  /** This phone's user in the call: their ID with the provider, as text. Null when the provider didn't say. */
+  user_id: string | null;
   direction: CallDirection;
   connected: boolean;
   duration_seconds: number;
@@ -495,6 +551,7 @@ const callingModule = loadNativeModule();
 const CONNECT_REQUEST_QUESTION = 'calling.connectRequest';
 const CREDENTIALS_QUESTION = 'calling.credentials';
 const CALL_STEP_QUESTION = 'calling.callStep';
+const CALL_SUMMARY_UPLOAD_QUESTION = 'calling.callSummaryUpload';
 
 // One JS object per call, by native's handle ID, while native holds the handle.
 const callHandles = new JsObjectCache<CallHandle>();
@@ -731,6 +788,25 @@ export const LokalCalling = {
       const summary = callNumbers<CallSummaryJson>(event.json);
       if (summary !== null) listener(summary);
     });
+  },
+
+  /**
+   * Sends each finished call's summary to your backend through `uploader`, and keeps a summary until it is sent: see
+   * `CallSummaryUploader`. Set it at the top level of `index.ts`. Stored summaries are handed over when it is set,
+   * after each call and after `connect()`, oldest first and up to ten at once.
+   *
+   * A summary is dropped, and reported as a non-fatal, when it has waited seven days or been tried fifteen times, and
+   * the oldest go when more than fifty wait. At a logout, which is `disconnect` of the only provider the user is on,
+   * or `shutdown()`, what waits gets one last try and is then removed. Null stops keeping summaries and removes the
+   * stored ones.
+   */
+  setCallSummaryUploader(uploader: CallSummaryUploader | null): void {
+    LokalCore.answerQuestions<{ json: string }>(CALL_SUMMARY_UPLOAD_QUESTION, uploader && (async ({ json }) => {
+      const summary = callNumbers<CallSummaryJson>(json);
+      // Text that isn't JSON never will be: no later try would work.
+      if (summary === null) return { answer: 'give_up' };
+      return { answer: await uploader(summary) };
+    }));
   },
 
   /** The numbers so far of the call in progress. Null with no call, or before the provider's first numbers. */

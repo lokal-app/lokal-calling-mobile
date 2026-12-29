@@ -1,5 +1,6 @@
 package com.lokalapps.sdk.calling
 
+import com.lokalapps.sdk.calling.internal.summaries.MemorySummaryFiles
 import com.lokalapps.sdk.calling.internal.audio.AudioLog
 import com.lokalapps.sdk.calling.internal.runtime.*
 
@@ -28,7 +29,7 @@ class LoggingTest {
         Log.setLogger(object : FilteringTestLogger() {
             override fun w(tag: String?, forceLog: Boolean, message: () -> String) { messages += message() }
         })
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone())
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone())
         runtime.call(CallRequest("private-backend-id", CallingProvider.AGORA,
             buildJsonObject { put("rtc_token", "secret-token") },
             buildJsonObject { put("private", "host-metadata") }))
@@ -56,7 +57,7 @@ class LoggingTest {
         Log.setLogger(object : FilteringTestLogger() {
             override fun w(tag: String?, forceLog: Boolean, message: () -> String) { error("Host callback failed") }
         })
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone())
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone())
         runtime.call(CallRequest("call", CallingProvider.AGORA, buildJsonObject {}))
         runCurrent()
         assertEquals(CallingErrorCode.UNSUPPORTED_PROVIDER, (assertNotNull(runtime.currentCall.value).state.value.status as? CallStatus.Failed)?.error?.code)
@@ -64,7 +65,7 @@ class LoggingTest {
 
     @Test fun providerExceptionsAreLoggedWithTheirCause() = runTest {
         val log = RecordingLogger().also { Log.setLogger(it) }
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone()); val provider = ThrowingProvider()
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone()); val provider = ThrowingProvider()
         runtime.register(provider)
         provider.startThrows = true
         runtime.call(request()); runCurrent()
@@ -87,7 +88,7 @@ class LoggingTest {
     @Test fun lifecycleMilestonesAreLoggedWithAllCallData() = runTest {
         val log = RecordingLogger().also { Log.setLogger(it) }
         // Only the SDK's milestones: the phone's audio isn't logged here.
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone(), audioLog = AudioLog {}); val provider = ThrowingProvider()
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone(), audioLog = AudioLog {}); val provider = ThrowingProvider()
         runtime.register(provider); runCurrent()
         runtime.call(request()); runCurrent()
         provider.invite("busy-incoming"); runCurrent()
@@ -99,7 +100,7 @@ class LoggingTest {
         ), log.messages(Level.INFO))
         assertEquals("$prefix Provider busy reject threw: provider=agora, callId=busy-incoming", log.entries.single { it.level == Level.NON_FATAL }.message)
 
-        val idle = CallingRuntime(backgroundScope, FakeMicrophone()); val next = ThrowingProvider()
+        val idle = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone()); val next = ThrowingProvider()
         idle.register(next); runCurrent()
         next.invite("incoming"); runCurrent()
         assertTrue(log.entries.any { it.level == Level.INFO && it.message == "$prefix Incoming call: provider=agora, callId=incoming, data={}, metadata=null" })
@@ -107,7 +108,7 @@ class LoggingTest {
 
     @Test fun connectAndCredentialsAreLoggedInFull() = runTest {
         val log = RecordingLogger().also { Log.setLogger(it) }
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone()); val provider = ThrowingProvider()
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone()); val provider = ThrowingProvider()
         runtime.register(provider)
         val connect = ConnectRequest(listOf(ProviderConnect(CallingProvider.AGORA, buildJsonObject { put("rtm_token", "secret-token") })))
         provider.connectThrows = true
@@ -142,7 +143,7 @@ class LoggingTest {
 
     @Test fun aSecondHandlerInstanceIsReported() = runTest {
         val log = RecordingLogger().also { Log.setLogger(it) }
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone())
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone())
         runtime.register(ThrowingProvider()); runtime.register(ThrowingProvider())
         val second = log.entries.single { it.level == Level.NON_FATAL }
         assertEquals("$prefix Ignoring a second handler instance: provider=agora", second.message)

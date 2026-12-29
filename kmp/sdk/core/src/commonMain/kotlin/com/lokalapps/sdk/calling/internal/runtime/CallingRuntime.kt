@@ -5,6 +5,7 @@ import com.lokalapps.sdk.calling.internal.audio.*
 import com.lokalapps.sdk.calling.internal.microphone.*
 import com.lokalapps.sdk.calling.internal.phonecalls.*
 import com.lokalapps.sdk.calling.internal.ringing.*
+import com.lokalapps.sdk.calling.internal.summaries.*
 import com.lokalapps.sdk.core.permissions.PermissionState
 import com.lokalapps.sdk.core.logging.Log
 import kotlin.concurrent.Volatile
@@ -25,6 +26,8 @@ import kotlinx.serialization.json.jsonObject
  */
 internal class CallingRuntime(
     private val scope: CoroutineScope,
+    /** Where finished calls' summaries wait for the app's uploader. */
+    summaryFiles: SummaryFiles,
     private val microphone: SystemMicrophone = platformMicrophone,
     private val phoneCalls: PhoneCalls = platformPhoneCalls,
     private val audioLog: AudioLog = platformAudioLog,
@@ -45,6 +48,14 @@ internal class CallingRuntime(
     val events = notifications.asSharedFlow()
     private val summaries = MutableSharedFlow<CallSummary>(extraBufferCapacity = Channel.UNLIMITED)
     val callSummaries = summaries.asSharedFlow()
+    private val summaryLosses = SummaryLosses()
+    private val summarySync = CallSummarySync(
+        CallSummaryStore(summaryFiles, wallMillis) { dropped ->
+            Log.w { "A stored call summary was dropped: $dropped" }
+            summaryLosses.note(dropped)
+        },
+        scope, callInProgress = { active != null }, losses = summaryLosses,
+    )
     private val liveQuality = MutableStateFlow<CallQuality?>(null)
     val liveCallQuality: StateFlow<CallQuality?> = liveQuality.asStateFlow()
     private val liveStats = MutableStateFlow<JsonObject?>(null)
@@ -243,6 +254,13 @@ internal class CallingRuntime(
     }
 
     fun setCredentialProvider(provider: CallingCredentialProvider?) { credentialProvider = provider }
+
+    /** Whether finished calls' summaries are kept for an uploader, also before the app has set one in this run. */
+    fun keepCallSummaries(keep: Boolean) { scope.launch { summarySync.keeping = keep } }
+    fun setCallSummaryUploader(uploader: CallSummaryUploader?) {
+        Log.i { "Call summary uploader ${if (uploader == null) "removed" else "set"}" }
+        scope.launch { summarySync.setUploader(uploader) }
+    }
     fun setCallStepHandler(handler: CallStepHandler?) {
         Log.i { "Call step handler ${if (handler == null) "removed" else "set"}" }
         acceptCheck.handler = handler
@@ -286,7 +304,11 @@ internal class CallingRuntime(
         }
         reportUnknownProviders(request)
         autoConnect.appConnecting(request)
-        return ConnectResult.Applied(apply(request), request.unknownProviders).also { Log.i { "Connect done: $it" } }
+        return ConnectResult.Applied(apply(request), request.unknownProviders).also {
+            Log.i { "Connect done: $it" }
+            // A login is a good moment to send what waited: the app's own session is likely fresh too.
+            summarySync.start()
+        }
     }
 
     private fun noData(code: CallingErrorCode, message: String) =
@@ -422,12 +444,16 @@ internal class CallingRuntime(
     suspend fun disconnect(provider: CallingProvider): CommandResult = withContext(confined) {
         val handler = providers[provider] ?: return@withContext CommandResult.Rejected(providers.unavailableError(provider))
         Log.i { "Disconnecting: provider=${provider.code}" }
+        // A logout: the user was on this provider and is on no other. Disconnecting one of two isn't one. A provider
+        // whose connection dropped still counts: the user is on it until the app disconnects it.
+        val logout = autoConnect.session() == setOf(provider)
         // On purpose, so the SDK doesn't connect it again by itself.
         autoConnect.disconnected(provider)
         afterCall.remove(provider)
         disconnecting(provider)
         val result = providerCommand(handler, "disconnect") { handler.disconnect() }
         Log.d { "Disconnect: provider=${provider.code}, result=$result" }
+        if (logout) summarySync.logout()
         result
     }
 
@@ -742,7 +768,11 @@ internal class CallingRuntime(
             onSummary = { summary ->
                 Log.i { "Call summary: $summary" }
                 summaries.tryEmit(summary)
+                // The backend says how many samples the copy it is sent carries. The app's own listeners get them all.
+                val maxSamples = (appliedSettings[context.call.provider] ?: CallingSettings()).callSummaryMaxSamples
+                summarySync.add(summary.callId, summary.copy(timeline = summary.timeline.withAtMost(maxSamples)).toJson())
             },
+            userId = { providers[context.call.provider]?.userId },
         )
 
     /** The backend's settings for [call]'s provider. */
@@ -883,6 +913,7 @@ internal class CallingRuntime(
     fun shutdown() {
         Log.i { "Shutting down every provider" }
         scope.launch {
+            val logout = autoConnect.session().isNotEmpty()
             autoConnect.stop()
             afterCall.clear()
             // As after a disconnect: a message still on its way isn't kept for a later listener.
@@ -899,6 +930,7 @@ internal class CallingRuntime(
                     Log.unexpected("provider_dispose_threw", mapOf("provider" to handler.provider.code), e) { "Provider cleanup failed: provider=${handler.provider.code}" }
                 }
             }
+            if (logout) summarySync.logout()
         }
     }
 

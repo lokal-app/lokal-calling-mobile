@@ -10,10 +10,10 @@ It builds on `@lokal-dev/react-native-core`, which holds the app's one Kotlin pr
 
 Both packages are on npm. It needs Expo SDK 54 or later and iOS 15.1 or later, as Core does.
 
-Install Calling with Core, then list both plugins in `app.json`, **Core first**. This release is built on Core `1.0.0-rc.8`; a newer Core of the same major version works too. With an older Core, or one on another major version, the build stops and names the version to use:
+Install Calling with Core, then list both plugins in `app.json`, **Core first**. This release is built on Core `1.0.0-rc.9`; a newer Core of the same major version works too. With an older Core, or one on another major version, the build stops and names the version to use:
 
 ```bash
-npm install @lokal-dev/react-native-core@1.0.0-rc.8 @lokal-dev/react-native-calling@1.0.0-rc.2
+npm install @lokal-dev/react-native-core@1.0.0-rc.9 @lokal-dev/react-native-calling@1.0.0-rc.2
 ```
 
 The package holds no Kotlin libraries. The app's build takes the Calling SDK from Lokal's Maven repository, `https://maven.getlokalapp.com`, at this package's version. Core's plugin adds that repository to the app's Gradle files.
@@ -163,6 +163,7 @@ const settings: CallingSettings = {
   call_media_connection_timeout_millis: 20_000,
   credential_request_timeout_millis: 10_000,
   call_step_timeout_millis: 10_000,
+  call_summary_max_samples: 0, // the most timeline samples a summary your uploader gets may keep; 720 keeps all
   call_step_mode: 'parallel', // or 'sequential': see [Checking the accept with your backend](https://github.com/lokal-app/lokal-calling-mobile/blob/main/kmp/sdk/docs/backend-contract.md#checking-the-accept-with-your-backend)
 };
 
@@ -299,9 +300,31 @@ LokalCalling.addCallSummaryListener((summary) => {
 });
 ```
 
-The summary has snake_case keys and can go to your backend as it is. The Kotlin SDK writes it (`CallSummary.toJson()`), so it is the same on Android, iOS and React Native. A value the call did not measure is null.
+To send summaries to your backend, set an uploader in place of a listener. The SDK then keeps each summary until your backend has it, so one made with no network, or for a call that woke a closed app, isn't lost. Your uploader only makes the request.
 
-- **The call:** `call_id`, `provider`, `direction`, `connected`, `duration_seconds`, `end_reason`, `ended_in`, `error`, `from_push`, and its start and end times.
+```ts
+LokalCalling.setCallSummaryUploader(async (summary) => {
+  const response = await backend.postCallSummary(summary);   // your own API call
+  if (response.ok) return 'sent';
+  return response.status === 400 || response.status === 422 ? 'give_up' : 'try_later';
+});
+```
+
+- Set it at the top level of `index.ts`. The phone remembers that the app has one, so a summary made before JS runs waits for JS to set it again.
+- The SDK hands over what waits when you set it, after each call and after `connect()`. Oldest first, up to ten at once, and none while a call is in progress.
+- After a `'try_later'`, a throw, or no answer within thirty seconds, the run starts no further upload: the rest wait for the next one.
+- An uploader call that got no answer in thirty seconds isn't stopped, and no longer counts toward the ten. Give your request its own timeout, under thirty seconds.
+- A summary is dropped when it has waited seven days or been tried fifteen times, and the oldest go when more than fifty wait.
+- The summary your uploader gets has at most `call_summary_max_samples` of the call's `timeline.samples`, thinned evenly when the call has more. That is 0 unless your backend's connect data sets it, and `timeline.samples_included` is then false. The listener's summary always has them.
+- The same summary can come twice. Keep one per call and user on your backend.
+- Take the user from the summary's `user_id`, never from who is signed in when it arrives.
+- At a logout, what waits gets one last try and is then removed. A logout is `disconnect` of the only provider the user is on, or `shutdown()`. Sign your own session out after `disconnect` resolves.
+- A lost summary is reported to your crash reporter as a `call_summary_lost` non-fatal, with its `reason`.
+- `null` stops keeping summaries and removes the stored ones.
+
+The summary has snake_case keys and can go to your backend as it is. The Kotlin SDK writes it (`CallSummary.toJson()`), so it is the same on Android, iOS and React Native. A value the call did not measure is null. In the JSON, a sample leaves out a key with no value instead of writing null, an event keeps what it carries in a `data` object whose keys depend on its type, and numbers with a fraction are rounded to two decimals. It starts with `schema_version` (1), `sdk_version` and `platform` (`android` or `ios`); `schema_version` goes up when a key is removed or changes its meaning.
+
+- **The call:** `call_id`, `provider`, `user_id`, `direction`, `connected`, `duration_seconds`, `end_reason`, `ended_in`, `error`, `from_push`, and its start and end times.
 - **Its timings and counts:** time to ring and to connect, how long it rang, reconnects, mutes, holds and audio route changes.
 - **`quality`:** talk time, whether the other person's sound arrived, packet loss, round trip, bitrate, bytes and the network grade. Its `notes` say how a number was measured where that matters.
 - **`provider_stats`:** the provider's own numbers. Their keys differ by provider: the Agora and Stream guides list them.

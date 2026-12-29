@@ -7,6 +7,7 @@ import com.lokalapps.sdk.calling.CallQualityNote
 import com.lokalapps.sdk.calling.CallSample
 import com.lokalapps.sdk.calling.CallSummary
 import com.lokalapps.sdk.calling.CallTimeline
+import com.lokalapps.sdk.calling.CallLossDirection
 import com.lokalapps.sdk.calling.CallTimelineEvent
 import com.lokalapps.sdk.calling.CallTimelineEventType
 import com.lokalapps.sdk.calling.NetworkQuality
@@ -42,6 +43,8 @@ internal fun CallSummary.sections(providerName: String): List<SummarySection> {
     return listOf(
         SummarySection("The call", listOf(
             SummaryRow("Provider", providerName, "provider", "The provider that carried this call. The backend picks it for each call."),
+            SummaryRow("User", userId ?: "None", "userId", "This phone's user as the provider knows them: the ID the backend's connect data gave. " +
+                "The backend takes a summary's user from here, not from who is signed in when it arrives."),
             SummaryRow("Direction", direction.toString().capitalized(), "direction", "Whether this phone made the call or was called."),
             SummaryRow("How it ended", error?.code?.toString() ?: endReason?.toString() ?: "No reason", if (error != null) "error" else "endReason",
                 "Why the call is over: who hung up, or what went wrong.", tone = if (error != null) ValueTone.BAD else ValueTone.PLAIN),
@@ -181,11 +184,18 @@ private val unusualTitles = mapOf(
     CallTimelineEventType.SLOW_CONNECT to "Slow to connect",
 )
 
+/** Which way a loss mark's loss was, in words, or nothing when it doesn't say. */
+private fun CallTimelineEvent.wayText(): String = when (direction) {
+    CallLossDirection.UPLINK -> " sending"
+    CallLossDirection.DOWNLINK -> " receiving"
+    null -> ""
+}
+
 /** The number behind an unusual moment, in words, or null when it has none. */
 private fun CallTimelineEvent.valueText(): String? = value?.let {
     when (type) {
-        CallTimelineEventType.HIGH_LOSS -> "${it.rounded()}%"
-        CallTimelineEventType.LOSS_NORMAL -> "worst ${it.rounded()}%"
+        CallTimelineEventType.HIGH_LOSS -> "${it.rounded()}%${wayText()}"
+        CallTimelineEventType.LOSS_NORMAL -> "worst ${it.rounded()}%${wayText()}"
         CallTimelineEventType.HIGH_DELAY -> "${it.rounded()} ms"
         CallTimelineEventType.DELAY_NORMAL -> "worst ${it.rounded()} ms"
         CallTimelineEventType.SLOW_CONNECT -> "${millisText(it.toLong())} after the answer"

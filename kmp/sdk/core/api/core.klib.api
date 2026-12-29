@@ -61,6 +61,17 @@ final enum class com.lokalapps.sdk.calling/CallEndReason : kotlin/Enum<com.lokal
     final fun values(): kotlin/Array<com.lokalapps.sdk.calling/CallEndReason> // com.lokalapps.sdk.calling/CallEndReason.values|values#static(){}[0]
 }
 
+final enum class com.lokalapps.sdk.calling/CallLossDirection : kotlin/Enum<com.lokalapps.sdk.calling/CallLossDirection> { // com.lokalapps.sdk.calling/CallLossDirection|null[0]
+    enum entry DOWNLINK // com.lokalapps.sdk.calling/CallLossDirection.DOWNLINK|null[0]
+    enum entry UPLINK // com.lokalapps.sdk.calling/CallLossDirection.UPLINK|null[0]
+
+    final val entries // com.lokalapps.sdk.calling/CallLossDirection.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.lokalapps.sdk.calling/CallLossDirection> // com.lokalapps.sdk.calling/CallLossDirection.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.lokalapps.sdk.calling/CallLossDirection // com.lokalapps.sdk.calling/CallLossDirection.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.lokalapps.sdk.calling/CallLossDirection> // com.lokalapps.sdk.calling/CallLossDirection.values|values#static(){}[0]
+}
+
 final enum class com.lokalapps.sdk.calling/CallPhase : kotlin/Enum<com.lokalapps.sdk.calling/CallPhase> { // com.lokalapps.sdk.calling/CallPhase|null[0]
     enum entry CONNECTING // com.lokalapps.sdk.calling/CallPhase.CONNECTING|null[0]
     enum entry INCOMING // com.lokalapps.sdk.calling/CallPhase.INCOMING|null[0]
@@ -120,6 +131,18 @@ final enum class com.lokalapps.sdk.calling/CallStepMode : kotlin/Enum<com.lokala
     final object Companion { // com.lokalapps.sdk.calling/CallStepMode.Companion|null[0]
         final fun fromCode(kotlin/String): com.lokalapps.sdk.calling/CallStepMode? // com.lokalapps.sdk.calling/CallStepMode.Companion.fromCode|fromCode(kotlin.String){}[0]
     }
+}
+
+final enum class com.lokalapps.sdk.calling/CallSummaryUpload : kotlin/Enum<com.lokalapps.sdk.calling/CallSummaryUpload> { // com.lokalapps.sdk.calling/CallSummaryUpload|null[0]
+    enum entry GIVE_UP // com.lokalapps.sdk.calling/CallSummaryUpload.GIVE_UP|null[0]
+    enum entry SENT // com.lokalapps.sdk.calling/CallSummaryUpload.SENT|null[0]
+    enum entry TRY_LATER // com.lokalapps.sdk.calling/CallSummaryUpload.TRY_LATER|null[0]
+
+    final val entries // com.lokalapps.sdk.calling/CallSummaryUpload.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.lokalapps.sdk.calling/CallSummaryUpload> // com.lokalapps.sdk.calling/CallSummaryUpload.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.lokalapps.sdk.calling/CallSummaryUpload // com.lokalapps.sdk.calling/CallSummaryUpload.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.lokalapps.sdk.calling/CallSummaryUpload> // com.lokalapps.sdk.calling/CallSummaryUpload.values|values#static(){}[0]
 }
 
 final enum class com.lokalapps.sdk.calling/CallTimelineEventType : kotlin/Enum<com.lokalapps.sdk.calling/CallTimelineEventType> { // com.lokalapps.sdk.calling/CallTimelineEventType|null[0]
@@ -260,6 +283,10 @@ final enum class com.lokalapps.sdk.calling/StepAnswer : kotlin/Enum<com.lokalapp
 
 abstract fun interface com.lokalapps.sdk.calling/CallStepHandler { // com.lokalapps.sdk.calling/CallStepHandler|null[0]
     abstract suspend fun onStep(com.lokalapps.sdk.calling/CallStep): com.lokalapps.sdk.calling/StepAnswer // com.lokalapps.sdk.calling/CallStepHandler.onStep|onStep(com.lokalapps.sdk.calling.CallStep){}[0]
+}
+
+abstract fun interface com.lokalapps.sdk.calling/CallSummaryUploader { // com.lokalapps.sdk.calling/CallSummaryUploader|null[0]
+    abstract suspend fun upload(kotlin/String): com.lokalapps.sdk.calling/CallSummaryUpload // com.lokalapps.sdk.calling/CallSummaryUploader.upload|upload(kotlin.String){}[0]
 }
 
 abstract fun interface com.lokalapps.sdk.calling/CallingCredentialProvider { // com.lokalapps.sdk.calling/CallingCredentialProvider|null[0]
@@ -911,6 +938,8 @@ final class com.lokalapps.sdk.calling/CallSummary { // com.lokalapps.sdk.calling
         final fun <get-timeToRingMillis>(): kotlin/Long? // com.lokalapps.sdk.calling/CallSummary.timeToRingMillis.<get-timeToRingMillis>|<get-timeToRingMillis>(){}[0]
     final val timeline // com.lokalapps.sdk.calling/CallSummary.timeline|{}timeline[0]
         final fun <get-timeline>(): com.lokalapps.sdk.calling/CallTimeline // com.lokalapps.sdk.calling/CallSummary.timeline.<get-timeline>|<get-timeline>(){}[0]
+    final val userId // com.lokalapps.sdk.calling/CallSummary.userId|{}userId[0]
+        final fun <get-userId>(): kotlin/String? // com.lokalapps.sdk.calling/CallSummary.userId.<get-userId>|<get-userId>(){}[0]
 
     final fun component1(): kotlin/String // com.lokalapps.sdk.calling/CallSummary.component1|component1(){}[0]
     final fun component10(): com.lokalapps.sdk.calling/CallingError? // com.lokalapps.sdk.calling/CallSummary.component10|component10(){}[0]
@@ -930,6 +959,7 @@ final class com.lokalapps.sdk.calling/CallSummary { // com.lokalapps.sdk.calling
     final fun component23(): com.lokalapps.sdk.calling/CallQuality? // com.lokalapps.sdk.calling/CallSummary.component23|component23(){}[0]
     final fun component24(): kotlinx.serialization.json/JsonObject? // com.lokalapps.sdk.calling/CallSummary.component24|component24(){}[0]
     final fun component25(): com.lokalapps.sdk.calling/CallTimeline // com.lokalapps.sdk.calling/CallSummary.component25|component25(){}[0]
+    final fun component26(): kotlin/String? // com.lokalapps.sdk.calling/CallSummary.component26|component26(){}[0]
     final fun component3(): com.lokalapps.sdk.calling/CallDirection // com.lokalapps.sdk.calling/CallSummary.component3|component3(){}[0]
     final fun component4(): kotlin/Long? // com.lokalapps.sdk.calling/CallSummary.component4|component4(){}[0]
     final fun component5(): kotlin/Long? // com.lokalapps.sdk.calling/CallSummary.component5|component5(){}[0]
@@ -944,7 +974,7 @@ final class com.lokalapps.sdk.calling/CallSummary { // com.lokalapps.sdk.calling
 }
 
 final class com.lokalapps.sdk.calling/CallTimeline { // com.lokalapps.sdk.calling/CallTimeline|null[0]
-    constructor <init>(kotlin.collections/List<com.lokalapps.sdk.calling/CallTimelineEvent> = ..., kotlin.collections/List<com.lokalapps.sdk.calling/CallSample> = ..., kotlin/Long = ...) // com.lokalapps.sdk.calling/CallTimeline.<init>|<init>(kotlin.collections.List<com.lokalapps.sdk.calling.CallTimelineEvent>;kotlin.collections.List<com.lokalapps.sdk.calling.CallSample>;kotlin.Long){}[0]
+    constructor <init>(kotlin.collections/List<com.lokalapps.sdk.calling/CallTimelineEvent> = ..., kotlin.collections/List<com.lokalapps.sdk.calling/CallSample> = ..., kotlin/Long = ..., kotlin/Boolean = ...) // com.lokalapps.sdk.calling/CallTimeline.<init>|<init>(kotlin.collections.List<com.lokalapps.sdk.calling.CallTimelineEvent>;kotlin.collections.List<com.lokalapps.sdk.calling.CallSample>;kotlin.Long;kotlin.Boolean){}[0]
 
     final val events // com.lokalapps.sdk.calling/CallTimeline.events|{}events[0]
         final fun <get-events>(): kotlin.collections/List<com.lokalapps.sdk.calling/CallTimelineEvent> // com.lokalapps.sdk.calling/CallTimeline.events.<get-events>|<get-events>(){}[0]
@@ -952,23 +982,28 @@ final class com.lokalapps.sdk.calling/CallTimeline { // com.lokalapps.sdk.callin
         final fun <get-sampleIntervalMillis>(): kotlin/Long // com.lokalapps.sdk.calling/CallTimeline.sampleIntervalMillis.<get-sampleIntervalMillis>|<get-sampleIntervalMillis>(){}[0]
     final val samples // com.lokalapps.sdk.calling/CallTimeline.samples|{}samples[0]
         final fun <get-samples>(): kotlin.collections/List<com.lokalapps.sdk.calling/CallSample> // com.lokalapps.sdk.calling/CallTimeline.samples.<get-samples>|<get-samples>(){}[0]
+    final val samplesIncluded // com.lokalapps.sdk.calling/CallTimeline.samplesIncluded|{}samplesIncluded[0]
+        final fun <get-samplesIncluded>(): kotlin/Boolean // com.lokalapps.sdk.calling/CallTimeline.samplesIncluded.<get-samplesIncluded>|<get-samplesIncluded>(){}[0]
 
     final fun component1(): kotlin.collections/List<com.lokalapps.sdk.calling/CallTimelineEvent> // com.lokalapps.sdk.calling/CallTimeline.component1|component1(){}[0]
     final fun component2(): kotlin.collections/List<com.lokalapps.sdk.calling/CallSample> // com.lokalapps.sdk.calling/CallTimeline.component2|component2(){}[0]
     final fun component3(): kotlin/Long // com.lokalapps.sdk.calling/CallTimeline.component3|component3(){}[0]
-    final fun copy(kotlin.collections/List<com.lokalapps.sdk.calling/CallTimelineEvent> = ..., kotlin.collections/List<com.lokalapps.sdk.calling/CallSample> = ..., kotlin/Long = ...): com.lokalapps.sdk.calling/CallTimeline // com.lokalapps.sdk.calling/CallTimeline.copy|copy(kotlin.collections.List<com.lokalapps.sdk.calling.CallTimelineEvent>;kotlin.collections.List<com.lokalapps.sdk.calling.CallSample>;kotlin.Long){}[0]
+    final fun component4(): kotlin/Boolean // com.lokalapps.sdk.calling/CallTimeline.component4|component4(){}[0]
+    final fun copy(kotlin.collections/List<com.lokalapps.sdk.calling/CallTimelineEvent> = ..., kotlin.collections/List<com.lokalapps.sdk.calling/CallSample> = ..., kotlin/Long = ..., kotlin/Boolean = ...): com.lokalapps.sdk.calling/CallTimeline // com.lokalapps.sdk.calling/CallTimeline.copy|copy(kotlin.collections.List<com.lokalapps.sdk.calling.CallTimelineEvent>;kotlin.collections.List<com.lokalapps.sdk.calling.CallSample>;kotlin.Long;kotlin.Boolean){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.lokalapps.sdk.calling/CallTimeline.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.lokalapps.sdk.calling/CallTimeline.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.lokalapps.sdk.calling/CallTimeline.toString|toString(){}[0]
 }
 
 final class com.lokalapps.sdk.calling/CallTimelineEvent { // com.lokalapps.sdk.calling/CallTimelineEvent|null[0]
-    constructor <init>(kotlin/Long, com.lokalapps.sdk.calling/CallTimelineEventType, com.lokalapps.sdk.calling/AudioRoute? = ..., kotlin/Double? = ...) // com.lokalapps.sdk.calling/CallTimelineEvent.<init>|<init>(kotlin.Long;com.lokalapps.sdk.calling.CallTimelineEventType;com.lokalapps.sdk.calling.AudioRoute?;kotlin.Double?){}[0]
+    constructor <init>(kotlin/Long, com.lokalapps.sdk.calling/CallTimelineEventType, com.lokalapps.sdk.calling/AudioRoute? = ..., kotlin/Double? = ..., com.lokalapps.sdk.calling/CallLossDirection? = ...) // com.lokalapps.sdk.calling/CallTimelineEvent.<init>|<init>(kotlin.Long;com.lokalapps.sdk.calling.CallTimelineEventType;com.lokalapps.sdk.calling.AudioRoute?;kotlin.Double?;com.lokalapps.sdk.calling.CallLossDirection?){}[0]
 
     final val atMillis // com.lokalapps.sdk.calling/CallTimelineEvent.atMillis|{}atMillis[0]
         final fun <get-atMillis>(): kotlin/Long // com.lokalapps.sdk.calling/CallTimelineEvent.atMillis.<get-atMillis>|<get-atMillis>(){}[0]
     final val audioRoute // com.lokalapps.sdk.calling/CallTimelineEvent.audioRoute|{}audioRoute[0]
         final fun <get-audioRoute>(): com.lokalapps.sdk.calling/AudioRoute? // com.lokalapps.sdk.calling/CallTimelineEvent.audioRoute.<get-audioRoute>|<get-audioRoute>(){}[0]
+    final val direction // com.lokalapps.sdk.calling/CallTimelineEvent.direction|{}direction[0]
+        final fun <get-direction>(): com.lokalapps.sdk.calling/CallLossDirection? // com.lokalapps.sdk.calling/CallTimelineEvent.direction.<get-direction>|<get-direction>(){}[0]
     final val type // com.lokalapps.sdk.calling/CallTimelineEvent.type|{}type[0]
         final fun <get-type>(): com.lokalapps.sdk.calling/CallTimelineEventType // com.lokalapps.sdk.calling/CallTimelineEvent.type.<get-type>|<get-type>(){}[0]
     final val value // com.lokalapps.sdk.calling/CallTimelineEvent.value|{}value[0]
@@ -978,7 +1013,8 @@ final class com.lokalapps.sdk.calling/CallTimelineEvent { // com.lokalapps.sdk.c
     final fun component2(): com.lokalapps.sdk.calling/CallTimelineEventType // com.lokalapps.sdk.calling/CallTimelineEvent.component2|component2(){}[0]
     final fun component3(): com.lokalapps.sdk.calling/AudioRoute? // com.lokalapps.sdk.calling/CallTimelineEvent.component3|component3(){}[0]
     final fun component4(): kotlin/Double? // com.lokalapps.sdk.calling/CallTimelineEvent.component4|component4(){}[0]
-    final fun copy(kotlin/Long = ..., com.lokalapps.sdk.calling/CallTimelineEventType = ..., com.lokalapps.sdk.calling/AudioRoute? = ..., kotlin/Double? = ...): com.lokalapps.sdk.calling/CallTimelineEvent // com.lokalapps.sdk.calling/CallTimelineEvent.copy|copy(kotlin.Long;com.lokalapps.sdk.calling.CallTimelineEventType;com.lokalapps.sdk.calling.AudioRoute?;kotlin.Double?){}[0]
+    final fun component5(): com.lokalapps.sdk.calling/CallLossDirection? // com.lokalapps.sdk.calling/CallTimelineEvent.component5|component5(){}[0]
+    final fun copy(kotlin/Long = ..., com.lokalapps.sdk.calling/CallTimelineEventType = ..., com.lokalapps.sdk.calling/AudioRoute? = ..., kotlin/Double? = ..., com.lokalapps.sdk.calling/CallLossDirection? = ...): com.lokalapps.sdk.calling/CallTimelineEvent // com.lokalapps.sdk.calling/CallTimelineEvent.copy|copy(kotlin.Long;com.lokalapps.sdk.calling.CallTimelineEventType;com.lokalapps.sdk.calling.AudioRoute?;kotlin.Double?;com.lokalapps.sdk.calling.CallLossDirection?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.lokalapps.sdk.calling/CallTimelineEvent.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.lokalapps.sdk.calling/CallTimelineEvent.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.lokalapps.sdk.calling/CallTimelineEvent.toString|toString(){}[0]
@@ -1075,7 +1111,7 @@ final class com.lokalapps.sdk.calling/CallingOptionsBuilder { // com.lokalapps.s
 }
 
 final class com.lokalapps.sdk.calling/CallingSettings { // com.lokalapps.sdk.calling/CallingSettings|null[0]
-    constructor <init>(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., com.lokalapps.sdk.calling/CallStepMode = ...) // com.lokalapps.sdk.calling/CallingSettings.<init>|<init>(kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;com.lokalapps.sdk.calling.CallStepMode){}[0]
+    constructor <init>(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., com.lokalapps.sdk.calling/CallStepMode = ..., kotlin/Int = ...) // com.lokalapps.sdk.calling/CallingSettings.<init>|<init>(kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;com.lokalapps.sdk.calling.CallStepMode;kotlin.Int){}[0]
 
     final val callMediaConnectionTimeoutMillis // com.lokalapps.sdk.calling/CallingSettings.callMediaConnectionTimeoutMillis|{}callMediaConnectionTimeoutMillis[0]
         final fun <get-callMediaConnectionTimeoutMillis>(): kotlin/Long // com.lokalapps.sdk.calling/CallingSettings.callMediaConnectionTimeoutMillis.<get-callMediaConnectionTimeoutMillis>|<get-callMediaConnectionTimeoutMillis>(){}[0]
@@ -1085,6 +1121,8 @@ final class com.lokalapps.sdk.calling/CallingSettings { // com.lokalapps.sdk.cal
         final fun <get-callStepMode>(): com.lokalapps.sdk.calling/CallStepMode // com.lokalapps.sdk.calling/CallingSettings.callStepMode.<get-callStepMode>|<get-callStepMode>(){}[0]
     final val callStepTimeoutMillis // com.lokalapps.sdk.calling/CallingSettings.callStepTimeoutMillis|{}callStepTimeoutMillis[0]
         final fun <get-callStepTimeoutMillis>(): kotlin/Long // com.lokalapps.sdk.calling/CallingSettings.callStepTimeoutMillis.<get-callStepTimeoutMillis>|<get-callStepTimeoutMillis>(){}[0]
+    final val callSummaryMaxSamples // com.lokalapps.sdk.calling/CallingSettings.callSummaryMaxSamples|{}callSummaryMaxSamples[0]
+        final fun <get-callSummaryMaxSamples>(): kotlin/Int // com.lokalapps.sdk.calling/CallingSettings.callSummaryMaxSamples.<get-callSummaryMaxSamples>|<get-callSummaryMaxSamples>(){}[0]
     final val credentialRequestTimeoutMillis // com.lokalapps.sdk.calling/CallingSettings.credentialRequestTimeoutMillis|{}credentialRequestTimeoutMillis[0]
         final fun <get-credentialRequestTimeoutMillis>(): kotlin/Long // com.lokalapps.sdk.calling/CallingSettings.credentialRequestTimeoutMillis.<get-credentialRequestTimeoutMillis>|<get-credentialRequestTimeoutMillis>(){}[0]
     final val disconnectDetectionTimeoutMillis // com.lokalapps.sdk.calling/CallingSettings.disconnectDetectionTimeoutMillis|{}disconnectDetectionTimeoutMillis[0]
@@ -1102,7 +1140,8 @@ final class com.lokalapps.sdk.calling/CallingSettings { // com.lokalapps.sdk.cal
     final fun component6(): kotlin/Long // com.lokalapps.sdk.calling/CallingSettings.component6|component6(){}[0]
     final fun component7(): kotlin/Long // com.lokalapps.sdk.calling/CallingSettings.component7|component7(){}[0]
     final fun component8(): com.lokalapps.sdk.calling/CallStepMode // com.lokalapps.sdk.calling/CallingSettings.component8|component8(){}[0]
-    final fun copy(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., com.lokalapps.sdk.calling/CallStepMode = ...): com.lokalapps.sdk.calling/CallingSettings // com.lokalapps.sdk.calling/CallingSettings.copy|copy(kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;com.lokalapps.sdk.calling.CallStepMode){}[0]
+    final fun component9(): kotlin/Int // com.lokalapps.sdk.calling/CallingSettings.component9|component9(){}[0]
+    final fun copy(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., com.lokalapps.sdk.calling/CallStepMode = ..., kotlin/Int = ...): com.lokalapps.sdk.calling/CallingSettings // com.lokalapps.sdk.calling/CallingSettings.copy|copy(kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;com.lokalapps.sdk.calling.CallStepMode;kotlin.Int){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.lokalapps.sdk.calling/CallingSettings.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.lokalapps.sdk.calling/CallingSettings.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.lokalapps.sdk.calling/CallingSettings.toString|toString(){}[0]
@@ -1425,6 +1464,7 @@ final object com.lokalapps.sdk.calling/LokalCallingSdk { // com.lokalapps.sdk.ca
     final fun handlePush(kotlin.collections/Map<kotlin/String, kotlin/String>): kotlin/Boolean // com.lokalapps.sdk.calling/LokalCallingSdk.handlePush|handlePush(kotlin.collections.Map<kotlin.String,kotlin.String>){}[0]
     final fun providerStatus(): com.lokalapps.sdk.calling/ProviderStatusReport // com.lokalapps.sdk.calling/LokalCallingSdk.providerStatus|providerStatus(){}[0]
     final fun setCallStepHandler(com.lokalapps.sdk.calling/CallStepHandler?) // com.lokalapps.sdk.calling/LokalCallingSdk.setCallStepHandler|setCallStepHandler(com.lokalapps.sdk.calling.CallStepHandler?){}[0]
+    final fun setCallSummaryUploader(com.lokalapps.sdk.calling/CallSummaryUploader?) // com.lokalapps.sdk.calling/LokalCallingSdk.setCallSummaryUploader|setCallSummaryUploader(com.lokalapps.sdk.calling.CallSummaryUploader?){}[0]
     final fun setCallerName(kotlin/Function1<com.lokalapps.sdk.calling/CallContext, kotlin/String?>?) // com.lokalapps.sdk.calling/LokalCallingSdk.setCallerName|setCallerName(kotlin.Function1<com.lokalapps.sdk.calling.CallContext,kotlin.String?>?){}[0]
     final fun setConnectRequestProvider(com.lokalapps.sdk.calling/ConnectRequestProvider?) // com.lokalapps.sdk.calling/LokalCallingSdk.setConnectRequestProvider|setConnectRequestProvider(com.lokalapps.sdk.calling.ConnectRequestProvider?){}[0]
     final fun setCredentialProvider(com.lokalapps.sdk.calling/CallingCredentialProvider?) // com.lokalapps.sdk.calling/LokalCallingSdk.setCredentialProvider|setCredentialProvider(com.lokalapps.sdk.calling.CallingCredentialProvider?){}[0]

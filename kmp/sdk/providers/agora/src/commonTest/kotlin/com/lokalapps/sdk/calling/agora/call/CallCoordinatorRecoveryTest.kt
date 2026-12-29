@@ -126,6 +126,67 @@ class CallCoordinatorRecoveryTest : CallCoordinatorTestBase() {
         assertEquals(false, s.state.value.active?.onHold)
     }
 
+    // Seen on an Android 11 emulator: after an answered phone call ended, Agora never said the microphone was back.
+    @Test fun theCallResumesWhenAgoraNeverSaysTheMicrophoneIsBack() = runTest {
+        val (s, b) = ready(); val id = accepted(s, b)
+        b.events.onLocalJoined(id); b.events.onRemoteJoined(id, "1002"); b.events.onAudioConnected(id); runCurrent()
+        b.events.onMicrophoneFailed(id, 8); runCurrent()
+        s.setOnHold(id, true)
+        s.setOnHold(id, false)
+        advanceTimeBy(6_000 - 1); runCurrent()
+        assertEquals(true, s.state.value.active?.onHold)
+        advanceTimeBy(1); runCurrent()
+        assertEquals(false, s.state.value.active?.onHold)
+        assertEquals(false, b.currentHeld)
+    }
+
+    @Test fun aMicrophoneThatFailsRightAfterThatEndsTheCall() = runTest {
+        val (s, b) = ready(); val id = accepted(s, b)
+        b.events.onLocalJoined(id); b.events.onRemoteJoined(id, "1002"); b.events.onAudioConnected(id); runCurrent()
+        b.events.onMicrophoneFailed(id, 8); runCurrent()
+        s.setOnHold(id, true)
+        s.setOnHold(id, false)
+        advanceTimeBy(6_000); runCurrent()
+        b.events.onMicrophoneFailed(id, 1); runCurrent()
+        assertEquals(CallingErrorCode.PROVIDER_FAILURE, assertIs<SessionCallState.Failed>(s.callState.value).error.code)
+    }
+
+    @Test fun aBusyMicrophoneRightAfterThatHoldsTheCallAgain() = runTest {
+        val (s, b) = ready(); val id = accepted(s, b)
+        b.events.onLocalJoined(id); b.events.onRemoteJoined(id, "1002"); b.events.onAudioConnected(id); runCurrent()
+        b.events.onMicrophoneFailed(id, 8); runCurrent()
+        s.setOnHold(id, true)
+        s.setOnHold(id, false)
+        advanceTimeBy(6_000); runCurrent()
+        b.events.onMicrophoneFailed(id, 3); runCurrent()
+        assertEquals(true, s.state.value.active?.onHold)
+        b.events.onMicrophoneBack(id); runCurrent()
+        assertEquals(false, s.state.value.active?.onHold)
+    }
+
+    @Test fun aMicrophoneStillTakenAfterTheOtherCallKeepsTheCallHeld() = runTest {
+        val (s, b) = ready(); val id = accepted(s, b)
+        b.events.onLocalJoined(id); b.events.onRemoteJoined(id, "1002"); b.events.onAudioConnected(id); runCurrent()
+        b.events.onMicrophoneFailed(id, 8); runCurrent()
+        s.setOnHold(id, true)
+        s.setOnHold(id, false)
+        b.events.onMicrophoneFailed(id, 3); runCurrent()
+        advanceTimeBy(6_000 * 2); runCurrent()
+        assertEquals(true, s.state.value.active?.onHold)
+    }
+
+    @Test fun aRefusedMicrophoneStopsAnEarlierWaitFromResumingTheCall() = runTest {
+        val (s, b) = ready(); val id = accepted(s, b)
+        b.events.onLocalJoined(id); b.events.onRemoteJoined(id, "1002"); b.events.onAudioConnected(id); runCurrent()
+        b.events.onMicrophoneFailed(id, 8); runCurrent()
+        s.setOnHold(id, true)
+        s.setOnHold(id, false)
+        b.microphoneOnRefused = true
+        s.setOnHold(id, false)
+        advanceTimeBy(6_000 * 2); runCurrent()
+        assertEquals(true, s.state.value.active?.onHold)
+    }
+
     @Test fun aMicrophoneFailureWithNoPhoneCallEndsTheCall() = runTest {
         val (s, b) = ready(); val id = accepted(s, b)
         b.events.onLocalJoined(id); b.events.onRemoteJoined(id, "1002"); b.events.onAudioConnected(id); runCurrent()

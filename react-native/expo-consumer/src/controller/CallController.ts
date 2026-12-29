@@ -106,8 +106,8 @@ export class CallController {
   async connectData(providers: ConfigurableProviders): Promise<JsonObject> {
     const session = this.session();
     const attempt = this.pendingConnect;
-    // The step mode is a test switch: the latest choice applies, even to the connected user's data.
-    const setup = { ...(attempt?.setup ?? session.connectionSetup()), stepMode: session.getSnapshot().stepMode };
+    // The step mode and the samples are test switches: the latest choice applies, even to the connected user's data.
+    const setup = { ...(attempt?.setup ?? session.connectionSetup()), stepMode: session.getSnapshot().stepMode, uploadSamples: session.getSnapshot().uploadSamples };
     this.inspector.update({ connectRequests: this.inspector.getSnapshot().connectRequests + 1 });
     const fallback = setup.manualCredentials || (this.pendingConnect !== null && providerFor(setup.backendMode).loginToken(setup) !== '')
       ? defaultDocument('connect', setup)

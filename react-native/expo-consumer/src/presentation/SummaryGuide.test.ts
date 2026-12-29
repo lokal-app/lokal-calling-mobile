@@ -10,18 +10,18 @@ const quality: CallQualityJson = {
   send_kbps: 24.5, receive_kbps: 20, bytes_sent: 1000, bytes_received: 900, worst_network_quality: 'POOR', network_quality: 'GOOD',
   local_speaking: true, remote_speaking: false, notes: ['REMOTE_TALK_BY_VOLUME'],
 };
-const sample = (at_millis: number, up: number | null, down: number | null) => ({ at_millis, network_quality: 'GOOD' as const, round_trip_millis: 40,
-  uplink_loss_percent: up, downlink_loss_percent: down, send_kbps: 20, receive_kbps: 20, local_speaking: null, remote_speaking: null });
+const sample = (at_millis: number, up?: number, down?: number) => ({ at_millis, network_quality: 'GOOD' as const, round_trip_millis: 40,
+  uplink_loss_percent: up, downlink_loss_percent: down, send_kbps: 20, receive_kbps: 20 });
 const summary: CallSummaryJson = {
-  call_id: 'call-1', provider: 'stream', direction: 'OUTGOING', connected: true, duration_seconds: 20,
+  schema_version: 1, sdk_version: '1.0.0', platform: 'android', call_id: 'call-1', provider: 'stream', user_id: 'user-1', direction: 'OUTGOING', connected: true, duration_seconds: 20,
   time_to_ring_millis: 300, time_to_connect_millis: 1000, ring_millis: 700, end_reason: 'LOCAL_HANGUP', ended_in: 'IN_CALL', error: null,
   reconnect_count: 1, reconnect_millis: 1500, longest_reconnect_millis: 1500, mute_count: 0, muted_millis: 0, hold_count: 0, held_millis: 0,
   audio_route: 'SPEAKER', audio_route_changes: 1, from_push: false, started_at_epoch_millis: 1, ended_at_epoch_millis: 2,
   quality, provider_stats: { sfu: 'sfu-1', mos_average: 4.123456 },
-  timeline: { events: [{ at_millis: 300, type: 'RINGING', audio_route: null, value: null }, { at_millis: 1000, type: 'CONNECTED', audio_route: null, value: null },
-    { at_millis: 6000, type: 'RECONNECTING', audio_route: null, value: null }, { at_millis: 7500, type: 'RECONNECTED', audio_route: null, value: null },
-    { at_millis: 9000, type: 'HIGH_LOSS', audio_route: null, value: 14 }, { at_millis: 12_000, type: 'AUDIO_ROUTE_CHANGED', audio_route: 'SPEAKER', value: null }],
-    samples: [sample(5000, 1, 0), sample(10_000, 14, 2), sample(15_000, 0, 1)], sample_interval_millis: 5000 },
+  timeline: { events: [{ at_millis: 300, type: 'RINGING' }, { at_millis: 1000, type: 'CONNECTED' },
+    { at_millis: 6000, type: 'RECONNECTING' }, { at_millis: 7500, type: 'RECONNECTED' },
+    { at_millis: 9000, type: 'HIGH_LOSS', data: { percent: 14, direction: 'DOWNLINK' } }, { at_millis: 12_000, type: 'AUDIO_ROUTE_CHANGED', data: { audio_route: 'SPEAKER' } }],
+    samples: [sample(5000, 1, 0), sample(10_000, 14, 2), sample(15_000, 0, 1)], sample_interval_millis: 5000, samples_included: true },
 };
 const failed: CallSummaryJson = { ...summary, connected: false, time_to_connect_millis: null, end_reason: null,
   error: { code: 'CONNECTION_LOST', message: 'lost', provider_code: null } };
@@ -43,7 +43,10 @@ test('the sections follow the call, and a push row shows only for a call that ca
   const reconnects = all[4].rows[0];
   assert.deepEqual([reconnects.value, reconnects.tone, reconnects.field], ['1 · 1.5 s in all', 'FAIR', 'reconnect_count, reconnect_millis']);
   assert.equal(all[4].rows[4].value, 'Speaker · 1 change');
-  assert.equal(sections(failed, 'Stream')[0].rows[2].tone, 'BAD');
+  assert.equal(sections(failed, 'Stream')[0].rows[3].tone, 'BAD');
+  const user = all[0].rows[1];
+  assert.deepEqual([user.label, user.value, user.field], ['User', 'user-1', 'user_id']);
+  assert.equal(sections({ ...summary, user_id: null }, 'Stream')[0].rows[1].value, 'None');
 });
 
 test('a guess is marked, and what was not measured says so', () => {
@@ -69,7 +72,7 @@ test('the timeline has the events, where loss began and cleared, and the end', (
   assert.equal(steps[4].stretch, null);
   // High loss never cleared. It has its dot, and doesn't colour the line as a mute or a hold does.
   assert.equal(steps[5].stretch, null);
-  assert.equal(steps[5].detail, '14% · until the call ended');
+  assert.equal(steps[5].detail, '14% receiving · until the call ended');
   assert.deepEqual([steps[6].detail, steps[6].kind, steps[6].loss], ['14% sending, the worst moment', 'BAD', 'BAD']);
   assert.equal(steps[7].detail, 'to speaker');
   assert.equal(steps[2].loss, 'GOOD');
@@ -86,7 +89,7 @@ test('the provider\'s keys come with their meaning and its numbers are cut short
 test('the Fields view puts the main fields first and a measure on one line', () => {
   const closed = summaryLines(summary, true, new Set());
   assert.deepEqual(closed.map((line) => line.key), ['call_id', 'provider', 'direction', 'duration_seconds', 'time_to_connect_millis', 'reconnect_count', 'error',
-    '16 more fields', 'quality', 'provider_stats', 'timeline']);
+    '20 more fields', 'quality', 'provider_stats', 'timeline']);
   assert.deepEqual([closed[5].tone, closed[6].value, closed[6].absent], ['FAIR', 'none', true]);
   assert.equal(closed.at(-1)?.hint, '6 events · 1 unusual · 3 samples');
   assert.equal(closed.at(-2)?.hint, '2 keys');
@@ -99,20 +102,20 @@ test('the Fields view puts the main fields first and a measure on one line', () 
 });
 
 test('the JSON view keeps the keys and values as they are sent', () => {
-  const lines = summaryLines(summary, false, new Set(['timeline', 'timeline/events', 'timeline/events/[4]']));
+  const lines = summaryLines(summary, false, new Set(['timeline', 'timeline/events', 'timeline/events/[4]', 'timeline/events/[4]/data']));
   const by = Object.fromEntries(lines.map((line) => [line.path, line]));
-  assert.equal(lines[0].key, '"call_id"');
-  assert.equal(lines[0].value, '"call-1"');
+  assert.equal(lines[0].key, '"schema_version"');
+  assert.equal(by['call_id'].value, '"call-1"');
   assert.equal(by['quality'].value, '{ … }');
   assert.equal(by['error'].value, 'null');
   assert.deepEqual([by['timeline/events'].array, by['timeline/events'].value], [true, null]);
   assert.deepEqual([by['timeline/events/[4]'].hint, by['timeline/events/[4]'].tone], ['HIGH_LOSS · 9.0 s', 'BAD']);
-  assert.equal(by['timeline/events/[4]/value'].value, '14');
+  assert.equal(by['timeline/events/[4]/data/percent'].value, '14');
   assert.deepEqual([by['timeline/events/end'].key, by['timeline/end'].key], [']', '}']);
 });
 
 test('the end never reads earlier than the mark before it', () => {
-  const event = (at_millis: number, type: 'CONNECTED' | 'AUDIO_ROUTE_CHANGED') => ({ at_millis, type, audio_route: type === 'CONNECTED' ? null : 'SPEAKER' as const, value: null });
+  const event = (at_millis: number, type: 'CONNECTED' | 'AUDIO_ROUTE_CHANGED') => (type === 'CONNECTED' ? { at_millis, type } : { at_millis, type, data: { audio_route: 'SPEAKER' as const } });
   const timeline = (last: number) => ({ ...summary.timeline, samples: [], events: [event(500, 'CONNECTED'), event(last, 'AUDIO_ROUTE_CHANGED')] });
   // Connected at 0.5 s for 20 s: the end is at 20.5 s. An event at 20.3 s is before it, though "20 s" would read earlier.
   const inLastPart = timelineSteps({ ...summary, timeline: timeline(20_300) });

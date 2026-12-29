@@ -72,7 +72,7 @@ When a token is about to expire, Agora asks the host for a new one and renews it
 **Call numbers** (`CallSummary.quality` and `providerStats`, see [A summary of each call](calls.md#a-summary-of-each-call)). Agora reports about every two seconds, so a call shorter than that has few of them.
 
 - Talk time: Agora says whether this phone's user is speaking. For the other person it only gives a volume, so they count as speaking above a fixed volume. Background noise can count too, so `remoteTalkMillis` and `remoteSpeaking` are estimates on Agora, and usually run higher than what the other phone counts for its own user. For how long a person spoke, read `localTalkMillis` from that person's own phone. Both are counted in steps of 200 ms. The quality's `notes` hold `REMOTE_TALK_BY_VOLUME` on every Agora call.
-- `roundTripMillis` is the delay from this phone to Agora's server, not a round trip to the other phone.
+- `roundTripMillis` is the delay from this phone to Agora's server, not a round trip to the other phone. A report in which Agora had no delay to give, as while reconnecting, is left out.
 - Loss is what Agora measures between this phone and its server, before it repairs anything. It isn't sampled while no sound flows that way: sending while this phone is muted or on hold, receiving while it is on hold.
 - `worstNetworkQuality` and `networkQuality`: Agora's grade 1 is `EXCELLENT`, 2 is `GOOD`, and 3 to 6 are `POOR`.
 - `localSpeaking` and `remoteSpeaking` say whether each person spoke in the two seconds or so since Agora's report before the last.

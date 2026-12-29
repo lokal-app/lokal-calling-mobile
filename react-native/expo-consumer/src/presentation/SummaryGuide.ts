@@ -1,4 +1,4 @@
-import type { CallQualityJson, CallMeasureJson, CallSummaryJson, CallTimelineEventType } from '@lokal-dev/react-native-calling';
+import type { CallQualityJson, CallMeasureJson, CallSummaryJson, CallTimelineEventData, CallTimelineEventType } from '@lokal-dev/react-native-calling';
 import { countAndTime, theirTalkText } from './LiveCallLog.ts';
 import { millisShort as millisText, rounded } from './LiveStats.ts';
 import { providerKeyMeanings } from './ProviderKeys.ts';
@@ -48,6 +48,8 @@ export function sections(summary: CallSummaryJson, providerName: string): Summar
   return [
     { title: 'The call', rows: [
       row('Provider', providerName, 'provider', 'The provider that carried this call. The backend picks it for each call.'),
+      row('User', summary.user_id ?? 'None', 'user_id', "This phone's user as the provider knows them: the ID the backend's connect data gave. "
+        + "The backend takes a summary's user from here, not from who is signed in when it arrives."),
       row('Direction', capitalized(summary.direction), 'direction', 'Whether this phone made the call or was called.'),
       row('How it ended', summary.error?.code ?? summary.end_reason ?? 'No reason', failed ? 'error' : 'end_reason',
         'Why the call is over: who hung up, or what went wrong.', { tone: failed ? 'BAD' : 'PLAIN' }),
@@ -152,11 +154,13 @@ const careTypes: CallTimelineEventType[] = ['MUTED', 'UNMUTED', 'HELD', 'RESUMED
 const LOSS_BEGAN = 'Loss began';
 
 /** The number behind an unusual moment, in words, or null when it has none. */
-function valueText(type: CallTimelineEventType, value: number | null | undefined): string | null {
-  if (value === null || value === undefined) return null;
+function valueText(type: CallTimelineEventType, data: CallTimelineEventData | undefined): string | null {
+  const value = data?.percent ?? data?.worst_percent ?? data?.millis ?? data?.worst_millis;
+  if (value === undefined) return null;
+  const way = data?.direction === 'UPLINK' ? ' sending' : data?.direction === 'DOWNLINK' ? ' receiving' : '';
   switch (type) {
-    case 'HIGH_LOSS': return `${rounded(value)}%`;
-    case 'LOSS_NORMAL': return `worst ${rounded(value)}%`;
+    case 'HIGH_LOSS': return `${rounded(value)}%${way}`;
+    case 'LOSS_NORMAL': return `worst ${rounded(value)}%${way}`;
     case 'HIGH_DELAY': return `${rounded(value)} ms`;
     case 'DELAY_NORMAL': return `worst ${rounded(value)} ms`;
     case 'SLOW_CONNECT': return `${millisText(value)} after the answer`;
@@ -166,8 +170,8 @@ function valueText(type: CallTimelineEventType, value: number | null | undefined
 
 type Mark = { at: number | null; step: TimelineStep; type?: CallTimelineEventType };
 function step(at: string, title: string, detail: string | null = null, kind: StepKind = 'PLAIN'): TimelineStep { return { at, title, detail, kind, stretch: null, loss: 'PLAIN' }; }
-function sampleLoss(sample: { uplink_loss_percent: number | null; downlink_loss_percent: number | null }): number | null {
-  const both = [sample.uplink_loss_percent, sample.downlink_loss_percent].filter((value): value is number => value !== null);
+function sampleLoss(sample: { uplink_loss_percent?: number; downlink_loss_percent?: number }): number | null {
+  const both = [sample.uplink_loss_percent, sample.downlink_loss_percent].filter((value): value is number => typeof value === 'number');
   return both.length ? Math.max(...both) : null;
 }
 
@@ -185,9 +189,9 @@ export function timelineSteps(summary: CallSummaryJson): TimelineStep[] {
     let detail: string | null = null;
     if (ends) {
       const closed = events.slice(index + 1).find((later) => later.type === ends);
-      detail = [valueText(event.type, event.value), closed ? `for ${millisText(closed.at_millis - event.at_millis)}` : 'until the call ended'].filter(Boolean).join(' · ');
-    } else if (unusualTitles[event.type]) detail = valueText(event.type, event.value);
-    else if (event.type === 'AUDIO_ROUTE_CHANGED') detail = event.audio_route ? `to ${event.audio_route.toLowerCase()}` : null;
+      detail = [valueText(event.type, event.data), closed ? `for ${millisText(closed.at_millis - event.at_millis)}` : 'until the call ended'].filter(Boolean).join(' · ');
+    } else if (unusualTitles[event.type]) detail = valueText(event.type, event.data);
+    else if (event.type === 'AUDIO_ROUTE_CHANGED') detail = event.data?.audio_route ? `to ${event.data.audio_route.toLowerCase()}` : null;
     else if (event.type === 'RINGING') detail = summary.ring_millis === null ? null : `rang for ${millisText(summary.ring_millis)}`;
     const kind: StepKind = goodTypes.includes(event.type) ? 'GOOD' : badTypes.includes(event.type) ? 'BAD' : careTypes.includes(event.type) ? 'CARE' : 'PLAIN';
     // A type from a newer SDK than this app knows is shown by its name.

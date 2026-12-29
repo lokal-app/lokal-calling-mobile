@@ -115,6 +115,12 @@ internal class AutoConnect(
         return wanted.toSet()
     }
 
+    /**
+     * The providers the user is on: those the latest connect data lists, less those the app disconnected. One that
+     * dropped is still among them. Empty after a shutdown, and before any connect data.
+     */
+    fun session(): Set<CallingProvider> = if (stopped) emptySet() else wanted - leftAlone
+
     fun disconnected(provider: CallingProvider) {
         leftAlone += provider
         epoch++

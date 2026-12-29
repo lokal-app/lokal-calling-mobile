@@ -1,6 +1,8 @@
 package com.lokalapps.sdk.calling.reactnative
 
 import com.lokalapps.sdk.calling.CallStepHandler
+import com.lokalapps.sdk.calling.CallSummaryUpload
+import com.lokalapps.sdk.calling.CallSummaryUploader
 import com.lokalapps.sdk.calling.CallingCredentialProvider
 import com.lokalapps.sdk.calling.ConnectRequest
 import com.lokalapps.sdk.calling.ConnectRequestProvider
@@ -13,7 +15,7 @@ import com.lokalapps.sdk.core.reactnative.json.toBridgeMap
 import com.lokalapps.sdk.core.reactnative.json.toJsonObject
 
 /**
- * The SDK's connect request and credential providers and call step handler, answered by JS through Core's
+ * The SDK's connect request and credential providers, call step handler and call summary uploader, answered by JS through Core's
  * [JsQuestions]. The SDK may ask before JS runs: when a connection drops for good, for a call push, and for a call
  * accepted from its notification. Making the questions at app start ([CallingJsInitializer]) gives the SDK these
  * stand-ins; Core starts JS if needed and waits for its answer. Calling.ts answers the same keys.
@@ -50,6 +52,14 @@ internal object JsProviders {
         LokalCallingSdk.setCallStepHandler(if (available) stepStandIn else null)
     }
 
+    private val uploadStandIn = CallSummaryUploader { summaryJson -> summaryUpload(uploads.ask(mapOf("json" to summaryJson))) }
+
+    // Optional, as the step handler is. An app whose JS set an uploader keeps its summaries in a launch where JS
+    // hasn't run yet, as for a call that woke the app; they wait for JS to set it again.
+    private val uploads: JsQuestions = JsQuestions("calling.callSummaryUpload", optional = true) { available ->
+        LokalCallingSdk.setCallSummaryUploader(if (available) uploadStandIn else null)
+    }
+
     /** At app start: making this object makes its questions, which give the SDK its stand-ins. */
     fun start() = Unit
 }
@@ -68,4 +78,12 @@ internal fun stepAnswer(data: Map<String, Any?>?, kind: String): StepAnswer = wh
     "go" -> StepAnswer.GO
     "stop" -> StepAnswer.STOP
     else -> throw JsAnswerException("JS answered the $kind step with $answer, not 'go' or 'stop'.")
+}
+
+/** JS's answer to an upload: exactly "sent", "try_later" or "give_up". Anything else throws, which the SDK takes as try later. */
+internal fun summaryUpload(data: Map<String, Any?>?): CallSummaryUpload = when (val answer = data?.get("answer")) {
+    "sent" -> CallSummaryUpload.SENT
+    "try_later" -> CallSummaryUpload.TRY_LATER
+    "give_up" -> CallSummaryUpload.GIVE_UP
+    else -> throw JsAnswerException("JS answered a call summary upload with $answer, not 'sent', 'try_later' or 'give_up'.")
 }

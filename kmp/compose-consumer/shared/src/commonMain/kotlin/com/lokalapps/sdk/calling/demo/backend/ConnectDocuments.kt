@@ -51,6 +51,19 @@ internal fun withStepMode(document: JsonObject, mode: String): JsonObject {
 }
 
 /**
+ * The connect [document] with the backend's `call_summary_max_samples` in its settings. 0 is the SDK's default, so
+ * nothing is added then. A value the document already names is left as written, as for the step mode.
+ */
+internal fun withSummarySamples(document: JsonObject, max: Int): JsonObject {
+    if (max <= 0) return document
+    val written = document["settings"]
+    if (written != null && written !is JsonNull && written !is JsonObject) return document
+    val settings = written as? JsonObject ?: JsonObject(emptyMap())
+    if ("call_summary_max_samples" in settings) return document
+    return JsonObject(document + ("settings" to JsonObject(settings + ("call_summary_max_samples" to JsonPrimitive(max)))))
+}
+
+/**
  * The connect [document] with the `call_step_mode` it names changed to [mode]. A document that names none is
  * returned as it is: [withStepMode] adds the mode to that one when it is sent.
  */

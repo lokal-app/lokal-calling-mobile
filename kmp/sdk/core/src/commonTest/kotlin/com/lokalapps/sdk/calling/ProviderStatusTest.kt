@@ -1,5 +1,6 @@
 package com.lokalapps.sdk.calling
 
+import com.lokalapps.sdk.calling.internal.summaries.MemorySummaryFiles
 import com.lokalapps.sdk.calling.internal.runtime.*
 import com.lokalapps.sdk.calling.metadata.m_core.SdkInfo
 
@@ -28,7 +29,7 @@ class ProviderStatusTest {
     }
 
     @Test fun statusRechecksReadinessAndKeepsMetadataWithoutStartingCalls() = runTest {
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone())
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone())
         assertTrue(runtime.providerStatus().available.isEmpty())
         assertTrue(runtime.providerStatus().unavailable.isEmpty())
         val provider = FakeCallingProvider(backgroundScope).apply { ready = false }
@@ -48,7 +49,7 @@ class ProviderStatusTest {
     }
 
     @Test fun structurallyUnavailableProviderRejectsCallsWithTheSameReason() = runTest {
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone()); val events = collect(runtime)
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone()); val events = collect(runtime)
         val metadata = ProviderMetadata("module-1", mapOf("vendor" to "2"), mapOf("platform" to "unsupported-test-platform"))
         runtime.registerUnavailable(CallingProvider.AGORA, "unsupported_platform", "Unavailable on this platform.", metadata)
         val report = runtime.providerStatus()
@@ -62,7 +63,7 @@ class ProviderStatusTest {
     }
 
     @Test fun callTimeReadinessIsCheckedAgain() = runTest {
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone()); val provider = FakeCallingProvider(backgroundScope); val events = collect(runtime)
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone()); val provider = FakeCallingProvider(backgroundScope); val events = collect(runtime)
         runtime.register(provider)
         assertEquals(1, runtime.providerStatus().available.size)
         provider.ready = false
@@ -72,7 +73,7 @@ class ProviderStatusTest {
     }
 
     @Test fun throwingReadinessIsReportedWithoutLeakingTheException() = runTest {
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone()); val provider = FakeCallingProvider(backgroundScope).apply { readinessThrows = true }
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone()); val provider = FakeCallingProvider(backgroundScope).apply { readinessThrows = true }
         val events = collect(runtime)
         runtime.register(provider)
         val report = runtime.providerStatus()
@@ -84,7 +85,7 @@ class ProviderStatusTest {
     }
 
     @Test fun registeredHandlerTakesPrecedenceOverStructuralUnavailableEntry() = runTest {
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone()); val provider = FakeCallingProvider(backgroundScope)
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone()); val provider = FakeCallingProvider(backgroundScope)
         runtime.registerUnavailable(provider.provider, "unsupported_platform", "Unavailable", provider.metadata)
         runtime.register(provider)
         assertEquals(1, runtime.providerStatus().available.size)
@@ -92,7 +93,7 @@ class ProviderStatusTest {
     }
 
     @Test fun aSecondHandlerInstanceForTheSameProviderIsIgnored() = runTest {
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone())
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone())
         val first = FakeCallingProvider(backgroundScope); val second = FakeCallingProvider(backgroundScope)
         runtime.register(first); runtime.register(first); runtime.register(second); runCurrent()
         runtime.call(request()); runCurrent()
@@ -101,7 +102,7 @@ class ProviderStatusTest {
     }
 
     @Test fun statusJsonIncludesBuildMetadataReasonsAndStableProviderCodes() = runTest {
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone())
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone())
         runtime.register(FakeCallingProvider(backgroundScope).apply { ready = false })
         val report = runtime.providerStatus()
         val json = Json.parseToJsonElement(report.toJson()).jsonObject
@@ -118,7 +119,7 @@ class ProviderStatusTest {
     // configurableProviders: what this app includes, connected or not.
 
     @Test fun configurableProvidersListRegisteredProvidersWhetherConnectedOrNot() = runTest {
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone())
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone())
         assertTrue(runtime.configurableProviders().providers.isEmpty())
         val provider = FakeCallingProvider(backgroundScope, connected = false)
         runtime.register(provider)
@@ -130,13 +131,13 @@ class ProviderStatusTest {
     }
 
     @Test fun aModuleOnAnUnsupportedPlatformIsNotConfigurable() = runTest {
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone())
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone())
         runtime.registerUnavailable(CallingProvider.AGORA, "unsupported_platform", "Unavailable on this platform.", ProviderMetadata("1", mapOf("vendor" to "2")))
         assertTrue(runtime.configurableProviders().providers.isEmpty())
     }
 
     @Test fun configurableProvidersJsonUsesProviderCodesAndSnakeCase() = runTest {
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone())
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone())
         runtime.register(FakeCallingProvider(backgroundScope))
         val json = Json.parseToJsonElement(runtime.configurableProviders().toJson()).jsonObject
         assertEquals(SdkInfo.version, json.getValue("calling_sdk_version").jsonPrimitive.content)

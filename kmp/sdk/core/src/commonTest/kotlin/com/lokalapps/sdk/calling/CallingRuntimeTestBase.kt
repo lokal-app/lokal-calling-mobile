@@ -1,5 +1,6 @@
 package com.lokalapps.sdk.calling
 
+import com.lokalapps.sdk.calling.internal.summaries.MemorySummaryFiles
 import com.lokalapps.sdk.calling.internal.audio.*
 import com.lokalapps.sdk.calling.internal.phonecalls.*
 import com.lokalapps.sdk.calling.internal.runtime.*
@@ -51,8 +52,8 @@ abstract class CallingRuntimeTestBase {
         val phone = FakePhoneCalls()
         val audioLog = RecordingAudioLog()
         val elapsed = { testScheduler.currentTime }
-        val runtime = if (wallClock) CallingRuntime(backgroundScope, microphone, phone, audioLog, backgroundAudio = { audio }, wallMillis = { wallStart + elapsed() }, elapsedMillis = elapsed)
-            else CallingRuntime(backgroundScope, microphone, phone, audioLog, backgroundAudio = { audio }, elapsedMillis = elapsed)
+        val runtime = if (wallClock) CallingRuntime(backgroundScope, MemorySummaryFiles(), microphone, phone, audioLog, backgroundAudio = { audio }, wallMillis = { wallStart + elapsed() }, elapsedMillis = elapsed)
+            else CallingRuntime(backgroundScope, MemorySummaryFiles(), microphone, phone, audioLog, backgroundAudio = { audio }, elapsedMillis = elapsed)
         val provider = FakeCallingProvider(backgroundScope)
         val events = mutableListOf<CallingEvent>()
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { runtime.events.collect { events += it } }

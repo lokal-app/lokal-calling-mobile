@@ -254,6 +254,134 @@ class CallSummaryTest : CallingRuntimeTestBase() {
         assertTrue(summary.connected)
     }
 
+    @Test fun aSummaryNamesThisPhonesUserAsTheProviderKnowsThem() = runTest {
+        val s = setup(); val heard = summaries(s)
+        s.provider.userId = "1001"
+        val call = s.runtime.call(request("mine")); runCurrent()
+        // A logout ends the call, and the provider has no user left when the summary is made.
+        s.provider.userId = null
+        call.hangup(); runCurrent()
+        assertEquals("1001", heard.single().userId)
+        assertEquals(JsonPrimitive("1001"), Json.parseToJsonElement(heard.single().toJson()).jsonObject["user_id"])
+    }
+
+    @Test fun aCallThatBeganBeforeTheLoginTakesTheUserAtItsEnd() = runTest {
+        val s = setup(); val heard = summaries(s)
+        val call = s.runtime.call(request("late")); runCurrent()
+        s.provider.userId = "1002"
+        call.hangup(); runCurrent()
+        assertEquals("1002", heard.single().userId)
+    }
+
+    /** A call with samples, ended, with [samples] as the backend's `call_summary_max_samples`. Returns what was heard and what was uploaded. */
+    private suspend fun TestScope.sampledCall(samples: Int?): Pair<CallSummary, JsonObject> {
+        val s = setup(); val heard = summaries(s)
+        val settings = if (samples == null) CallingSettings() else CallingSettings(callSummaryMaxSamples = samples)
+        s.runtime.connectWith(ConnectRequest(listOf(ProviderConnect(CallingProvider.AGORA, buildJsonObject { put("user_id", "1001") })), settings)); runCurrent()
+        val uploaded = mutableListOf<String>()
+        s.runtime.setCallSummaryUploader { uploaded += it; CallSummaryUpload.SENT }; runCurrent()
+        val call = s.runtime.call(request("sampled")); runCurrent()
+        s.provider.last().move(CallPhase.IN_CALL); runCurrent()
+        advanceTimeBy(2_000)
+        s.provider.last().liveQuality.value = CallQuality(bytesSent = 5_000, networkQuality = NetworkQuality.GOOD); runCurrent()
+        call.hangup(); runCurrent()
+        return heard.single() to Json.parseToJsonElement(uploaded.single()).jsonObject
+    }
+
+    @Test fun theUploadedSummaryLeavesItsSamplesOutUnlessTheBackendAsksForThem() = runTest {
+        val (heard, uploaded) = sampledCall(samples = null)
+        // The app's own listener gets them all.
+        assertEquals(1, heard.timeline.samples.size)
+        assertTrue(heard.timeline.samplesIncluded)
+        val timeline = uploaded.getValue("timeline").jsonObject
+        assertTrue(timeline.getValue("samples").jsonArray.isEmpty())
+        assertEquals(JsonPrimitive(false), timeline["samples_included"])
+        // The events stay: they are small, and hold the unusual moments.
+        assertTrue(timeline.getValue("events").jsonArray.isNotEmpty())
+    }
+
+    @Test fun theUploadedSummaryHasItsSamplesWhenTheBackendAsksForThem() = runTest {
+        val (heard, uploaded) = sampledCall(samples = 720)
+        val timeline = uploaded.getValue("timeline").jsonObject
+        assertEquals(1, timeline.getValue("samples").jsonArray.size)
+        assertEquals(JsonPrimitive(true), timeline["samples_included"])
+        assertEquals(heard.toJson(), uploaded.toString())
+    }
+
+    @Test fun aFinishedCallsSummaryGoesToTheAppsUploaderAsItsJson() = runTest {
+        val s = setup(); val heard = summaries(s)
+        val uploaded = mutableListOf<String>()
+        s.runtime.setCallSummaryUploader { uploaded += it; CallSummaryUpload.SENT }; runCurrent()
+        val call = s.runtime.call(request("sent")); runCurrent()
+        // No upload starts while the call is in progress.
+        assertTrue(uploaded.isEmpty())
+        call.hangup(); runCurrent()
+        // The call never connected, so it has no samples to leave out: only the flag differs.
+        val sent = Json.parseToJsonElement(uploaded.single()).jsonObject
+        assertEquals(heard.single().callId, sent.getValue("call_id").jsonPrimitive.content)
+        assertEquals(JsonPrimitive(false), sent.getValue("timeline").jsonObject["samples_included"])
+    }
+
+    @Test fun aSummaryThatDidNotGetThroughIsSentAfterTheNextCall() = runTest {
+        val s = setup()
+        val uploaded = mutableListOf<String>()
+        var answer = CallSummaryUpload.TRY_LATER
+        s.runtime.setCallSummaryUploader { uploaded += Json.parseToJsonElement(it).jsonObject.getValue("call_id").jsonPrimitive.content; answer }; runCurrent()
+        s.runtime.call(request("first")).hangup(); runCurrent()
+        assertEquals(listOf("first"), uploaded)
+        answer = CallSummaryUpload.SENT
+        advanceTimeBy(1_000)
+        s.runtime.call(request("second")).hangup(); runCurrent()
+        assertEquals(listOf("first", "first", "second"), uploaded)
+    }
+
+    @Test fun disconnectingTheOnlyProviderGivesWhatWaitsALastTryAndRemovesIt() = runTest {
+        val s = setup()
+        s.connectAgain(); runCurrent()
+        val uploaded = mutableListOf<String>()
+        s.runtime.setCallSummaryUploader { uploaded += it; CallSummaryUpload.TRY_LATER }; runCurrent()
+        s.runtime.call(request("left")).hangup(); runCurrent()
+        assertEquals(1, uploaded.size)
+        s.runtime.disconnect(CallingProvider.AGORA); runCurrent()
+        assertEquals(2, uploaded.size)
+        // Removed at the logout: the next call's run finds only its own summary.
+        s.connectAgain(); runCurrent()
+        assertEquals(2, uploaded.size)
+    }
+
+    @Test fun disconnectingTheOnlyProviderAfterItsConnectionDroppedIsStillALogout() = runTest {
+        val s = setup()
+        s.connectAgain(); runCurrent()
+        val uploaded = mutableListOf<String>()
+        s.runtime.setCallSummaryUploader { uploaded += it; CallSummaryUpload.TRY_LATER }; runCurrent()
+        s.runtime.call(request("left")).hangup(); runCurrent()
+        s.provider.drop(CallingError(CallingErrorCode.PROVIDER_FAILURE, "the connection dropped")); runCurrent()
+        val before = uploaded.size
+        s.runtime.disconnect(CallingProvider.AGORA); runCurrent()
+        assertEquals(before + 1, uploaded.size)
+        s.connectAgain(); runCurrent()
+        assertEquals(before + 1, uploaded.size)
+    }
+
+    @Test fun disconnectingOneOfTwoProvidersLeavesTheStoredSummaries() = runTest {
+        val s = setup()
+        val stream = FakeCallingProvider(backgroundScope, provider = CallingProvider.STREAM)
+        s.runtime.register(stream)
+        s.runtime.connectWith(ConnectRequest(listOf(
+            ProviderConnect(CallingProvider.AGORA, buildJsonObject { put("user_id", "1001") }),
+            ProviderConnect(CallingProvider.STREAM, buildJsonObject { put("user_id", "user-1") }),
+        ))); runCurrent()
+        val uploaded = mutableListOf<String>()
+        s.runtime.setCallSummaryUploader { uploaded += it; CallSummaryUpload.TRY_LATER }; runCurrent()
+        s.runtime.call(request("kept")).hangup(); runCurrent()
+        assertEquals(1, uploaded.size)
+        s.runtime.disconnect(CallingProvider.STREAM); runCurrent()
+        assertEquals(1, uploaded.size)
+        // Still stored: the next connect starts a run that tries it again.
+        s.connectAgain(); runCurrent()
+        assertEquals(2, uploaded.size)
+    }
+
     @Test fun aSummaryAsJsonHasEveryFieldAndNullForWhatWasNotMeasured() = runTest {
         val s = setup(); val heard = summaries(s)
         val call = s.runtime.call(request("json")); runCurrent()
@@ -267,13 +395,14 @@ class CallSummaryTest : CallingRuntimeTestBase() {
         call.hangup(); runCurrent()
         val json = Json.parseToJsonElement(heard.single().toJson()).jsonObject
         assertEquals(setOf(
-            "call_id", "provider", "direction", "connected", "duration_seconds", "time_to_ring_millis", "time_to_connect_millis",
+            "schema_version", "sdk_version", "platform", "call_id", "provider", "user_id", "direction", "connected", "duration_seconds", "time_to_ring_millis", "time_to_connect_millis",
             "ring_millis", "end_reason", "ended_in", "error", "reconnect_count", "reconnect_millis", "longest_reconnect_millis",
             "mute_count", "muted_millis", "hold_count", "held_millis", "audio_route", "audio_route_changes", "from_push",
             "started_at_epoch_millis", "ended_at_epoch_millis", "quality", "provider_stats", "timeline",
         ), json.keys)
         assertEquals(JsonPrimitive("json"), json["call_id"])
         assertEquals(JsonPrimitive("agora"), json["provider"])
+        assertEquals(JsonNull, json["user_id"])
         assertEquals(JsonPrimitive("OUTGOING"), json["direction"])
         assertEquals(JsonPrimitive(7), json["duration_seconds"])
         assertEquals(JsonPrimitive("LOCAL_HANGUP"), json["end_reason"])
@@ -283,18 +412,22 @@ class CallSummaryTest : CallingRuntimeTestBase() {
         assertEquals(setOf(
             "local_talk_millis", "remote_talk_millis", "remote_audio_received", "uplink_loss_percent", "downlink_loss_percent",
             "round_trip_millis", "send_kbps", "receive_kbps", "bytes_sent", "bytes_received", "worst_network_quality",
-            "network_quality", "local_speaking", "remote_speaking", "notes",
+            "network_quality", "notes",
         ), quality.keys)
+        // Who is speaking now is only in the live quality's JSON.
+        assertTrue(Json.parseToJsonElement(CallQuality().toJson()).jsonObject.keys.containsAll(setOf("local_speaking", "remote_speaking")))
         assertEquals(buildJsonObject { put("average", 1.5); put("worst", 3.0); put("latest", 2.0) }, quality["uplink_loss_percent"])
         assertEquals(JsonNull, quality["downlink_loss_percent"])
         // JSON has no "not a number".
         assertEquals(JsonNull, quality["send_kbps"])
         assertEquals("[\"REMOTE_TALK_BY_VOLUME\",\"SPEECH_BY_SERVER\"]", quality.getValue("notes").toString())
         val timeline = json.getValue("timeline").jsonObject
-        assertEquals(setOf("events", "samples", "sample_interval_millis"), timeline.keys)
+        assertEquals(setOf("events", "samples", "sample_interval_millis", "samples_included"), timeline.keys)
+        assertEquals(JsonPrimitive(true), timeline["samples_included"])
         assertEquals(listOf("RINGING", "CONNECTED"), timeline.getValue("events").jsonArray.map { it.jsonObject.getValue("type").jsonPrimitive.content })
-        // The quality's own JSON is the same object.
-        assertEquals(quality, Json.parseToJsonElement(assertNotNull(heard.single().quality).toJson()))
+        // A quality's own JSON is the same, with who is speaking now added.
+        val own = Json.parseToJsonElement(assertNotNull(heard.single().quality).toJson()).jsonObject
+        assertEquals(quality, JsonObject(own - setOf("local_speaking", "remote_speaking")))
     }
 
     @Test fun theSummaryComesOnceAfterTheCallsLastEvent() = runTest {
@@ -429,6 +562,34 @@ class CallSummaryTest : CallingRuntimeTestBase() {
                 Triple(CallTimelineEventType.NETWORK_RECOVERED, 8_000L, null),
             ),
             unusual.map { Triple(it.type, it.atMillis, it.value) },
+        )
+        // The loss was in what this phone received. Only the two loss marks say a direction.
+        assertEquals(listOf(CallLossDirection.DOWNLINK, null, null, CallLossDirection.DOWNLINK, null, null), unusual.map { it.direction })
+        val events = Json.parseToJsonElement(heard.single().toJson()).jsonObject.getValue("timeline").jsonObject.getValue("events").jsonArray
+        // In the JSON an event's own values are in its data, under keys that name their unit. A mark with none has no data.
+        assertEquals(
+            listOf(
+                """{"at_millis":2000,"type":"HIGH_LOSS","data":{"percent":12.0,"direction":"DOWNLINK"}}""",
+                """{"at_millis":2000,"type":"HIGH_DELAY","data":{"millis":450.0}}""",
+                """{"at_millis":2000,"type":"POOR_NETWORK"}""",
+                """{"at_millis":8000,"type":"LOSS_NORMAL","data":{"worst_percent":30.0,"direction":"DOWNLINK"}}""",
+                """{"at_millis":8000,"type":"DELAY_NORMAL","data":{"worst_millis":450.0}}""",
+                """{"at_millis":8000,"type":"NETWORK_RECOVERED"}""",
+            ),
+            events.map { it.toString() }.filter { "RINGING" !in it && "CONNECTED" !in it },
+        )
+    }
+
+    @Test fun aLossMarkSaysWhichWayTheWorstLossWas() {
+        val recorder = TimelineRecorder(startedAt = 0)
+        fun report(up: Double, down: Double) = CallQuality(uplinkLossPercent = CallMeasure(up, up, up), downlinkLossPercent = CallMeasure(down, down, down))
+        recorder.sample(report(up = 12.0, down = 3.0), now = 2_000)
+        // The other way turns worse within the same stretch: its end names that way.
+        recorder.sample(report(up = 8.0, down = 40.0), now = 4_000)
+        recorder.sample(report(up = 0.0, down = 0.0), now = 6_000)
+        assertEquals(
+            listOf(Triple(CallTimelineEventType.HIGH_LOSS, 12.0, CallLossDirection.UPLINK), Triple(CallTimelineEventType.LOSS_NORMAL, 40.0, CallLossDirection.DOWNLINK)),
+            recorder.timeline().events.map { Triple(it.type, it.value, it.direction) },
         )
     }
 

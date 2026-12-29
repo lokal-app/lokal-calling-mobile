@@ -1,5 +1,6 @@
 package com.lokalapps.sdk.calling
 
+import com.lokalapps.sdk.calling.internal.summaries.MemorySummaryFiles
 import com.lokalapps.sdk.calling.internal.runtime.*
 
 import com.lokalapps.sdk.calling.testkit.FakeCallingProvider
@@ -20,7 +21,7 @@ class ConnectionTest {
     private fun connectAgora() = ConnectRequest(listOf(ProviderConnect(CallingProvider.AGORA, loginData)))
 
     @Test fun registeredProviderIsListedAsDisconnectedBeforeConnect() = runTest {
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone())
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone())
         assertTrue(runtime.connections.value.isEmpty())
         runtime.register(FakeCallingProvider(backgroundScope, connected = false))
         assertEquals(mapOf(CallingProvider.AGORA to ProviderConnection()), runtime.connections.value)
@@ -28,7 +29,7 @@ class ConnectionTest {
 
     private fun applied(outcome: ProviderOutcome) = ConnectResult.Applied(mapOf(CallingProvider.AGORA to outcome))
     private fun TestScope.connected(): Pair<CallingRuntime, FakeCallingProvider> {
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone()); val provider = FakeCallingProvider(backgroundScope, connected = false)
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone()); val provider = FakeCallingProvider(backgroundScope, connected = false)
         runtime.register(provider)
         return runtime to provider
     }
@@ -41,7 +42,7 @@ class ConnectionTest {
     }
 
     @Test fun aConnectWhileEveryListedProviderIsConnectedSkipsTheBackendUnlessForced() = runTest {
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone()); val provider = FakeCallingProvider(backgroundScope, connected = false)
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone()); val provider = FakeCallingProvider(backgroundScope, connected = false)
         runtime.register(provider)
         var asked = 0
         runtime.setConnectRequestProvider { asked++; connectAgora() }
@@ -57,7 +58,7 @@ class ConnectionTest {
     }
 
     @Test fun aConnectAsksTheBackendWhenAListedProviderIsNotConnected() = runTest {
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone()); val provider = FakeCallingProvider(backgroundScope, connected = false)
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone()); val provider = FakeCallingProvider(backgroundScope, connected = false)
         runtime.register(provider)
         var asked = 0
         runtime.setConnectRequestProvider { asked++; connectAgora() }
@@ -142,7 +143,7 @@ class ConnectionTest {
     }
 
     @Test fun unregisteredProviderGetsItsOwnFailure() = runTest {
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone())
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone())
         val outcome = assertIs<ConnectResult.Applied>(runtime.connectWith(connectAgora())).providers.getValue(CallingProvider.AGORA)
         assertEquals(CallingErrorCode.UNSUPPORTED_PROVIDER, assertIs<ProviderOutcome.Failed>(outcome).error.code)
     }
@@ -259,7 +260,7 @@ class ConnectionTest {
     private fun nextId() = "call-${++ids}"
 
     @Test fun disconnectIsReflectedInStatus() = runTest {
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone()); val provider = FakeCallingProvider(backgroundScope, connected = false)
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone()); val provider = FakeCallingProvider(backgroundScope, connected = false)
         runtime.register(provider)
         runtime.connectWith(connectAgora())
         runtime.disconnect(CallingProvider.AGORA); runCurrent()
@@ -267,7 +268,7 @@ class ConnectionTest {
     }
 
     @Test fun providerCredentialRequestsReachTheHostWithTheProviderNameAndReturnItsAnswer() = runTest {
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone()); val provider = FakeCallingProvider(backgroundScope, connected = false)
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone()); val provider = FakeCallingProvider(backgroundScope, connected = false)
         runtime.register(provider)
         runtime.connectWith(connectAgora())
         val asked = buildJsonObject { put("scope", "media"); put("channel_name", "c-42") }
@@ -284,7 +285,7 @@ class ConnectionTest {
     }
 
     @Test fun missingOrFailingCredentialProviderGivesTheProviderNull() = runTest {
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone()); val provider = FakeCallingProvider(backgroundScope, connected = false)
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone()); val provider = FakeCallingProvider(backgroundScope, connected = false)
         runtime.register(provider)
         runtime.connectWith(connectAgora())
         val asked = buildJsonObject { put("scope", "signaling") }

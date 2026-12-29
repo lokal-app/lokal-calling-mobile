@@ -237,4 +237,13 @@ class AudioStatsCollectorTest {
         stats.add(AudioStats.NetworkType(2))
         assertEquals(0, assertNotNull(assertNotNull(stats.finish()).providerStats).getValue("network_changes").jsonPrimitive.int)
     }
+
+    @Test fun aDelayAgoraCouldNotMeasureIsLeftOut() {
+        val stats = AudioStatsCollector()
+        stats.add(channel(delay = 40)); stats.add(channel(delay = 65_535)); stats.add(channel(delay = 60))
+        stats.add(AudioStats.Channel(0, 0, 0, 0, 0, 0, 0, gatewayRoundTripMillis = 65_535))
+        val result = assertNotNull(stats.finish())
+        assertEquals(CallMeasure(50.0, 60.0, 60.0), result.quality.roundTripMillis)
+        assertFalse(result.providerStats?.containsKey("gateway_round_trip_millis") ?: false)
+    }
 }

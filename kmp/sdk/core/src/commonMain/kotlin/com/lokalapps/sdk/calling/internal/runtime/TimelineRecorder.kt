@@ -1,6 +1,7 @@
 package com.lokalapps.sdk.calling.internal.runtime
 
 import com.lokalapps.sdk.calling.AudioRoute
+import com.lokalapps.sdk.calling.CallLossDirection
 import com.lokalapps.sdk.calling.CallQuality
 import com.lokalapps.sdk.calling.CallSample
 import com.lokalapps.sdk.calling.CallTimeline
@@ -30,6 +31,8 @@ internal class TimelineRecorder(private val startedAt: Long) {
     private var unusual = 0
     /** The worst loss of the high stretch going on, or null outside one. The same for the delay. */
     private var highLoss: Double? = null
+    /** Which way the worst loss of the stretch was. */
+    private var highLossDirection: CallLossDirection? = null
     private var highDelay: Double? = null
     private var poor = false
     private var silent = false
@@ -49,10 +52,10 @@ internal class TimelineRecorder(private val startedAt: Long) {
     }
 
     /** An unusual moment. They have their own limit, so a call whose network flaps still has room for its other events. */
-    fun unusual(type: CallTimelineEventType, now: Long, value: Double? = null) {
+    fun unusual(type: CallTimelineEventType, now: Long, value: Double? = null, direction: CallLossDirection? = null) {
         if (unusual >= MAX_UNUSUAL || events.size >= MAX_EVENTS) return
         unusual++
-        events += CallTimelineEvent(now - startedAt, type, value = value)
+        events += CallTimelineEvent(now - startedAt, type, value = value, direction = direction)
     }
 
     /**
@@ -60,12 +63,22 @@ internal class TimelineRecorder(private val startedAt: Long) {
      * that wavers around one level gives one pair of events, not many.
      */
     private fun watch(quality: CallQuality, receiveKbps: Double?, now: Long) {
-        val loss = listOfNotNull(quality.uplinkLossPercent?.latest, quality.downlinkLossPercent?.latest).maxOrNull()
+        val up = quality.uplinkLossPercent?.latest
+        val down = quality.downlinkLossPercent?.latest
+        val loss = listOfNotNull(up, down).maxOrNull()
+        // The way of the larger loss. With the same loss both ways, it says the sending side.
+        val way = if (up != null && up >= (down ?: up)) CallLossDirection.UPLINK else CallLossDirection.DOWNLINK
         val lossBefore = highLoss
         if (loss != null) when {
-            lossBefore == null && loss >= HIGH_LOSS_PERCENT -> { highLoss = loss; unusual(CallTimelineEventType.HIGH_LOSS, now, loss) }
-            lossBefore != null && loss < NORMAL_LOSS_PERCENT -> { highLoss = null; unusual(CallTimelineEventType.LOSS_NORMAL, now, lossBefore) }
-            lossBefore != null -> highLoss = maxOf(lossBefore, loss)
+            lossBefore == null && loss >= HIGH_LOSS_PERCENT -> {
+                highLoss = loss; highLossDirection = way
+                unusual(CallTimelineEventType.HIGH_LOSS, now, loss, way)
+            }
+            lossBefore != null && loss < NORMAL_LOSS_PERCENT -> {
+                unusual(CallTimelineEventType.LOSS_NORMAL, now, lossBefore, highLossDirection)
+                highLoss = null; highLossDirection = null
+            }
+            lossBefore != null && loss > lossBefore -> { highLoss = loss; highLossDirection = way }
         }
         val delay = quality.roundTripMillis?.latest
         val delayBefore = highDelay

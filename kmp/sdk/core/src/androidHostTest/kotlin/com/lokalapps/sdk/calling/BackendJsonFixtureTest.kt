@@ -50,6 +50,7 @@ class BackendJsonFixtureTest {
                 incomingCallRingTimeoutMillis = 45_000, callReconnectTimeoutMillis = 25_000, disconnectDetectionTimeoutMillis = 8_000,
                 providerConnectionTimeoutMillis = 12_000, callMediaConnectionTimeoutMillis = 18_000, credentialRequestTimeoutMillis = 9_000,
                 callStepTimeoutMillis = 7_000, callStepMode = CallStepMode.SEQUENTIAL,
+                callSummaryMaxSamples = 120,
             ),
             request.settings,
         )

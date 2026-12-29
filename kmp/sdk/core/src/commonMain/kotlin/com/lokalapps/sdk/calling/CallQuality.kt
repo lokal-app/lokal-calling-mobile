@@ -47,7 +47,10 @@ public data class CallQuality(
     /** How some of these numbers were measured, where that changes how to read them. Empty when nothing needs saying. */
     val notes: Set<CallQualityNote> = emptySet(),
 ) {
-    /** The quality as JSON text, with snake_case keys, as it is inside [CallSummary.toJson]. */
+    /**
+     * The quality as JSON text, with snake_case keys, as it is inside [CallSummary.toJson]. A summary's quality
+     * leaves out `local_speaking` and `remote_speaking`, which say who is speaking now.
+     */
     public fun toJson(): String = json().toString()
 }
 

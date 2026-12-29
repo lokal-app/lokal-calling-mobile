@@ -45,6 +45,8 @@ internal class DemoSession {
     val badTokens = MutableStateFlow<Set<String>>(emptySet())
     /** The backend's `call_step_mode`, which the connect data carries from the next connect. */
     val stepMode = MutableStateFlow(com.lokalapps.sdk.calling.CallStepMode.PARALLEL)
+    /** The backend's `call_summary_max_samples`, which the connect data carries from the next connect. */
+    val summarySamples = MutableStateFlow(0)
     /** [document] with a refused token for each provider set to get one. */
     fun spoiled(document: JsonObject): JsonObject =
         DemoProviders.all.filter { it.id in badTokens.value }.fold(document) { spoiled, each -> withBadTokensFor(spoiled, each.provider.code, each.invalidTokenAnswer) }
@@ -97,7 +99,7 @@ internal class DemoSession {
             val fresh = issueFor(other, config) {} ?: return@mapNotNull null
             buildJsonObject { put("provider", other.provider.code); put("provider_data", other.connectData(fresh)) }
         }
-        return withStepMode(spoiled(withProviders(document, added)), stepMode.value.code)
+        return withSummarySamples(withStepMode(spoiled(withProviders(document, added)), stepMode.value.code), summarySamples.value)
     }
 
     /** New credentials for [user] on [other], a provider that isn't the selected one. Null if its backend failed; [onFailure] gets why. */

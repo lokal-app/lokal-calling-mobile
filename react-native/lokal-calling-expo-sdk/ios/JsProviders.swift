@@ -3,7 +3,7 @@ import Foundation
 import LokalReactNativeCore
 import LokalSdkKmp
 
-/// The SDK's connect request and credential providers and call step handler, answered by JS through Core's
+/// The SDK's connect request and credential providers, call step handler and call summary uploader, answered by JS through Core's
 /// `JsQuestions`. The SDK may ask before JS runs: when a connection drops for good, later for a call push, and for a
 /// call accepted from CallKit. Making the questions at launch (`LokalCallingAppDelegateSubscriber`) gives the SDK these
 /// stand-ins; Core waits for JS's answer. Calling.ts answers the same keys.
@@ -13,6 +13,7 @@ final class JsProviders: @unchecked Sendable {
   let connectRequests: JsQuestions
   let credentials: JsQuestions
   let steps: JsQuestions
+  let uploads: JsQuestions
 
   // Until JS answers, and while it may, the SDK asks the stand-ins. When JS removes its function, the SDK has no
   // provider, as on Kotlin.
@@ -20,6 +21,7 @@ final class JsProviders: @unchecked Sendable {
     let connectRequestStandIn = ConnectRequestStandIn()
     let credentialStandIn = CredentialStandIn()
     let stepStandIn = StepStandIn()
+    let uploadStandIn = UploadStandIn()
     connectRequests = JsQuestions(key: "calling.connectRequest") { available in
       LokalCallingSdk.shared.setConnectRequestProvider(provider: available ? connectRequestStandIn : nil)
     }
@@ -31,6 +33,11 @@ final class JsProviders: @unchecked Sendable {
     // function that never comes.
     steps = JsQuestions(key: "calling.callStep", optional: true) { available in
       LokalCallingSdk.shared.setCallStepHandler(handler: available ? stepStandIn : nil)
+    }
+    // Optional, as the step handler is. An app whose JS set an uploader keeps its summaries in a launch where JS
+    // hasn't run yet, as for a call that woke the app; they wait for JS to set it again.
+    uploads = JsQuestions(key: "calling.callSummaryUpload", optional: true) { available in
+      LokalCallingSdk.shared.setCallSummaryUploader(uploader: available ? uploadStandIn : nil)
     }
   }
 
@@ -93,6 +100,25 @@ final class StepStandIn: NSObject, CallStepHandler {
         case "stop": completionHandler(.stop, nil)
         case let other:
           throw JsAnswerError(message: "JS answered the \(step.kind.name) step with \(other ?? "nothing"), not 'go' or 'stop'.")
+        }
+      } catch {
+        completionHandler(nil, error)
+      }
+    }
+  }
+}
+
+final class UploadStandIn: NSObject, CallSummaryUploader {
+  func __upload(summaryJson: String, completionHandler: @escaping @Sendable (CallSummaryUpload?, (any Error)?) -> Void) {
+    JsProviders.shared.uploads.ask(payload: ["json": summaryJson]) { answer in
+      do {
+        switch try answer.get()?["answer"] as? String {
+        case "sent": completionHandler(.sent, nil)
+        case "try_later": completionHandler(.tryLater, nil)
+        case "give_up": completionHandler(.giveUp, nil)
+        case let other:
+          // The SDK takes a throw as try later.
+          throw JsAnswerError(message: "JS answered a call summary upload with \(other ?? "nothing"), not 'sent', 'try_later' or 'give_up'.")
         }
       } catch {
         completionHandler(nil, error)

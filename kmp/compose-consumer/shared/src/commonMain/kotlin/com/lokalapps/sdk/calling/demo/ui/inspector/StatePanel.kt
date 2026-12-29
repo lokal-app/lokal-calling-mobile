@@ -88,7 +88,7 @@ internal fun StatePanel(controller: CallController, bottomInset: Dp, modifier: M
         caller = caller,
         bottomInset = bottomInset,
         modifier = modifier,
-        extra = { CallOptionsCard(controller); AcceptCheckCard(controller, onReconnect = controller::reconnect) },
+        extra = { CallOptionsCard(controller); AcceptCheckCard(controller, onReconnect = controller::reconnect); SummaryUploadCard(controller) },
     )
 }
 

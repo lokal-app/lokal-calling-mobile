@@ -1,5 +1,6 @@
 package com.lokalapps.sdk.calling
 
+import com.lokalapps.sdk.calling.internal.summaries.MemorySummaryFiles
 import com.lokalapps.sdk.calling.internal.phonecalls.PhoneCalls
 import com.lokalapps.sdk.calling.internal.ringing.IncomingCallAlerts
 import com.lokalapps.sdk.calling.internal.runtime.*
@@ -29,7 +30,7 @@ class CallPushTest {
     )
 
     private fun TestScope.setup(): Pair<CallingRuntime, FakeCallingProvider> {
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone(), wallMillis = { now })
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone(), wallMillis = { now })
         val provider = FakeCallingProvider(backgroundScope)
         runtime.register(provider)
         return runtime to provider
@@ -158,7 +159,7 @@ class CallPushTest {
 
     @Test fun anUnreadablePushStillReachesThePlatform() = runTest {
         val alerts = PushAlerts()
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone(), incomingAlerts = { alerts }, wallMillis = { now })
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone(), incomingAlerts = { alerts }, wallMillis = { now })
         // No runCurrent: iOS must show a call for a VoIP push, even one it can't read, before handlePush returns.
         assertTrue(runtime.handlePush(mapOf(CallPush.DATA_KEY to "not json")))
         assertTrue(runtime.handlePush(mapOf(CallPush.DATA_KEY to ring.toJson().replace("\"version\":1", "\"version\":2"))))
@@ -177,7 +178,7 @@ class CallPushTest {
 
     @Test fun thePlatformHearsOfAPushBeforeHandlePushReturns() = runTest {
         val alerts = PushAlerts()
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone(), incomingAlerts = { alerts }, wallMillis = { now })
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone(), incomingAlerts = { alerts }, wallMillis = { now })
         runtime.register(FakeCallingProvider(backgroundScope))
         // No runCurrent: iOS must show a VoIP push's call before the app's push callback returns.
         runtime.handlePush(ring.toData())
@@ -207,7 +208,7 @@ class CallPushTest {
     /** A runtime that hears what the platform hears, with a disconnected provider unless [registered] is false. */
     private fun TestScope.heard(registered: Boolean = true, connectData: String? = null): Pair<CallingRuntime, PushAlerts> {
         val alerts = PushAlerts()
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone(), incomingAlerts = { alerts }, wallMillis = { now })
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone(), incomingAlerts = { alerts }, wallMillis = { now })
         if (registered) runtime.register(FakeCallingProvider(backgroundScope, connected = false))
         if (connectData != null) runtime.setConnectRequestProvider { ConnectRequest.fromJson(connectData) }
         return runtime to alerts
@@ -215,7 +216,7 @@ class CallPushTest {
 
     @Test fun aPushedCallItsProviderSaysIsOverEndsOnThePlatform() = runTest {
         val alerts = PushAlerts()
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone(), incomingAlerts = { alerts }, wallMillis = { now })
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone(), incomingAlerts = { alerts }, wallMillis = { now })
         val provider = FakeCallingProvider(backgroundScope).also { runtime.register(it) }
         runtime.handlePush(ring.toData()); runCurrent()
         provider.pushedCallIsOver("call-1"); runCurrent()
@@ -224,7 +225,7 @@ class CallPushTest {
 
     @Test fun aCallWithNoPushThatItsProviderSaysIsOverChangesNothing() = runTest {
         val alerts = PushAlerts()
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone(), incomingAlerts = { alerts }, wallMillis = { now })
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone(), incomingAlerts = { alerts }, wallMillis = { now })
         val provider = FakeCallingProvider(backgroundScope).also { runtime.register(it) }
         provider.pushedCallIsOver("call-9"); runCurrent()
         assertEquals(emptyList(), alerts.heard)
@@ -253,7 +254,7 @@ class CallPushTest {
 
     @Test fun aRingPushForACallThatAlreadyEndedHereEndsOnThePlatform() = runTest {
         val alerts = PushAlerts()
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone(), incomingAlerts = { alerts }, wallMillis = { now })
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone(), incomingAlerts = { alerts }, wallMillis = { now })
         val provider = FakeCallingProvider(backgroundScope)
         runtime.register(provider); runCurrent()
         // The user declined, and the backend's ring push arrives a moment later.
@@ -271,7 +272,7 @@ class CallPushTest {
 
     @Test fun aRingPushForACallAlreadyAnsweredEndsOnThePlatformAndLeavesTheCallAlone() = runTest {
         val alerts = PushAlerts()
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone(), incomingAlerts = { alerts }, wallMillis = { now })
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone(), incomingAlerts = { alerts }, wallMillis = { now })
         val provider = FakeCallingProvider(backgroundScope)
         runtime.register(provider); runCurrent()
         assertNotNull(provider.invite("call-1")); runCurrent()
@@ -290,7 +291,7 @@ class CallPushTest {
     @Test fun aCallTurnedDownAsBusyIsReportedToThePlatform() = runTest {
         val alerts = PushAlerts()
         val inCall = object : PhoneCalls { override fun active(ownAudioEnding: Boolean) = true }
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone(), inCall, incomingAlerts = { alerts }, wallMillis = { now })
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone(), inCall, incomingAlerts = { alerts }, wallMillis = { now })
         val provider = FakeCallingProvider(backgroundScope)
         runtime.register(provider); runCurrent()
         val invitation = assertNotNull(provider.invite()); runCurrent()
@@ -298,7 +299,7 @@ class CallPushTest {
     }
 
     @Test fun aPushForAProviderThatIsNotRegisteredIsIgnored() = runTest {
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone(), wallMillis = { now })
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone(), wallMillis = { now })
         assertTrue(runtime.handlePush(ring.toData())); runCurrent()
     }
 }

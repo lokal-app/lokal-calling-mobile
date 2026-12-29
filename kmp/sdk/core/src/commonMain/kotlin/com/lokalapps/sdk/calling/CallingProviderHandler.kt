@@ -24,6 +24,12 @@ public interface CallingProviderHandler {
     public val connection: StateFlow<ProviderConnection>
 
     /**
+     * The user this provider is logged in as: the ID the backend's connect data gave, as text. Null when nobody is.
+     * Core writes it on each call's [CallSummary]. Read on the SDK's own thread.
+     */
+    public val userId: String? get() = null
+
+    /**
      * Brings the user online from backend connect data, so calls can be made and received.
      * Returns once connected or failed. Ask [credentials] whenever fresh credentials are needed.
      * Called again while connected with the backend's latest data: apply it, keeping the user online where you can.

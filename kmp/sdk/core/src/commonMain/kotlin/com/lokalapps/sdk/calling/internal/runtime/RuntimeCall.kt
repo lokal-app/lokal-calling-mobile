@@ -52,6 +52,8 @@ internal class RuntimeCall(
     private var pushedAt: Long? = null,
     /** Gets the call's summary once, after its last event. */
     private val onSummary: (CallSummary) -> Unit = {},
+    /** The user the call's provider is logged in as now, for the summary. Null when nobody is. */
+    private val userId: () -> String? = { null },
     caller: Caller = Caller(),
     /** How the invitation asked to show the caller. A later ring push's name and photo come before it. */
     val invited: Caller = Caller(),
@@ -76,6 +78,8 @@ internal class RuntimeCall(
     override val audio = Audio()
 
     val provider get() = context.call.provider
+    // Read at the start too: a call that ends because the user logged out has no login left when its summary is made.
+    private val userIdAtStart = userId()
     /** Starts every log line about this call. */
     private val about get() = "provider=${provider.code}, callId=$callId"
     val completed get() = state.value.status.let { it is CallStatus.Ended || it is CallStatus.Failed }
@@ -333,6 +337,7 @@ internal class RuntimeCall(
                 startedAtEpochMillis = startedAtWall, endedAtEpochMillis = wallMillis(),
                 quality = providerCall?.quality, providerStats = providerCall?.providerStats,
                 timeline = timeline.timeline(),
+                userId = userIdAtStart ?: userId(),
             ))
         } catch (e: CancellationException) {
             throw e
