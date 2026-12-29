@@ -24,9 +24,9 @@ internal class PendingPushes(private val clock: CallClock, private val timers: C
         prune()
         // As a connected phone would: a push a little past its time still rings, as this phone's clock may be fast.
         // By this phone's clock the ring is over: the clock may be fast, so the push waits for what is left of the allowance.
-        val left = signal.expiresAt - clock.wallMillis()
-        val remaining = if (left > 0) left else left + clockSkewMillis()
-        if (remaining <= 0) return
+        val millisLeft = signal.expiresAt - clock.wallMillis()
+        val millisToWait = if (millisLeft > 0) millisLeft else millisLeft + clockSkewMillis()
+        if (millisToWait <= 0) return
         waiting.remove(signal.callId)
         if (waiting.size >= MAX_PENDING_PUSHES) {
             val oldest = waiting.keys.first()
@@ -36,7 +36,7 @@ internal class PendingPushes(private val clock: CallClock, private val timers: C
                 "Dropped the oldest ring push waiting for the connection: callId=$oldest, limit=$MAX_PENDING_PUSHES"
             }
         }
-        waiting[signal.callId] = PendingPush(callerId, signal, clock.elapsedMillis() + remaining.coerceAtMost(MAX_PUSH_WAIT_MILLIS), rtcToken)
+        waiting[signal.callId] = PendingPush(callerId, signal, clock.elapsedMillis() + millisToWait.coerceAtMost(MAX_PUSH_WAIT_MILLIS), rtcToken)
         scheduleExpiry()
     }
 
@@ -54,10 +54,10 @@ internal class PendingPushes(private val clock: CallClock, private val timers: C
     /** Drops the expired pushes, and sets the timer for the next one to expire. */
     fun scheduleExpiry() {
         prune()
-        val wait = waiting.values.minOfOrNull {
+        val nextExpiryMillis = waiting.values.minOfOrNull {
             minOf(it.signal.expiresAt + clockSkewMillis() - clock.wallMillis(), it.deadline - clock.elapsedMillis())
         } ?: return timers.cancel(TimerKind.PENDING_PUSHES)
-        timers.start(TimerKind.PENDING_PUSHES, wait.coerceAtLeast(1))
+        timers.start(TimerKind.PENDING_PUSHES, nextExpiryMillis.coerceAtLeast(1))
     }
 
     /** The connection is up: the pushes still waiting, oldest first. None wait after this. */
@@ -69,9 +69,9 @@ internal class PendingPushes(private val clock: CallClock, private val timers: C
     }
 
     private fun prune() {
-        val wall = clock.wallMillis()
-        val elapsed = clock.elapsedMillis()
-        waiting.entries.removeAll { (_, entry) -> entry.signal.expiresAt + clockSkewMillis() <= wall || entry.deadline <= elapsed }
+        val wallNow = clock.wallMillis()
+        val elapsedNow = clock.elapsedMillis()
+        waiting.entries.removeAll { (_, entry) -> entry.signal.expiresAt + clockSkewMillis() <= wallNow || entry.deadline <= elapsedNow }
     }
 
     private companion object {
