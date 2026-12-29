@@ -56,14 +56,12 @@ internal class CallingRuntime(
         },
         scope, callInProgress = { active != null }, losses = summaryLosses,
     )
-    private val liveQuality = MutableStateFlow<CallQuality?>(null)
-    val liveCallQuality: StateFlow<CallQuality?> = liveQuality.asStateFlow()
-    private val liveStats = MutableStateFlow<JsonObject?>(null)
-    val liveProviderStats: StateFlow<JsonObject?> = liveStats.asStateFlow()
-    private val liveStatsJson = MutableStateFlow<String?>(null)
+    /** The call in progress's numbers so far. */
+    private val live = LiveNumbers()
+    val liveCallQuality: StateFlow<CallQuality?> get() = live.quality
+    val liveProviderStats: StateFlow<JsonObject?> get() = live.providerStats
     /** [liveProviderStats] as JSON text, set with it. */
-    val liveProviderStatsJson: StateFlow<String?> = liveStatsJson.asStateFlow()
-    private fun setLiveStats(stats: JsonObject?) { liveStats.value = stats; liveStatsJson.value = stats?.toString() }
+    val liveProviderStatsJson: StateFlow<String?> get() = live.providerStatsJson
     // Commands hop onto the runtime dispatcher but stay cancellable by their caller.
     private val confined = scope.coroutineContext.minusKey(Job)
 
@@ -716,35 +714,12 @@ internal class CallingRuntime(
         call.follow(providerCall)
         scope.launch { holdForPhoneCalls(call, providerCall) }
         scope.launch { logAudio(call) }
-        scope.launch { followQuality(call, providerCall) }
-    }
-
-    /** Shows the provider's numbers for [call] as [liveCallQuality] until the call ends. */
-    private suspend fun followQuality(call: RuntimeCall, providerCall: ProviderCall) = coroutineScope {
-        liveQuality.value = null; setLiveStats(null)
-        // A provider's numbers never stop a call: a fault in them ends only its watcher.
-        val following = launch {
-            try {
-                providerCall.liveQuality.collect { if (active === call) liveQuality.value = it; if (it != null) call.sample(it) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.unexpected("live_quality_failed", mapOf("call_id" to call.callId), e) { "The provider's live quality stopped: callId=${call.callId}, problem=$e" }
+        scope.launch {
+            live.follow(call, providerCall, isActive = { active === call }) {
+                // Unless another call took over meanwhile. One that is only shown, and not yet active, follows nothing yet.
+                shown.value === call || active.let { it == null || it === call }
             }
         }
-        val followingStats = launch {
-            try {
-                providerCall.liveProviderStats.collect { if (active === call) setLiveStats(it) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.unexpected("live_stats_failed", mapOf("call_id" to call.callId), e) { "The provider's live numbers stopped: callId=${call.callId}, problem=$e" }
-            }
-        }
-        call.state.first { it.status !is CallStatus.Ongoing }
-        following.cancel(); followingStats.cancel()
-        // Unless another call took over meanwhile. One that is only shown, and not yet active, follows nothing yet.
-        if (shown.value === call || active.let { it == null || it === call }) { liveQuality.value = null; setLiveStats(null) }
     }
 
     /** Logs the phone's audio until [call] ends, to see how the app's own sound and other apps' calls meet it. */
