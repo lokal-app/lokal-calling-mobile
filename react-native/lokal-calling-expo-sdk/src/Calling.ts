@@ -797,8 +797,9 @@ export const LokalCalling = {
    *
    * A summary is dropped, and reported as a non-fatal, when it has waited seven days or been tried fifteen times, and
    * the oldest go when more than fifty wait. At a logout, which is `disconnect` of the only provider the user is on,
-   * or `shutdown()`, what waits gets one last try and is then removed. Null stops keeping summaries and removes the
-   * stored ones.
+   * or `shutdown()`, what waits gets one last try, for five seconds at most, and is then removed, sent or not. So a
+   * `disconnect` doesn't promise that every summary reached your backend. Null stops keeping summaries and removes
+   * the stored ones.
    */
   setCallSummaryUploader(uploader: CallSummaryUploader | null): void {
     LokalCore.answerQuestions<{ json: string }>(CALL_SUMMARY_UPLOAD_QUESTION, uploader && (async ({ json }) => {

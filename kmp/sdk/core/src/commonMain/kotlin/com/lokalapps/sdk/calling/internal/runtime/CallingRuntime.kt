@@ -273,6 +273,8 @@ internal class CallingRuntime(
     suspend fun connect(forceFetchConfig: Boolean = false): ConnectResult = withContext(confined) {
         if (!forceFetchConfig) autoConnect.allConnected()?.let { connected ->
             Log.i { "Connect skipped: every provider the latest connect data lists is connected: ${connected.map { it.code }}" }
+            // An app may call connect() each time it comes to the front: what waits gets its try then too.
+            summarySync.start()
             return@withContext ConnectResult.Applied(connected.associateWith { ProviderOutcome.Online })
         }
         val snapshot = autoConnect.source

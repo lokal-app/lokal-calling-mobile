@@ -1076,9 +1076,11 @@ internal class CallCoordinator(
             TimerKind.PENDING_PUSHES -> schedulePushExpiry()
             TimerKind.MICROPHONE_BACK -> if (state.value.active?.callId == id && holds == setOf(HoldCause.MICROPHONE)) {
                 Log.i { "Agora didn't say the microphone is back; resuming the call anyway: callId=$id" }
-                microphoneSettling = true
-                timers.start(TimerKind.MICROPHONE_SETTLING, MICROPHONE_SETTLING_MILLIS, id)
-                hold(HoldCause.MICROPHONE, false)
+                // Only once the call did resume: a refused resume leaves it held, and nothing to report later.
+                if (hold(HoldCause.MICROPHONE, false) is CommandResult.Accepted) {
+                    microphoneSettling = true
+                    timers.start(TimerKind.MICROPHONE_SETTLING, MICROPHONE_SETTLING_MILLIS, id)
+                }
             }
             TimerKind.MICROPHONE_SETTLING -> microphoneSettling = false
             TimerKind.RINGING_RETRY -> state.value.active?.takeIf { it.callId == id && it.phase == CallPhase.INCOMING }?.let { send(it, SignalAction.RINGING) }

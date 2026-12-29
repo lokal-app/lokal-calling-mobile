@@ -79,8 +79,8 @@ internal class RuntimeCall(
 
     val provider get() = context.call.provider
     // Kept from the first time it is known: a call that ends because the user logged out has no login left when its
-    // summary is made. A call that started before the login gets it once the provider has the call.
-    private var userIdSeen = userId()
+    // summary is made. Read once the provider has the call, on the SDK's thread, never on the thread that called call().
+    private var userIdSeen: String? = null
     private fun knownUserId(): String? = userIdSeen ?: userId()?.also { userIdSeen = it }
     /** Starts every log line about this call. */
     private val about get() = "provider=${provider.code}, callId=$callId"

@@ -72,7 +72,7 @@ export function StatePanel() {
     </Card>
     <Card><Heading title="Call summary upload" detail="The app's call summary uploader. The SDK keeps each finished call's summary and gives it to the uploader until it is sent: after each call, after a connect, and when the uploader is set. The demo has no backend, so it answers as chosen here." />
       <ToggleRow label="Set a call summary uploader" value={vm.setup.summaryUploader} onChange={(summaryUploader) => demoSession.update({ summaryUploader })} />
-      <Text style={layout.body}>Backend's call_summary_max_samples (applies from the next connect)</Text><View style={layout.wrap}>{SAMPLE_LIMITS.map((uploadSamples) =>
+      <Text style={layout.body}>Backend's call_summary_max_samples (applies from the next connect; saved connect data keeps its own value until it is reset)</Text><View style={layout.wrap}>{SAMPLE_LIMITS.map((uploadSamples) =>
         <Choice key={uploadSamples} label={uploadSamples === 0 ? 'none' : `${uploadSamples}`} selected={vm.setup.uploadSamples === uploadSamples} onPress={() => demoSession.update({ uploadSamples })} />)}</View>
       <Text style={layout.body}>An upload is answered</Text><View style={layout.wrap}>{UPLOAD_REPLIES.map((uploadReply) =>
         <Choice key={uploadReply} label={uploadReply.replace('_', ' ')} selected={vm.setup.uploadReply === uploadReply} onPress={() => demoSession.update({ uploadReply })} />)}</View>

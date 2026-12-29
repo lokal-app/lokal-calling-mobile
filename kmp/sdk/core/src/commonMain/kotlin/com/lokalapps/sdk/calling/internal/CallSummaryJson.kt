@@ -120,5 +120,8 @@ private fun JsonObject.rounded(): JsonObject = JsonObject(mapValues { (_, value)
 private fun JsonElement.rounded(): JsonElement = when (this) {
     is JsonObject -> rounded()
     is JsonArray -> JsonArray(map { it.rounded() })
-    is JsonPrimitive -> if (isString || longOrNull != null) this else doubleOrNull?.takeIf { it.isFinite() }?.let { JsonPrimitive(it.twoDecimals()) } ?: this
+    // A number that isn't finite has no JSON form, so it becomes null, as everywhere else in the summary.
+    is JsonPrimitive ->
+        if (isString || longOrNull != null) this
+        else doubleOrNull?.let { if (it.isFinite()) JsonPrimitive(it.twoDecimals()) else JsonNull } ?: this
 }

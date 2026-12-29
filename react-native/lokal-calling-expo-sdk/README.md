@@ -174,7 +174,7 @@ LokalCalling.setConnectRequestProvider(async () => {
 });
 ```
 
-Every field accepts positive whole milliseconds; ring timeout is limited to 60000. Omit any field to use its native default. Ring timeout limits unanswered calls; reconnect timeout limits overall recovery. Disconnect detection requests the provider's peer-silence interval and counts toward recovery time; native callback timing may vary. Keep detection shorter than the reconnect window. Provider connection limits sign-in, media connection limits audio startup after acceptance, credential request limits credential fetch or renewal, and call step limits the wait for your accept check.
+Every timeout field accepts positive whole milliseconds; ring timeout is limited to 60000. `call_summary_max_samples` is a count, 0 or above. Omit any field to use its native default. Ring timeout limits unanswered calls; reconnect timeout limits overall recovery. Disconnect detection requests the provider's peer-silence interval and counts toward recovery time; native callback timing may vary. Keep detection shorter than the reconnect window. Provider connection limits sign-in, media connection limits audio startup after acceptance, credential request limits credential fetch or renewal, and call step limits the wait for your accept check.
 
 Reconnect with new connect data to change settings. Existing operations retain their deadlines; later operations use the new values. Disconnect detection changes on the next audio join. Use consistent settings on both peers. The old `ring_timeout_millis` and `reconnect_timeout_millis` keys have been replaced without aliases.
 
@@ -311,14 +311,14 @@ LokalCalling.setCallSummaryUploader(async (summary) => {
 ```
 
 - Set it at the top level of `index.ts`. The phone remembers that the app has one, so a summary made before JS runs waits for JS to set it again.
-- The SDK hands over what waits when you set it, after each call and after `connect()`. Oldest first, up to ten at once, and none while a call is in progress.
+- The SDK hands over what waits when you set it, after each call and after `connect()`. Oldest first, up to ten at once. No run starts while a call is in progress, though one that was running goes on, and a logout's last try runs even then.
 - After a `'try_later'`, a throw, or no answer within thirty seconds, the run starts no further upload: the rest wait for the next one.
 - An uploader call that got no answer in thirty seconds isn't stopped, and no longer counts toward the ten. Give your request its own timeout, under thirty seconds.
 - A summary is dropped when it has waited seven days or been tried fifteen times, and the oldest go when more than fifty wait.
 - The summary your uploader gets has at most `call_summary_max_samples` of the call's `timeline.samples`, thinned evenly when the call has more. That is 0 unless your backend's connect data sets it, and `timeline.samples_included` is then false. The listener's summary always has them.
 - The same summary can come twice. Keep one per call and user on your backend.
 - Take the user from the summary's `user_id`, never from who is signed in when it arrives.
-- At a logout, what waits gets one last try and is then removed. A logout is `disconnect` of the only provider the user is on, or `shutdown()`. Sign your own session out after `disconnect` resolves.
+- At a logout, what waits gets one last try, for five seconds at most, and is then removed, sent or not. A logout is `disconnect` of the only provider the user is on, or `shutdown()`. Sign your own session out after `disconnect` resolves.
 - A lost summary is reported to your crash reporter as a `call_summary_lost` non-fatal, with its `reason`.
 - `null` stops keeping summaries and removes the stored ones.
 
