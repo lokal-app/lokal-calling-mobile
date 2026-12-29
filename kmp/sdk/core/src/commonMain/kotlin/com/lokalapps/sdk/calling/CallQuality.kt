@@ -1,6 +1,6 @@
 package com.lokalapps.sdk.calling
 
-import com.lokalapps.sdk.calling.internal.json
+import com.lokalapps.sdk.calling.internal.summaries.json
 
 /**
  * How one call sounded and how its network held, as the call's provider measured it on this phone. A finished

@@ -1,6 +1,7 @@
 package com.lokalapps.sdk.calling.internal.runtime
 
 import com.lokalapps.sdk.calling.internal.microphone.*
+import com.lokalapps.sdk.calling.internal.summaries.TimelineRecorder
 
 import com.lokalapps.sdk.calling.*
 import com.lokalapps.sdk.core.permissions.PermissionState

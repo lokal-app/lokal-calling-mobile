@@ -1,4 +1,4 @@
-package com.lokalapps.sdk.calling.internal
+package com.lokalapps.sdk.calling.internal.summaries
 
 import com.lokalapps.sdk.calling.CallMeasure
 import com.lokalapps.sdk.calling.CallQuality
