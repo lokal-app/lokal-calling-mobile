@@ -108,41 +108,12 @@ internal class CallingRuntime(
     /** Outgoing calls not yet handed to a provider, for example waiting on the microphone prompt. */
     private val starting = mutableSetOf<RuntimeCall>()
 
-    /** The latest ring pushes, by call ID, for their caller's name and photo: the push may come before its call. */
-    private val ringPushes = linkedMapOf<String, CallPush>()
+    /** The latest calls' ring pushes, endings and providers. */
+    private val recent = RecentCalls()
 
-    /** When each of the latest ring pushes first arrived, by [elapsedMillis] and call ID, for the call's summary. */
-    private val pushArrivals = linkedMapOf<String, Long>()
-
-    /** The IDs of the last calls to finish here: a ring push for one of them comes too late to ring. */
-    private val finishedCalls = linkedSetOf<String>()
-    /**
-     * The provider each of the latest call IDs belongs to: the first one a ring push named or a call came over. A call
-     * stays on one provider for its whole life, so a push or a ring for its ID from another provider is dropped.
-     */
-    private val callOwners = linkedMapOf<String, CallingProvider>()
-
-    /**
-     * Whether [callId] is [provider]'s: no other provider had it first. A new ID becomes [provider]'s. A ring or push
-     * from the wrong provider is the backend's mistake, and is reported: [what] names it.
-     */
-    private fun owns(provider: CallingProvider, callId: String, what: String): Boolean {
-        val owner = callOwners[callId]
-        if (owner == null) {
-            callOwners[callId] = provider
-            // The oldest goes, but never a live call's: its ID must stay its provider's until it ends.
-            if (callOwners.size > MAX_CALL_OWNERS) {
-                val live = setOfNotNull(active?.callId, keptAlive?.callId) + starting.map { it.callId }
-                callOwners.keys.firstOrNull { it !in live }?.let(callOwners::remove)
-            }
-            return true
-        }
-        if (owner == provider) return true
-        Log.unexpected("call_id_on_two_providers", mapOf("call_id" to callId, "provider" to provider.code, "owner" to owner.code, "what" to what)) {
-            "Dropped a $what: the call is ${owner.code}'s, and this came over ${provider.code}, callId=$callId"
-        }
-        return false
-    }
+    /** Whether [callId] is [provider]'s. A ring or push from the wrong provider is reported: [what] names it. */
+    private fun owns(provider: CallingProvider, callId: String, what: String): Boolean =
+        recent.owns(provider, callId, what) { setOfNotNull(active?.callId, keptAlive?.callId) + starting.map { it.callId } }
 
     /** Whether a call already rang with no platform ringing plugged in; that's reported once. */
     private var reportedNoRinging = false
@@ -170,7 +141,7 @@ internal class CallingRuntime(
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             handler.pushedCallsNotRinging.collect { callId ->
                 // Only a push this runtime holds, for this provider. A call that rings here after all is left alone.
-                val push = ringPushes[callId]?.takeIf { it.provider == handler.provider } ?: return@collect
+                val push = recent.ringPush(callId)?.takeIf { it.provider == handler.provider } ?: return@collect
                 if (active?.let { it.callId == callId && it.ringing } == true) return@collect
                 pushCantRing(push, "${handler.provider.code} says the call is over")
             }
@@ -575,17 +546,11 @@ internal class CallingRuntime(
         // Not handed to either provider. What iOS shows for the call's own provider is left alone: it may still ring.
         // What it showed for this push goes. A call that already ended here has nothing left to ring at all.
         if (!owns(push.provider, push.callId, "${push.action.name.lowercase()} push")) {
-            if (push.callId in finishedCalls) pushCantRing(push, "the call already ended") else pushNotOwned(push)
+            if (recent.hasFinished(push.callId)) pushCantRing(push, "the call already ended") else pushNotOwned(push)
             return
         }
         if (push.action == CallPushAction.RING) {
-            if (push.callId !in pushArrivals) {
-                pushArrivals[push.callId] = arrived
-                if (pushArrivals.size > MAX_RING_PUSHES) pushArrivals.remove(pushArrivals.keys.first())
-            }
-            ringPushes.remove(push.callId)
-            ringPushes[push.callId] = push
-            if (ringPushes.size > MAX_RING_PUSHES) ringPushes.remove(ringPushes.keys.first())
+            recent.ringPushed(push, arrived)
             // The call rang first, through Signaling: the push's name and photo replace what it showed.
             active?.takeIf { it.callId == push.callId && it.isIncoming }?.let { it.pushArrived(arrived); it.showCaller(callerOf(it.context, push, it.invited)) }
         }
@@ -600,7 +565,7 @@ internal class CallingRuntime(
         }
         // The push came after its call was over, or after the user answered it: nothing is left to ring. The provider
         // would drop it too, but iOS has already shown a call for it, which ends at once instead of ringing on.
-        if (push.action == CallPushAction.RING && push.callId in finishedCalls) {
+        if (push.action == CallPushAction.RING && recent.hasFinished(push.callId)) {
             Log.i { "Ignored call push: the call already ended here, callId=${push.callId}" }
             return pushCantRing(push, "the call already ended")
         }
@@ -668,7 +633,7 @@ internal class CallingRuntime(
         if (busyReason != null) return rejectAsBusy(provider, providerCall, busyReason)
         val context = providerCall.context
         val callContext = CallContext(context.callId, Call(provider, context.providerData), CallDirection.INCOMING, context.metadata, context.callType)
-        val call = newCall(callContext, CallPhase.INCOMING, callerOf(callContext, ringPushes[context.callId], context.caller), context.caller)
+        val call = newCall(callContext, CallPhase.INCOMING, callerOf(callContext, recent.ringPush(context.callId), context.caller), context.caller)
         Log.i { "Incoming call: provider=${provider.code}, callId=${context.callId}, data=${context.providerData}, metadata=${context.metadata}" }
         // Choose native presentation before publishing the handle so the app cannot flash a second ringing screen.
         try {
@@ -730,7 +695,7 @@ internal class CallingRuntime(
             startOnSpeaker = startOnSpeaker,
             elapsedMillis = elapsedMillis, wallMillis = wallMillis,
             // Read only for an incoming call, which is made on the SDK's own thread. call() may come from any thread.
-            pushedAt = if (firstPhase == CallPhase.INCOMING) pushArrivals[context.callId] else null,
+            pushedAt = if (firstPhase == CallPhase.INCOMING) recent.pushArrivedAt(context.callId) else null,
             onSummary = { summary ->
                 Log.i { "Call summary: $summary" }
                 summaries.tryEmit(summary)
@@ -852,9 +817,7 @@ internal class CallingRuntime(
     }
 
     private fun callFinished(call: RuntimeCall) {
-        finishedCalls.remove(call.callId)
-        finishedCalls += call.callId
-        if (finishedCalls.size > MAX_FINISHED_CALLS) finishedCalls.remove(finishedCalls.first())
+        recent.finished(call.callId)
         lastCallEndedAt = elapsedMillis()
         if (keptAlive === call) {
             keptAlive = null
@@ -972,14 +935,6 @@ internal fun readPush(data: Map<String, String>): PushData {
     }
 }
 
-/** How many ring pushes are kept for their caller's name and photo. */
-private const val MAX_RING_PUSHES = 20
-
-/** How many call IDs' providers are remembered. */
-private const val MAX_CALL_OWNERS = 40
-
-/** How many finished calls are remembered, so a late ring push for one of them doesn't ring. */
-private const val MAX_FINISHED_CALLS = 20
 /** How long after a call ends here its audio may still be recording. Agora's engine takes about 250 ms to release. */
 private const val OWN_AUDIO_ENDING_MILLIS = 2_000L
 
