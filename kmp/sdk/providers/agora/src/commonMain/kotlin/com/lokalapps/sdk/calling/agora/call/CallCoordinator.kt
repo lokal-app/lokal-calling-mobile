@@ -45,14 +45,9 @@ internal class CallCoordinator(
     private val finished = FinishedCalls(clock)
     private val timers: CallTimers = CallTimers(scope) { kind, id, version -> post { if (timers.isCurrent(kind, version)) timer(kind, id) } }
     private var config: AgoraConnectionConfig? = null
-    /**
-     * A ring push waiting for the connection: the caller's user ID, the invitation the push stands for, and when it
-     * stops waiting (on the monotonic clock).
-     */
-    private data class PendingPush(val callerId: String, val signal: Signal, val deadline: Long, val rtcToken: String?)
-    /** Ring pushes waiting for the connection, by call ID, oldest first. */
-    private val pushedInvites = LinkedHashMap<String, PendingPush>()
-    internal val pendingPushCount: Int get() = pushedInvites.size
+    /** Ring pushes waiting for the connection. */
+    private val pushes = PendingPushes(clock, timers) { config?.options?.clockSkewMillis ?: RING_CLOCK_ALLOWANCE_MILLIS }
+    internal val pendingPushCount: Int get() = pushes.count
     private var generation = 0
     private var invitationDeadline = 0L
     /** The incoming call whose RINGING was already sent again after the caller couldn't be reached. */
@@ -93,7 +88,7 @@ internal class CallCoordinator(
                     finish(CallEndReason.DISPOSED, true)
                     dropHeld("the session closed")
                     timers.cancelAll()
-                    clearPushes()
+                    pushes.clear()
                     tokens.cancelAll()
                     generation++
                     safely("disconnect") { bridge.disconnect() }
@@ -575,23 +570,7 @@ internal class CallCoordinator(
             connected -> { Log.i { "Call push: callId=${signal.callId}, caller=$callerId, ringing" }; invite(callerId, signal, rtcToken) }
             else -> {
                 Log.i { "Call push: callId=${signal.callId}, caller=$callerId, ringing once connected" }
-                prunePushes()
-                // As a connected phone would: a push a little past its time still rings, as this phone's clock may be fast.
-                // By this phone's clock the ring is over: the clock may be fast, so the push waits for what is left of the allowance.
-                val left = signal.expiresAt - clock.wallMillis()
-                val remaining = if (left > 0) left else left + clockSkewMillis
-                if (remaining <= 0) return@post
-                pushedInvites.remove(signal.callId)
-                if (pushedInvites.size >= MAX_PENDING_PUSHES) {
-                    val oldest = pushedInvites.keys.first()
-                    pushedInvites.remove(oldest)
-                    // Ring pushes wait only until the connection is up, so this many shouldn't pile up.
-                    reportUnexpected("pending_pushes_dropped", mapOf("call_id" to oldest, "limit" to MAX_PENDING_PUSHES.toString())) {
-                        "Dropped the oldest ring push waiting for the connection: callId=$oldest, limit=$MAX_PENDING_PUSHES"
-                    }
-                }
-                pushedInvites[signal.callId] = PendingPush(callerId, signal, clock.elapsedMillis() + remaining.coerceAtMost(MAX_PUSH_WAIT_MILLIS), rtcToken)
-                schedulePushExpiry()
+                pushes.add(callerId, signal, rtcToken)
             }
         }
     }
@@ -614,8 +593,7 @@ internal class CallCoordinator(
      * left to its own messages.
      */
     fun cancelFromPush(callId: String, reason: CallEndReason = CallEndReason.CANCELLED) = post {
-        pushedInvites.remove(callId)
-        schedulePushExpiry()
+        pushes.remove(callId)
         val current = state.value.active
         if (current?.callId == callId && current.phase != CallPhase.INCOMING)
             return@post Log.i { "Ignored cancel push: the call was already answered, callId=$callId" }
@@ -652,36 +630,10 @@ internal class CallCoordinator(
     }
 
     /** The app disconnected: pushes still waiting for the connection don't ring. */
-    fun dropPushes() = post { clearPushes() }
-
-    /** How far past its time a waiting ring push may be: what [invite] allows. Before the first connect, the default. */
-    private val clockSkewMillis get() = config?.options?.clockSkewMillis ?: RING_CLOCK_ALLOWANCE_MILLIS
-
-    private fun prunePushes() {
-        val wall = clock.wallMillis()
-        val elapsed = clock.elapsedMillis()
-        pushedInvites.entries.removeAll { (_, entry) -> entry.signal.expiresAt + clockSkewMillis <= wall || entry.deadline <= elapsed }
-    }
-
-    private fun clearPushes() {
-        pushedInvites.clear()
-        timers.cancel(TimerKind.PENDING_PUSHES)
-    }
-
-    /** Drops the expired pushes, and sets the timer for the next one to expire. */
-    private fun schedulePushExpiry() {
-        prunePushes()
-        val wait = pushedInvites.values.minOfOrNull {
-            minOf(it.signal.expiresAt + clockSkewMillis - clock.wallMillis(), it.deadline - clock.elapsedMillis())
-        } ?: return timers.cancel(TimerKind.PENDING_PUSHES)
-        timers.start(TimerKind.PENDING_PUSHES, wait.coerceAtLeast(1))
-    }
+    fun dropPushes() = post { pushes.clear() }
 
     private suspend fun ringPushed() {
-        prunePushes()
-        val waiting = pushedInvites.values.toList()
-        clearPushes()
-        waiting.forEach { invite(it.callerId, it.signal, it.rtcToken) }
+        pushes.take().forEach { invite(it.callerId, it.signal, it.rtcToken) }
     }
 
     private fun notFromPeer(publisher: String, signal: Signal) =
@@ -914,7 +866,7 @@ internal class CallCoordinator(
         generation++
         timers.cancelAll()
         // Pushes outlive a failed connection, and still expire.
-        schedulePushExpiry()
+        pushes.scheduleExpiry()
         tokens.cancelAll()
         safely("disconnect") { bridge.disconnect() }
         config = null
@@ -928,7 +880,7 @@ internal class CallCoordinator(
             TimerKind.INVITATION -> if (state.value.active?.callId == id) finish(CallEndReason.NO_ANSWER, true)
             TimerKind.MEDIA -> if (state.value.active?.callId == id) fail(CallingError(CallingErrorCode.TIMEOUT, "Media connection timed out."))
             TimerKind.PEER_LEFT -> if (state.value.active?.callId == id) finish(CallEndReason.UNKNOWN, false)
-            TimerKind.PENDING_PUSHES -> schedulePushExpiry()
+            TimerKind.PENDING_PUSHES -> pushes.scheduleExpiry()
             TimerKind.MICROPHONE_BACK -> state.value.active?.takeIf { it.callId == id }?.let { holds.microphoneWaitOver(it.callId) }
             TimerKind.MICROPHONE_SETTLING -> holds.settled()
             TimerKind.RINGING_RETRY -> state.value.active?.takeIf { it.callId == id && it.phase == CallPhase.INCOMING }?.let { send(it, SignalAction.RINGING) }
@@ -1037,10 +989,6 @@ internal class CallCoordinator(
     }
 
     private companion object {
-        /** The most ring pushes kept waiting for the connection; the oldest goes first. */
-        const val MAX_PENDING_PUSHES = 20
-        /** The longest a ring push waits for the connection: the longest invitation timeout. */
-        const val MAX_PUSH_WAIT_MILLIS = 60_000L
         /** How long to wait for the peer's END message after they leave the audio channel. */
         const val PEER_LEFT_GRACE_MILLIS = 2_000L
         /** How long an incoming call waits to tell an unreachable caller again that it's ringing. */
