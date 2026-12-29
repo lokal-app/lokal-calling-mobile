@@ -61,7 +61,7 @@ export function TestDataPanel() {
   const vm = useDemo();
   const edited = Object.keys(demoSession.documents.edits()).length > 0;
   return <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
-    <SectionHeading title="Test data" copy="The exact JSON the demo sends. Edits apply to the next connect, call or token request."
+    <SectionHeading title="Test data" copy="The exact JSON the demo sends. Edits apply to the next connect, call or token request. An edited document is sent as it is, so the State panel's switches, such as the sample limit, don't change it until it is reset."
       trailing={edited ? <TextAction label="Reset all" name="Reset all test data" onPress={() => demoSession.resetDocuments()} /> : undefined} />
     {documents.map((one) => <DocumentCard key={`${vm.setup.userId}-${one.document}`} {...one} />)}
   </ScrollView>;

@@ -318,7 +318,7 @@ LokalCalling.setCallSummaryUploader(async (summary) => {
 - The summary your uploader gets has at most `call_summary_max_samples` of the call's `timeline.samples`, thinned evenly when the call has more. That is 0 unless your backend's connect data sets it, and `timeline.samples_included` is then false. The listener's summary always has them.
 - The same summary can come twice. Keep one per call and user on your backend.
 - Take the user from the summary's `user_id`, never from who is signed in when it arrives.
-- At a logout, what waits gets one last try, for five seconds at most, and is then removed, sent or not. A logout is `disconnect` of the only provider the user is on, or `shutdown()`. Sign your own session out after `disconnect` resolves.
+- At a logout, what waits gets one last try, for five seconds at most, and is then removed, sent or not. A logout is `disconnect` of the only provider the user is on, or `shutdown()`. With no user connected, as right after the app starts, neither is a logout: what waits stays for the next connect. Sign your own session out after `disconnect` resolves.
 - A lost summary is reported to your crash reporter as a `call_summary_lost` non-fatal, with its `reason`.
 - `null` stops keeping summaries and removes the stored ones.
 
