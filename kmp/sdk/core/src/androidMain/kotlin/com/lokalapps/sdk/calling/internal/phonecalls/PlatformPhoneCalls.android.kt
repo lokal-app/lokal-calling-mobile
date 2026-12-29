@@ -41,8 +41,9 @@ internal object AndroidPhoneCalls : PhoneCalls {
     override fun answered(held: StateFlow<Boolean>): Flow<Boolean> {
         val audio = audio ?: return flowOf(false)
         val phone = modes(audio).map { it == AudioManager.MODE_IN_CALL }
+        val microphone = MicrophoneWatch()
         // A change counts once it lasts, so a quick restart of the call's own microphone doesn't hold the call.
-        val app = combine(recordings(audio), held, ::microphoneTaken).distinctUntilChanged().debounce(MICROPHONE_SETTLE_MILLIS)
+        val app = combine(phone, recordings(audio), held, microphone::taken).distinctUntilChanged().debounce(MICROPHONE_SETTLE_MILLIS)
         return combine(phone, app) { onPhone, onApp -> onPhone || onApp }.distinctUntilChanged()
     }
 
@@ -96,3 +97,23 @@ internal fun otherCallActive(mode: Int, recordings: Int): Boolean =
  */
 internal fun microphoneTaken(silenced: List<Boolean>, held: Boolean): Boolean =
     if (held) silenced.isNotEmpty() else silenced.size > 1 || silenced.any { it }
+
+/**
+ * [microphoneTaken] for one call of the SDK's, with one exception. When a mobile call ends, a provider may open the
+ * held call's microphone again by itself, before the call resumes. Agora does. That recording is the call's own, and
+ * would keep the call held for good. So once a mobile call has ended while the call is held, no recording counts
+ * until the call has resumed. Another app that still has the microphone then is seen as it is for any call that
+ * isn't held.
+ */
+internal class MicrophoneWatch {
+    private var wasOnPhone = false
+    private var phoneCallEndedWhileHeld = false
+
+    /** Whether another app has the microphone. [onPhone] says a mobile call is in progress. */
+    fun taken(onPhone: Boolean, silenced: List<Boolean>, held: Boolean): Boolean {
+        if (!held || onPhone) phoneCallEndedWhileHeld = false
+        else if (wasOnPhone) phoneCallEndedWhileHeld = true
+        wasOnPhone = onPhone
+        return !phoneCallEndedWhileHeld && microphoneTaken(silenced, held)
+    }
+}
