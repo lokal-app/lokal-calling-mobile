@@ -127,8 +127,8 @@ internal class CallSummaryStore(
     suspend fun undoTry(waiting: Waiting) {
         lock.withLock {
             try {
-                val tries = readTries(waiting.base) ?: return@withLock
-                if (tries > 0) files.write(waiting.base + HEADER_SUFFIX, headerText(tries - 1))
+                // Only when the count is the one that try wrote. If its write failed, there is nothing to take back.
+                if (readTries(waiting.base) == waiting.tries + 1) files.write(waiting.base + HEADER_SUFFIX, headerText(waiting.tries))
             } catch (_: SummaryFilesUnavailable) {
                 // The try stays counted: storage can't be written now.
             }

@@ -192,6 +192,10 @@ class CallSummarySyncTest {
         assertEquals(listOf(1), tries())
         store.undoTry(waiting)
         assertEquals(listOf(0), tries())
+        // A second one takes nothing more: the count is no longer the one that try wrote.
+        store.startTry(waiting); store.startTry(store.waiting().single())
+        store.undoTry(waiting)
+        assertEquals(listOf(2), tries())
     }
 
     @Test fun aLogoutLeavesWhatASessionThatSignedInMeanwhileStored() = runTest {
