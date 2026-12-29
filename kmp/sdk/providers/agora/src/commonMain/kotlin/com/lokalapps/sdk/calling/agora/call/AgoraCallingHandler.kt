@@ -29,6 +29,7 @@ internal class AgoraCallingHandler(
     internal val state = current.asStateFlow()
     private val connectionStatus = MutableStateFlow(ProviderConnection())
     override val connection: StateFlow<ProviderConnection> = connectionStatus.asStateFlow()
+    override val userId: String? get() = configuration?.userId
 
     override fun readiness(): ProviderReadiness =
         if (connectionStatus.value.ready) ProviderReadiness.Ready

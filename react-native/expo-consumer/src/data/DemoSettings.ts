@@ -9,6 +9,9 @@ export type CancelReason = 'cancelled' | 'answered_elsewhere' | 'no_answer' | nu
 export type StepMode = 'parallel' | 'sequential';
 /** How the demo's step handler answers an accept: never answering lets the SDK's timeout fail it. */
 export type StepReply = 'go' | 'stop' | 'never' | 'throw';
+/** How the demo's backend answers a call summary. Throwing is an uploader that fails, which the SDK takes as try later. */
+export type UploadReply = 'sent' | 'try_later' | 'give_up' | 'throw';
+export const UPLOAD_REPLIES: readonly UploadReply[] = ['sent', 'try_later', 'give_up', 'throw'];
 export const STEP_MODES: readonly StepMode[] = ['parallel', 'sequential'];
 export const STEP_REPLIES: readonly StepReply[] = ['go', 'stop', 'never', 'throw'];
 /** Seconds the step handler waits before answering. 15 s is past the SDK's 10 s default timeout. */
@@ -48,6 +51,11 @@ export type DemoSettings = {
   stepMode: StepMode;
   stepReply: StepReply;
   stepDelaySeconds: number;
+  /** The app sets a call summary uploader. */
+  summaryUploader: boolean;
+  uploadReply: UploadReply;
+  /** The backend's `call_summary_max_samples`, which the next connect sends. */
+  uploadSamples: number;
 };
 
 /** No credentials, for every provider: what a newly chosen user or provider starts with. */
@@ -82,13 +90,17 @@ export function defaultSettings(userId: string): DemoSettings {
     ...NO_CREDENTIALS, channel: DEFAULT_CHANNEL,
     pushName: true, pushPhoto: true, cancelReason: 'cancelled',
     stepHandler: false, stepMode: 'parallel', stepReply: 'go', stepDelaySeconds: 3,
+    summaryUploader: true, uploadReply: 'sent', uploadSamples: 0,
   };
 }
 
-/** The connect data's `settings`: the SDK's defaults, and the step mode the switches chose. */
-export function callingSettings(setup: Pick<DemoSettings, 'stepMode'>) {
+/** The sample limits the tester can pick: none, a few to see a call thinned, and all a call can have. */
+export const SAMPLE_LIMITS = [0, 5, 60, 720];
+
+/** The connect data's `settings`: the SDK's defaults, and what the switches chose. */
+export function callingSettings(setup: Pick<DemoSettings, 'stepMode' | 'uploadSamples'>) {
   return { incoming_call_ring_timeout_millis: 30_000, call_reconnect_timeout_millis: 30_000,
     disconnect_detection_timeout_millis: 10_000, provider_connection_timeout_millis: 15_000,
     call_media_connection_timeout_millis: 20_000, credential_request_timeout_millis: 10_000,
-    call_step_timeout_millis: 10_000, call_step_mode: setup.stepMode };
+    call_step_timeout_millis: 10_000, call_step_mode: setup.stepMode, call_summary_max_samples: setup.uploadSamples };
 }

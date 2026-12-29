@@ -1,4 +1,4 @@
-import { LokalCalling, type CallHandle, type CallState, type CallStepHandler } from '@lokal-dev/react-native-calling';
+import { LokalCalling, type CallHandle, type CallState, type CallStepHandler, type CallSummaryUploader } from '@lokal-dev/react-native-calling';
 import { LokalCore, LokalLogger } from '@lokal-dev/react-native-core';
 import { AppState, Platform } from 'react-native';
 import { requireNativeModule } from 'expo';
@@ -21,10 +21,12 @@ import { localStreamConfig } from '../providers/stream/LocalStreamConfig.generat
 import { issueStreamServerToken, issueStreamToken } from '../providers/stream/StreamTokens';
 import { DemoPushSimulation } from '../push/DemoPushSimulation';
 import { answerStep } from './StepCheck';
+import { answerUpload, UploadTries } from './SummaryUploads';
 
 export const timeline = new DemoTimeline();
 export const inspector = new InspectorController();
 export const summaries = new SummaryStore();
+export const uploadTries = new UploadTries();
 export const backend = new DemoBackend(timeline, { appId: localAgoraConfig.appId,
   token: (userId, channel, lifetimeSeconds) => issueToken({ ...localAgoraConfig, userId, channel, lifetimeSeconds }).token,
   stream: { apiKey: localStreamConfig.apiKey,
@@ -51,6 +53,8 @@ export const demoReady = loadDemo().then((saved) => {
   demoSession.subscribe(() => { void saveDemo(demoSession.saved()).catch((error) => timeline.record('error', 'Save demo', String(error))); });
   applyStepHandler();
   demoSession.subscribe(applyStepHandler);
+  applySummaryUploader();
+  demoSession.subscribe(applySummaryUploader);
 });
 
 // The call step handler, as the test switches say. Set or removed at every start, so the phone never waits for a
@@ -75,6 +79,22 @@ function applyStepHandler(): void {
   stepHandlerSet = wanted;
   LokalCalling.setCallStepHandler(wanted ? stepHandler : null);
   timeline.record('command', 'setCallStepHandler', { set: wanted }, undefined, { summary: wanted ? 'Handler set' : 'Handler removed', tone: 'neutral' });
+}
+
+// The call summary uploader, as the test switches say. The demo has no backend, so it sends nothing: it answers as
+// chosen, and shows each try in the timeline and the Inspector.
+const summaryUploader: CallSummaryUploader = async (summary) => {
+  const made = uploadTries.add(summary, demoSession.getSnapshot().uploadReply);
+  timeline.record('answer', 'call summary upload', made, made.callId, { summary: `${made.reply}, user_id=${made.userId}, ${made.samples}`, tone: made.reply === 'sent' ? 'good' : 'warn' });
+  return answerUpload(made.reply);
+};
+let summaryUploaderSet: boolean | null = null;
+function applySummaryUploader(): void {
+  const wanted = demoSession.getSnapshot().summaryUploader;
+  if (wanted === summaryUploaderSet) return;
+  summaryUploaderSet = wanted;
+  LokalCalling.setCallSummaryUploader(wanted ? summaryUploader : null);
+  timeline.record('command', 'setCallSummaryUploader', { set: wanted }, undefined, { summary: wanted ? 'Uploader set' : 'Uploader removed', tone: 'neutral' });
 }
 
 const sdkLogger = LokalLogger.create();

@@ -98,37 +98,13 @@ private val prettyJson = Json { prettyPrint = true; prettyPrintIndent = "  " }
 internal fun JsonElement.pretty(): String = prettyJson.encodeToString(JsonElement.serializer(), this)
 
 /**
- * A finished call's summary as JSON, for `tools/compare_call.py`, which reads it from both phones' logs. The
- * samples are left out: a long call's would not fit a log line. Their count is kept. The SDK's own
- * `CallSummary.toJson()` has every sample, so this one has another name.
+ * A finished call's summary as the SDK's own `CallSummary.toJson()` writes it, for the timeline's log line, which
+ * `tools/compare_call.py` reads from both phones' logs. The samples are left out, as in a summary uploaded with no
+ * samples asked for: a long call's would not fit a log line.
  */
-internal fun CallSummary.logJson() = buildJsonObject {
-    put("call_id", callId); put("provider", provider.toString()); put("direction", direction.name)
-    put("connected", connected); put("duration_seconds", durationSeconds)
-    put("time_to_ring_millis", timeToRingMillis); put("time_to_connect_millis", timeToConnectMillis); put("ring_millis", ringMillis)
-    put("end_reason", endReason?.name); put("error", error?.code?.name); put("ended_in", endedIn.name)
-    put("reconnect_count", reconnectCount); put("reconnect_millis", reconnectMillis); put("longest_reconnect_millis", longestReconnectMillis)
-    put("mute_count", muteCount); put("muted_millis", mutedMillis); put("hold_count", holdCount); put("held_millis", heldMillis)
-    put("audio_route", audioRoute.name); put("audio_route_changes", audioRouteChanges); put("from_push", fromPush)
-    put("started_at_epoch_millis", startedAtEpochMillis); put("ended_at_epoch_millis", endedAtEpochMillis)
-    quality?.let { q ->
-        putJsonObject("quality") {
-            put("local_talk_millis", q.localTalkMillis); put("remote_talk_millis", q.remoteTalkMillis)
-            put("remote_audio_received", q.remoteAudioReceived)
-            q.uplinkLossPercent?.let { put("uplink_loss_percent", it.toJson()) }
-            q.downlinkLossPercent?.let { put("downlink_loss_percent", it.toJson()) }
-            q.roundTripMillis?.let { put("round_trip_millis", it.toJson()) }
-            put("send_kbps", q.sendKbps); put("receive_kbps", q.receiveKbps)
-            put("bytes_sent", q.bytesSent); put("bytes_received", q.bytesReceived)
-            put("worst_network_quality", q.worstNetworkQuality?.name)
-            putJsonArray("notes") { q.notes.forEach { add(it.name) } }
-        }
-    }
-    providerStats?.let { put("provider_stats", it) }
-    putJsonArray("events") {
-        timeline.events.forEach { event -> addJsonObject { put("at_millis", event.atMillis); put("type", event.type.name); event.audioRoute?.let { put("audio_route", it.name) }; event.value?.let { put("value", it) } } }
-    }
-    put("sample_count", timeline.samples.size); put("sample_interval_millis", timeline.sampleIntervalMillis)
+internal fun CallSummary.logJson(): JsonObject {
+    val whole = Json.parseToJsonElement(toJson()).jsonObject
+    val timeline = whole["timeline"] as? JsonObject ?: return whole
+    val short = JsonObject(timeline + mapOf("samples" to JsonArray(emptyList()), "samples_included" to JsonPrimitive(false)))
+    return JsonObject(whole + ("timeline" to short))
 }
-
-private fun CallMeasure.toJson() = buildJsonObject { put("average", average); put("worst", worst) }

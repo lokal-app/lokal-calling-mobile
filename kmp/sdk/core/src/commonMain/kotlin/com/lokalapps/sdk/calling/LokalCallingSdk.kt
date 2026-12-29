@@ -2,6 +2,7 @@ package com.lokalapps.sdk.calling
 
 import com.lokalapps.sdk.calling.internal.ringing.*
 import com.lokalapps.sdk.calling.internal.runtime.*
+import com.lokalapps.sdk.calling.internal.summaries.CoreSummaryFiles
 import com.lokalapps.sdk.core.settings.SdkSettings
 import com.lokalapps.sdk.core.logging.Log
 import com.lokalapps.sdk.core.permissions.microphone.MicrophonePermission
@@ -27,7 +28,10 @@ public object LokalCallingSdk {
     init { MicrophonePermission.install() }
 
     private val runtime by lazy {
-        CallingRuntime(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)).also { it.startOnSpeaker = options.startOnSpeaker }
+        CallingRuntime(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), CoreSummaryFiles()).also {
+            it.startOnSpeaker = options.startOnSpeaker
+            it.keepCallSummaries(SdkSettings.string(KEEP_CALL_SUMMARIES_KEY)?.toBooleanStrictOrNull() ?: false)
+        }
     }
     /** Latest call handle, retained after completion. An active call is not replaced by a rejected attempt. */
     public val currentCall: StateFlow<CallHandle?> get() = runtime.currentCall
@@ -40,6 +44,26 @@ public object LokalCallingSdk {
      * collect at app level, from start-up.
      */
     public val callSummaries: SharedFlow<CallSummary> get() = runtime.callSummaries
+    /**
+     * Sends each finished call's summary to your backend through [uploader], and keeps a summary until it is sent. Set
+     * it at startup, for example in your Application class. Stored summaries are handed over when it is set, after
+     * each call and after [connect], oldest first.
+     *
+     * A summary is dropped, and reported as a non-fatal, when it has waited seven days or been tried fifteen times,
+     * and the oldest go when more than fifty wait. From the first time an uploader is set, summaries are kept in
+     * later runs too, before your code sets it again, as for a call that wakes a closed app. Null stops that and
+     * removes the stored ones.
+     *
+     * At a logout, which is [disconnect] of the only provider the user is on, or [shutdown], the SDK makes one last
+     * upload run, of five seconds at most, and then removes what waits, tried or not: with many waiting, the run can
+     * end before some are handed over. [disconnect] returns when that is over, so sign your own session out after it
+     * returns. With no user connected, as right after the app starts, neither is a logout:
+     * what waits stays for the next connect.
+     */
+    public fun setCallSummaryUploader(uploader: CallSummaryUploader?) {
+        SdkSettings.setString(KEEP_CALL_SUMMARIES_KEY, (uploader != null).toString())
+        runtime.setCallSummaryUploader(uploader)
+    }
     /**
      * The call in progress, measured so far: the numbers its [CallSummary.quality] will end with, for showing during
      * the call. Null with no call, and until the provider measured something. It changes about every two seconds
@@ -233,5 +257,8 @@ internal const val HANG_UP_IN_NOTIFICATION_KEY = "show_hang_up_in_notification"
 internal const val CALLKIT_ICON_KEY = "callkit_icon_name"
 
 internal const val CALLS_IN_RECENTS_KEY = "show_calls_in_recents"
+
+/** Whether the app has set a call summary uploader, so summaries are kept in a run before it sets one again. */
+internal const val KEEP_CALL_SUMMARIES_KEY = "keep_call_summaries"
 
 private val DEFAULT_OPTIONS = CallingOptions()

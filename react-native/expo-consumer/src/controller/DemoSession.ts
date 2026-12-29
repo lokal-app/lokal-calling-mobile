@@ -1,4 +1,4 @@
-import { checkLifetime, defaultSettings, NO_CREDENTIALS, STEP_DELAYS, STEP_MODES, STEP_REPLIES, type BackendMode, type DemoSettings } from '../data/DemoSettings.ts';
+import { checkLifetime, defaultSettings, NO_CREDENTIALS, SAMPLE_LIMITS, STEP_DELAYS, STEP_MODES, STEP_REPLIES, UPLOAD_REPLIES, type BackendMode, type DemoSettings } from '../data/DemoSettings.ts';
 import { readPick, toggledPick } from '../providers/PickedProviders.ts';
 import { DemoUsers } from '../data/DemoUsers.ts';
 import { isObject, TestDocuments } from '../sdk/TestDocuments.ts';
@@ -30,6 +30,11 @@ export class DemoSession {
     if (reply) this.state.stepReply = reply;
     const delay = STEP_DELAYS.find((it) => it === value.stepDelaySeconds);
     if (delay !== undefined) this.state.stepDelaySeconds = delay;
+    // Kept too, so a summary that waited through a restart gets the same answer.
+    if (typeof value.summaryUploader === 'boolean') this.state.summaryUploader = value.summaryUploader;
+    const uploadReply = UPLOAD_REPLIES.find((it) => it === value.uploadReply);
+    if (uploadReply) this.state.uploadReply = uploadReply;
+    if (SAMPLE_LIMITS.includes(value.uploadSamples as number)) this.state.uploadSamples = value.uploadSamples as number;
     if (value.connected === true) this.connectedSetup = { ...this.state };
   }
 
@@ -99,9 +104,9 @@ export class DemoSession {
 
   saved(): object {
     const setup = this.connectedSetup ?? this.state;
-    const { stepHandler, stepMode, stepReply, stepDelaySeconds } = this.state;
+    const { stepHandler, stepMode, stepReply, stepDelaySeconds, summaryUploader, uploadReply, uploadSamples } = this.state;
     return { users: this.users.saved(), userId: setup.userId, lifetime: setup.lifetime, backendMode: setup.backendMode, providers: setup.providers, channel: setup.channel,
-      connected: this.connectedSetup !== null, stepHandler, stepMode, stepReply, stepDelaySeconds };
+      connected: this.connectedSetup !== null, stepHandler, stepMode, stepReply, stepDelaySeconds, summaryUploader, uploadReply, uploadSamples };
   }
 
   private changed(): void {

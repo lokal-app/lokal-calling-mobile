@@ -1,5 +1,6 @@
 package com.lokalapps.sdk.calling
 
+import com.lokalapps.sdk.calling.internal.summaries.MemorySummaryFiles
 import com.lokalapps.sdk.calling.internal.ringing.IncomingCallAlerts
 import com.lokalapps.sdk.calling.internal.runtime.*
 
@@ -51,7 +52,7 @@ class TwoProvidersTest : CallingRuntimeTestBase() {
     private fun TestScope.two(connected: Boolean = true): Two {
         val alerts = Alerts()
         val phone = FakePhoneCalls()
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone(), phone, RecordingAudioLog(), incomingAlerts = { alerts },
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone(), phone, RecordingAudioLog(), incomingAlerts = { alerts },
             backgroundAudio = { null }, wallMillis = { now }, elapsedMillis = { testScheduler.currentTime })
         val fakes = TwoFakeProviders(backgroundScope, connected)
         val events = mutableListOf<CallingEvent>()

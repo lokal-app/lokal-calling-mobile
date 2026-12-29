@@ -52,6 +52,8 @@ internal class RuntimeCall(
     private var pushedAt: Long? = null,
     /** Gets the call's summary once, after its last event. */
     private val onSummary: (CallSummary) -> Unit = {},
+    /** The user the call's provider is logged in as now, for the summary. Null when nobody is. */
+    private val userId: () -> String? = { null },
     caller: Caller = Caller(),
     /** How the invitation asked to show the caller. A later ring push's name and photo come before it. */
     val invited: Caller = Caller(),
@@ -76,6 +78,10 @@ internal class RuntimeCall(
     override val audio = Audio()
 
     val provider get() = context.call.provider
+    // Kept from the first time it is known: a call that ends because the user logged out has no login left when its
+    // summary is made. Read once the provider has the call, on the SDK's thread, never on the thread that called call().
+    private var userIdSeen: String? = null
+    private fun knownUserId(): String? = userIdSeen ?: userId()?.also { userIdSeen = it }
     /** Starts every log line about this call. */
     private val about get() = "provider=${provider.code}, callId=$callId"
     val completed get() = state.value.status.let { it is CallStatus.Ended || it is CallStatus.Failed }
@@ -199,6 +205,7 @@ internal class RuntimeCall(
 
     /** Gives this call to the provider's [call] and follows its state until it ends. */
     fun follow(call: ProviderCall) {
+        knownUserId()
         providerCall = call
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             call.state
@@ -226,6 +233,7 @@ internal class RuntimeCall(
     }
 
     private fun update(snapshot: ProviderCallState.Ongoing) {
+        knownUserId()
         val wasPreparing = (state.value.status as? CallStatus.Ongoing)?.phase == CallPhase.PREPARING
         // The provider still rings until the accept check says GO; here, the user has already answered.
         val phase = if (waitingForCheck && snapshot.phase == CallPhase.INCOMING) CallPhase.CONNECTING else snapshot.phase
@@ -333,6 +341,7 @@ internal class RuntimeCall(
                 startedAtEpochMillis = startedAtWall, endedAtEpochMillis = wallMillis(),
                 quality = providerCall?.quality, providerStats = providerCall?.providerStats,
                 timeline = timeline.timeline(),
+                userId = knownUserId(),
             ))
         } catch (e: CancellationException) {
             throw e

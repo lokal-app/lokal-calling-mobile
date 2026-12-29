@@ -2,6 +2,7 @@ package com.lokalapps.sdk.calling.reactnative
 
 import com.lokalapps.sdk.calling.CallingProvider
 import com.lokalapps.sdk.calling.InvalidBackendDataException
+import com.lokalapps.sdk.calling.CallSummaryUpload
 import com.lokalapps.sdk.calling.StepAnswer
 import com.lokalapps.sdk.core.reactnative.questions.JsAnswerException
 import kotlinx.serialization.json.JsonPrimitive
@@ -24,6 +25,17 @@ class JsProvidersTest {
         }
         assertEquals("JS answered the ACCEPT step with GO, not 'go' or 'stop'.",
             assertThrows(JsAnswerException::class.java) { stepAnswer(mapOf("answer" to "GO"), "ACCEPT") }.message)
+    }
+
+    @Test fun anUploadAnswerIsExactlyOneOfTheThree() {
+        assertEquals(CallSummaryUpload.SENT, summaryUpload(mapOf("answer" to "sent")))
+        assertEquals(CallSummaryUpload.TRY_LATER, summaryUpload(mapOf("answer" to "try_later")))
+        assertEquals(CallSummaryUpload.GIVE_UP, summaryUpload(mapOf("answer" to "give_up")))
+        for (data in listOf(null, emptyMap(), mapOf("answer" to "SENT"), mapOf("answer" to true))) {
+            assertThrows(JsAnswerException::class.java) { summaryUpload(data) }
+        }
+        assertEquals("JS answered a call summary upload with SENT, not 'sent', 'try_later' or 'give_up'.",
+            assertThrows(JsAnswerException::class.java) { summaryUpload(mapOf("answer" to "SENT")) }.message)
     }
 
     @Test fun credentialsAreTheJsObjectAndNoAnswerThrows() {

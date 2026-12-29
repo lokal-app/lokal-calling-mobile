@@ -1,5 +1,6 @@
 package com.lokalapps.sdk.calling
 
+import com.lokalapps.sdk.calling.internal.summaries.MemorySummaryFiles
 import com.lokalapps.sdk.calling.internal.ringing.*
 import com.lokalapps.sdk.calling.internal.runtime.*
 
@@ -51,7 +52,7 @@ class RingAlertTest {
 
     @Test fun canRingInBackgroundIsReadFreshEachTime() = runTest {
         var on = true
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone(), backgroundRinging = { on })
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone(), backgroundRinging = { on })
         assertTrue(runtime.canRingInBackground)
         // The user turns notifications off in the settings.
         on = false

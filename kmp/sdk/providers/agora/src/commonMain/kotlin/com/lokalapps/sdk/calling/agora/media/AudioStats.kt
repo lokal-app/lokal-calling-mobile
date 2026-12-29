@@ -51,6 +51,9 @@ internal class CallStats(val quality: CallQuality, val providerStats: JsonObject
  * Adds up one call's [AudioStats]. Not thread-safe: the call's coordinator owns it. A fault in here never reaches
  * the call: [guard] reports it, and the call's summary then has no numbers.
  */
+
+/** A delay Agora measured. It reports 0 before it has one, and 65535 when it has none. */
+private val MEASURED_MILLIS = 1 until 65_535
 internal class AudioStatsCollector(private val guard: CallStatsGuard = CallStatsGuard("agora")) {
     private var seen = false
     private var localTalk = 0L
@@ -92,6 +95,8 @@ internal class AudioStatsCollector(private val guard: CallStatsGuard = CallStats
      */
     private var sentSince = false
     private var playedSince = false
+    /** Whether Agora's latest channel report had a delay it could measure. */
+    private var delayMeasuredNow = false
 
     fun add(stats: AudioStats, silenced: Boolean = false, held: Boolean = false) { guard.run("add") { addNow(stats, silenced, held) } }
 
@@ -115,11 +120,12 @@ internal class AudioStatsCollector(private val guard: CallStatsGuard = CallStats
                 if (sentSince) txLoss.add(stats.txLossPercent)
                 if (playedSince) rxLoss.add(stats.rxLossPercent)
                 sentSince = !silenced; playedSince = !held
-                // Zero is Agora's "not measured yet".
-                if (stats.serverDelayMillis > 0) delay.add(stats.serverDelayMillis)
+                // Zero is Agora's "not measured yet", and 65535 its "can't measure now", as while reconnecting.
+                delayMeasuredNow = stats.serverDelayMillis in MEASURED_MILLIS
+                if (delayMeasuredNow) delay.add(stats.serverDelayMillis)
                 txKbps.add(stats.txAudioKbps); rxKbps.add(stats.rxAudioKbps)
                 txBytes = stats.txAudioBytes; rxBytes = stats.rxAudioBytes
-                if (stats.gatewayRoundTripMillis > 0) gateway.add(stats.gatewayRoundTripMillis)
+                if (stats.gatewayRoundTripMillis in MEASURED_MILLIS) gateway.add(stats.gatewayRoundTripMillis)
                 if (stats.cpuAppPercent > 0) cpuApp.add(stats.cpuAppPercent)
                 if (stats.cpuTotalPercent > 0) cpuTotal.add(stats.cpuTotalPercent)
                 if (stats.memoryAppPercent > 0) memoryApp.add(stats.memoryAppPercent)
@@ -174,7 +180,9 @@ internal class AudioStatsCollector(private val guard: CallStatsGuard = CallStats
     /** [live]: the call is in progress, so who is speaking now is worth saying. */
     private fun quality(live: Boolean) = CallQuality(
         localTalkMillis = localTalk, remoteTalkMillis = remoteTalk, remoteAudioReceived = remotePlayed,
-        uplinkLossPercent = txLoss.measure(), downlinkLossPercent = rxLoss.measure(), roundTripMillis = delay.measure(),
+        uplinkLossPercent = txLoss.measure(), downlinkLossPercent = rxLoss.measure(),
+        // During the call, no delay when the latest report had none: an old one would pass for the delay now.
+        roundTripMillis = delay.measure().takeIf { !live || delayMeasuredNow },
         sendKbps = txKbps.average(), receiveKbps = rxKbps.average(), bytesSent = txBytes, bytesReceived = rxBytes,
         worstNetworkQuality = gradeOf(worstGrade), networkQuality = gradeOf(gradeNow),
         localSpeaking = localSpeaking.takeIf { live }, remoteSpeaking = remoteSpeaking.takeIf { live },
@@ -226,7 +234,7 @@ internal class AudioStatsCollector(private val guard: CallStatsGuard = CallStats
         listOf(txLoss, rxLoss, delay, txKbps, rxKbps, mos, endToEnd, heardLoss, jitterBuffer).forEach { it.reset() }
         listOf(gateway, cpuApp, cpuTotal, memoryApp, memoryAppMegabytes, memoryTotal, frozenShare, networkDelay, deviceDelay).forEach { it.reset() }
         concealments = null; poorReasons = 0; networkType = null; networkChanges = 0; sentSampleRate = null; codec = null; firstAudioMillis = null
-        sentSince = false; playedSince = false
+        sentSince = false; playedSince = false; delayMeasuredNow = false
         gradeNow = 0; localSpoke = false; remoteSpoke = false; localSpeaking = null; remoteSpeaking = null
         txBytes = null; rxBytes = null; worstGrade = 0; lowestMos = null; frozenNow = null; frozenBefore = 0
     }

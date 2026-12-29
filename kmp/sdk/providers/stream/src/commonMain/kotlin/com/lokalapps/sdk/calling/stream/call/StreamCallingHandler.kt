@@ -29,6 +29,7 @@ internal class StreamCallingHandler(
 
     private val connectionStatus = MutableStateFlow(ProviderConnection())
     override val connection: StateFlow<ProviderConnection> = connectionStatus.asStateFlow()
+    override val userId: String? get() = config?.userId
 
     override fun readiness(): ProviderReadiness =
         if (connected) ProviderReadiness.Ready

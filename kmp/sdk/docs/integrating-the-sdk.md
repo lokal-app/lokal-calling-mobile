@@ -17,7 +17,7 @@ pluginManagement {
     }
 }
 plugins {
-    id("com.lokalapps.sdk.core.settings") version "1.0.0-rc.8"
+    id("com.lokalapps.sdk.core.settings") version "1.0.0-rc.9"
     id("com.lokalapps.sdk.calling.settings") version "1.0.0-rc.2"
 }
 dependencyResolutionManagement {
@@ -30,7 +30,7 @@ dependencyResolutionManagement {
 
 // the shared KMP module
 plugins {
-    id("com.lokalapps.sdk.core.host") version "1.0.0-rc.8"
+    id("com.lokalapps.sdk.core.host") version "1.0.0-rc.9"
 }
 lokalSdkHost {
     calling { providers = listOf(com.lokalapps.sdk.calling.host.LokalCallingProvider.AGORA) }
@@ -117,6 +117,8 @@ Call data names one provider:
 | `call_step_timeout_millis` | `callStepTimeoutMillis` | 10000 |
 
 One setting isn't a time: `call_step_mode` (`callStepMode`) is `"parallel"`, the default, or `"sequential"`. It says whether an accept waits for your accept check (see [Checking the accept with your backend](backend-contract.md#checking-the-accept-with-your-backend)). Any other value is refused.
+
+Another is a count: `call_summary_max_samples` (`callSummaryMaxSamples`), 0 by default. It is the most `timeline.samples` a call's summary keeps when the SDK stores it for your call summary uploader (see [Sending them to your backend](calls.md#a-summary-of-each-call)). With 0 it keeps none. A call with more samples than this is thinned evenly, keeping its first and its last. A call measures up to 720, about 165 KB, so 720 keeps them all; 60 is about 14 KB. Anything but a whole number, 0 or above, is refused.
 
 Ring timeout ends an unanswered call with `NO_ANSWER`. Reconnect timeout is the overall recovery window before `CONNECTION_LOST`; peer detection time counts toward that window. Detection requests an interval from the provider, so it is not an exact callback deadline. Keep it shorter than the reconnect window to allow useful recovery time after detection. Provider connection limits sign-in, media connection limits the wait for audio after acceptance, credential request limits token fetches and renewals, and call step limits the wait for your accept check (see [Checking the accept with your backend](backend-contract.md#checking-the-accept-with-your-backend)).
 
@@ -233,7 +235,7 @@ On iOS, Core's microphone code is in its `core-permissions-microphone` module, w
 
 ## Logging and Core runtime
 
-Calling adopts `com.lokalapps.sdk.core.producer:1.0.0-rc.8` once at the root. Core automatically adds its **full `core-runtime` bundle** as a commonMain API dependency to Calling core and all provider modules, generates reusable SDK metadata, and instruments direct Core Log calls. There is no manually maintained Core runtime dependency in Calling modules. The producer toolchain is Core's: Kotlin 2.4.10, Gradle 9.6.1 and AGP 9.2.1, with the KMP Android library plugin (`com.android.kotlin.multiplatform.library`), so a module's Android unit tests live in `src/androidHostTest` and run with `testAndroidHostTest`. Core's convention also gives every module `kotlin("test")` and Core's test kit on `commonTest`, and the generated `SdkInfo.version` is the module version the status reports carry.
+Calling adopts `com.lokalapps.sdk.core.producer:1.0.0-rc.9` once at the root. Core automatically adds its **full `core-runtime` bundle** as a commonMain API dependency to Calling core and all provider modules, generates reusable SDK metadata, and instruments direct Core Log calls. There is no manually maintained Core runtime dependency in Calling modules. The producer toolchain is Core's: Kotlin 2.4.10, Gradle 9.6.1 and AGP 9.2.1, with the KMP Android library plugin (`com.android.kotlin.multiplatform.library`), so a module's Android unit tests live in `src/androidHostTest` and run with `testAndroidHostTest`. Core's convention also gives every module `kotlin("test")` and Core's test kit on `commonTest`, and the generated `SdkInfo.version` is the module version the status reports carry.
 
 Calling sets `sdkNickname=LokalCallingSDK` in SDK `gradle.properties`, so its log lines start with `[LokalCallingSDK] `. Without that line the nickname would default to `calling`, derived from `com.lokalapps.sdk.calling`. Set `lokalLogging { identifierEnabled.set(false) }` in the root to omit the prefix, or configure `LokalLoggingExtension` in one module for a module-specific override. Metadata remains available as `com.lokalapps.sdk.calling.metadata.m_core.SdkInfo` and `com.lokalapps.sdk.calling.metadata.m_providers.m_agora.SdkInfo`.
 
@@ -275,7 +277,7 @@ Messages are lazy and silent before registration. SDK code imports Core Log dire
 | Your backend's messages | `unreadable_server_message`, `ignored_server_message` (an action other than `end`) |
 | App setup | `no_credential_provider`, `no_connect_request_provider`, `second_provider_instance`, `core_startup_hook_missing` (Core's startup didn't run; `check` says what then can't work: `ringing`, `background_ringing` or `microphone`), `call_url_invalid` (the app's call deep link isn't a URL like `myapp://call`; the launch screen opens instead), `call_url_unhandled` (no activity of the app opens the call deep link) |
 | App setup or flow | `call_before_connect` (the app called before it connected), `call_provider_not_in_connect_data`, `microphone_not_ready` (a call or answer had to ask for the microphone; an unavailable one is Core's `permission_unavailable`), `ring_blocked` (a call couldn't ring: notifications or the channel off), `ring_without_full_screen` (a call rang with the screen dark), `lock_screen_not_limited` (more than one activity showed over the lock screen during calls, and none is marked), `call_screen_not_marked` (the call link opens an activity that isn't marked while others are, so a locked phone doesn't show the call) |
-| The platform or Agora | `incoming_alert_failed`, `ring_outlived_process` (a call notification left by a process that ended while it rang; removed when the app starts again), `push_alert_failed`, `ringtone_failed`, `ring_silencer_failed` (the power and volume keys can't silence the ring), `lock_screen_failed`, `callkit_icon_failed`, `background_service_failed`, `background_audio_failed`, `callkit_report_failed` (not Do Not Disturb or a blocked caller), `callkit_reset`, `signaling_start_failed`, `signaling_release_failed`, `unknown_signaling_state`, `audio_start_failed`, `audio_route_refused`, `audio_devices_watch_failed`, `microphone_on_rejected` and `microphone_off_rejected` (Agora refused to turn the microphone on or off), `join_settings_refused`, `parameter_refused`, `engine_release_late`, `callkit_action_timed_out`, `background_audio_no_microphone`, `pending_pushes_dropped`, `agora_audio_error` (an audio error the SDK doesn't end calls for; once per code per app run) |
+| The platform or Agora | `incoming_alert_failed`, `ring_outlived_process` (a call notification left by a process that ended while it rang; removed when the app starts again), `push_alert_failed`, `ringtone_failed`, `ring_silencer_failed` (the power and volume keys can't silence the ring), `lock_screen_failed`, `callkit_icon_failed`, `background_service_failed`, `background_audio_failed`, `callkit_report_failed` (not Do Not Disturb or a blocked caller), `callkit_reset`, `signaling_start_failed`, `signaling_release_failed`, `unknown_signaling_state`, `audio_start_failed`, `audio_route_refused`, `audio_devices_watch_failed`, `microphone_on_rejected` and `microphone_off_rejected` (Agora refused to turn the microphone on or off), `microphone_failed_after_resume` (the microphone failed right after a call resumed from a phone call without Agora's word that it was back; the call ended), `join_settings_refused`, `parameter_refused`, `engine_release_late`, `callkit_action_timed_out`, `background_audio_no_microphone`, `pending_pushes_dropped`, `agora_audio_error` (an audio error the SDK doesn't end calls for; once per code per app run) |
 
 Error tags and other arguments are preserved; logger callback exceptions do not abort operations.
 

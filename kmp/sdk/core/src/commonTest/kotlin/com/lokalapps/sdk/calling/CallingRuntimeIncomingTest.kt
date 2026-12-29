@@ -1,5 +1,6 @@
 package com.lokalapps.sdk.calling
 
+import com.lokalapps.sdk.calling.internal.summaries.MemorySummaryFiles
 import com.lokalapps.sdk.calling.internal.runtime.*
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -24,7 +25,7 @@ class CallingRuntimeIncomingTest : CallingRuntimeTestBase() {
 
     @Test fun anIncomingCallIsHandedToThePlatformToRingInTheBackground() = runTest {
         val ringing = mutableListOf<String>()
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone(), incomingAlerts = { com.lokalapps.sdk.calling.internal.ringing.IncomingCallAlerts { ringing += it.callId } })
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone(), incomingAlerts = { com.lokalapps.sdk.calling.internal.ringing.IncomingCallAlerts { ringing += it.callId } })
         val provider = FakeCallingProvider(backgroundScope)
         runtime.register(provider); runCurrent()
         provider.invite("incoming"); runCurrent()
@@ -38,7 +39,7 @@ class CallingRuntimeIncomingTest : CallingRuntimeTestBase() {
     @Test fun aCallThatRingsWithNoPlatformRingingIsReportedOnce() = runTest {
         val log = com.lokalapps.sdk.core.testkit.RecordingLogger().also { com.lokalapps.sdk.core.logging.Log.setLogger(it) }
         try {
-            val runtime = CallingRuntime(backgroundScope, FakeMicrophone(), incomingAlerts = { null })
+            val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone(), incomingAlerts = { null })
             val provider = FakeCallingProvider(backgroundScope)
             runtime.register(provider); runCurrent()
             provider.invite("first"); runCurrent()
@@ -61,7 +62,7 @@ class CallingRuntimeIncomingTest : CallingRuntimeTestBase() {
             assertNull(runtime.currentCall.value)
             (it as RuntimeCall).setSystemIncomingCallVisible(true)
         }
-        runtime = CallingRuntime(backgroundScope, FakeMicrophone(), incomingAlerts = { alerts })
+        runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone(), incomingAlerts = { alerts })
         val provider = FakeCallingProvider(backgroundScope)
         runtime.register(provider); runCurrent()
         provider.invite("native"); runCurrent()
@@ -92,7 +93,7 @@ class CallingRuntimeIncomingTest : CallingRuntimeTestBase() {
             override fun ringing(call: CallHandle) = Unit
             override fun handled(callId: String) { handled += callId }
         }
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone(), incomingAlerts = { alerts })
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone(), incomingAlerts = { alerts })
         val provider = FakeCallingProvider(backgroundScope)
         runtime.register(provider); runCurrent()
         provider.invite("answered"); runCurrent()

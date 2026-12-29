@@ -1,5 +1,6 @@
 package com.lokalapps.sdk.calling
 
+import com.lokalapps.sdk.calling.internal.summaries.MemorySummaryFiles
 import com.lokalapps.sdk.calling.internal.runtime.*
 
 import com.lokalapps.sdk.calling.testkit.FakeCallingProvider
@@ -31,7 +32,7 @@ class AutoConnectTest {
     private val offline = CallingError(CallingErrorCode.PROVIDER_FAILURE, "Offline.")
 
     private fun TestScope.setup(): Pair<CallingRuntime, FakeCallingProvider> {
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone())
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone())
         val provider = FakeCallingProvider(backgroundScope, connected = false)
         runtime.register(provider)
         return runtime to provider

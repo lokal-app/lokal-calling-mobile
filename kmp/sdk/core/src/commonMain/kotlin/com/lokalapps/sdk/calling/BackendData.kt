@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 
 
@@ -25,6 +26,7 @@ internal object Keys {
     const val CREDENTIAL_REQUEST_TIMEOUT = "credential_request_timeout_millis"
     const val CALL_STEP_TIMEOUT = "call_step_timeout_millis"
     const val CALL_STEP_MODE = "call_step_mode"
+    const val CALL_SUMMARY_MAX_SAMPLES = "call_summary_max_samples"
     const val CALL_ID = "call_id"
     const val METADATA = "metadata"
     const val PUSH_WAKES_CALLEE = "push_wakes_callee"
@@ -80,6 +82,7 @@ public data class ConnectRequest internal constructor(
                 credentialRequestTimeoutMillis = settings.millis(Keys.CREDENTIAL_REQUEST_TIMEOUT, 1..Long.MAX_VALUE) ?: defaults.credentialRequestTimeoutMillis,
                 callStepTimeoutMillis = settings.millis(Keys.CALL_STEP_TIMEOUT, 1..Long.MAX_VALUE) ?: defaults.callStepTimeoutMillis,
                 callStepMode = settings.callStepMode() ?: defaults.callStepMode,
+                callSummaryMaxSamples = settings.count(Keys.CALL_SUMMARY_MAX_SAMPLES) ?: defaults.callSummaryMaxSamples,
             )
         }
 
@@ -205,6 +208,13 @@ public data class CallingSettings(
     val callStepTimeoutMillis: Long = 10_000,
     /** Whether an accepted call is answered at once, alongside the app's accept check, or after it. */
     val callStepMode: CallStepMode = CallStepMode.PARALLEL,
+    /**
+     * The most [CallTimeline.samples] a call's summary keeps when it is stored for the app's [CallSummaryUploader].
+     * 0, the default, keeps none: the samples are most of a long call's summary, up to about 165 KB, and many
+     * backends don't want them for every call. A call with more is thinned evenly, keeping its first and its last.
+     * [LokalCallingSdk.callSummaries] gives them all either way.
+     */
+    val callSummaryMaxSamples: Int = 0,
 ) {
     init {
         require(incomingCallRingTimeoutMillis in 1..MAX_RING_TIMEOUT_MILLIS) { "incomingCallRingTimeoutMillis must be 1 to $MAX_RING_TIMEOUT_MILLIS" }
@@ -214,6 +224,7 @@ public data class CallingSettings(
         require(callMediaConnectionTimeoutMillis > 0) { "callMediaConnectionTimeoutMillis must be above 0" }
         require(credentialRequestTimeoutMillis > 0) { "credentialRequestTimeoutMillis must be above 0" }
         require(callStepTimeoutMillis > 0) { "callStepTimeoutMillis must be above 0" }
+        require(callSummaryMaxSamples >= 0) { "callSummaryMaxSamples must be 0 or above" }
     }
 
     public companion object {
@@ -268,6 +279,11 @@ private fun JsonObject.millis(key: String, range: LongRange): Long? {
     val limit = if (range.last == Long.MAX_VALUE) "above ${range.first - 1}" else "${range.first} to ${range.last}"
     if (number == null || number !in range) bad("${Keys.SETTINGS}.$key", "a whole number of milliseconds, $limit")
     return number
+}
+
+private fun JsonObject.count(key: String): Int? {
+    val value = this[key]?.takeUnless { it is JsonNull } ?: return null
+    return (value as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull?.takeIf { it >= 0 } ?: bad("${Keys.SETTINGS}.$key", "a whole number, 0 or above")
 }
 
 private fun JsonObject.callStepMode(): CallStepMode? {

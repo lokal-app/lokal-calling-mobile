@@ -1,5 +1,6 @@
 package com.lokalapps.sdk.calling
 
+import com.lokalapps.sdk.calling.internal.summaries.MemorySummaryFiles
 import com.lokalapps.sdk.calling.internal.runtime.*
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -229,7 +230,7 @@ class CallingRuntimeStateAndEventsTest : CallingRuntimeTestBase() {
     }
 
     @Test fun slowSubscriberReceivesEveryEventInOrder() = runTest {
-        val runtime = CallingRuntime(backgroundScope, FakeMicrophone())
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone())
         val gate = CompletableDeferred<Unit>()
         val received = mutableListOf<CallingEvent>()
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { runtime.events.collect { gate.await(); received += it } }

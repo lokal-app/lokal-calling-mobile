@@ -160,6 +160,8 @@ class CallController {
     fun setHangUpInNotification(on: Boolean) { LokalCallingSdk.configure { showHangUpInNotification = on }; optionSet("showHangUpInNotification", on) }
     /** The app's call step handler and the backend's `call_step_mode`. */
     val acceptCheck = AcceptCheck(session)
+    /** The app's call summary uploader, and how the demo's backend answers it. */
+    val summaryUpload = SummaryUpload(session)
     private val ring = MutableStateFlow(LokalCallingSdk.options.ringtone)
     /** The SDK's saved ringtone: null for the phone's. */
     val ringtone = ring.asStateFlow()

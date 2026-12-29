@@ -161,4 +161,28 @@ class BackendDataTest {
         assertEquals("the data must be a JSON object", assertFailsWith<InvalidBackendDataException> { CredentialAnswer.fromJson("[1]") }.message)
         assertTrue(assertFailsWith<InvalidBackendDataException> { CredentialAnswer.fromJson("{nope") }.message.orEmpty().startsWith("the data isn't valid JSON"))
     }
+
+    @Test fun callSummaryMaxSamplesIsZeroUnlessTheBackendSetsIt() {
+        fun max(settings: String) = ConnectRequest.fromJson("""{"settings":$settings,"providers":[]}""").settings.callSummaryMaxSamples
+        assertEquals(0, CallingSettings().callSummaryMaxSamples)
+        assertEquals(0, max("{}"))
+        assertEquals(0, max("""{"call_summary_max_samples":null}"""))
+        assertEquals(0, max("""{"call_summary_max_samples":0}"""))
+        assertEquals(120, max("""{"call_summary_max_samples":120}"""))
+        for (value in listOf("\"120\"", "-1", "1.5", "true", "{}")) {
+            assertEquals("settings.call_summary_max_samples must be a whole number, 0 or above",
+                assertFailsWith<InvalidBackendDataException> { max("""{"call_summary_max_samples":$value}""") }.message, value)
+        }
+    }
+
+    @Test fun aTimelineIsThinnedEvenlyToTheMostItMayCarry() {
+        val timeline = CallTimeline(samples = List(10) { CallSample(atMillis = it * 1_000L) })
+        fun kept(max: Int) = timeline.withAtMost(max).samples.map { it.atMillis / 1_000 }
+        assertEquals(emptyList(), kept(0)); assertFalse(timeline.withAtMost(0).samplesIncluded)
+        assertEquals(listOf(0L), kept(1))
+        assertEquals(listOf(0L, 9L), kept(2))
+        assertEquals(listOf(0L, 3L, 6L, 9L), kept(4))
+        assertEquals((0L..9L).toList(), kept(10)); assertEquals((0L..9L).toList(), kept(720))
+        assertTrue(timeline.withAtMost(4).samplesIncluded)
+    }
 }

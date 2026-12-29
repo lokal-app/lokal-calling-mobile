@@ -45,7 +45,8 @@
         "call_media_connection_timeout_millis": 18000,
         "credential_request_timeout_millis": 9000,
         "call_step_timeout_millis": 7000,
-        "call_step_mode": "sequential"
+        "call_step_mode": "sequential",
+        "call_summary_max_samples": 120
       },
       "providers": [
         {

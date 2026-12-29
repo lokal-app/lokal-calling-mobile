@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { LokalCalling } from '@lokal-dev/react-native-calling';
-import { callController, demoSession, gameSound, permissions, timeline } from '../../sdk/CallingSetup';
+import { callController, demoSession, gameSound, permissions, timeline, uploadTries } from '../../sdk/CallingSetup';
 import { settingsReadout } from '../../presentation/HeaderText';
 import { useDemo } from '../CallingDemoContext';
 import { ActionButton, Card, Choice, Heading, ToggleRow } from '../components/DemoControls';
 import { LifetimeChips } from '../components/LifetimeChips';
-import { BACKEND_MODES, STEP_DELAYS, STEP_MODES, STEP_REPLIES } from '../../data/DemoSettings';
+import { BACKEND_MODES, SAMPLE_LIMITS, STEP_DELAYS, STEP_MODES, STEP_REPLIES, UPLOAD_REPLIES } from '../../data/DemoSettings';
 import { colors, layout } from '../theme/DemoTheme';
 
 import { ValueCard } from './ValueCard';
@@ -14,6 +14,7 @@ export function StatePanel() {
   const vm = useDemo();
   const [providerStatus, setProviderStatus] = useState(LokalCalling.providerStatus);
   const [providerStatusJson, setProviderStatusJson] = useState(LokalCalling.providerStatusJson);
+  const tries = useSyncExternalStore(uploadTries.subscribe, uploadTries.getSnapshot);
   useEffect(() => { void permissions.refresh(); }, []);
   return <ScrollView contentContainerStyle={layout.page} keyboardShouldPersistTaps="handled">
     {vm.providers.map((row) => <ValueCard key={row.code} title={`connections[${row.code}]`} detail="Login state and the reason for a failure." value={vm.connections[row.code] ?? null} />)}
@@ -68,6 +69,16 @@ export function StatePanel() {
         <Choice key={stepReply} label={stepReply} selected={vm.setup.stepReply === stepReply} onPress={() => demoSession.update({ stepReply })} />)}</View>
       <Text style={layout.body}>After (the SDK waits 10 s at most)</Text><View style={layout.wrap}>{STEP_DELAYS.map((stepDelaySeconds) =>
         <Choice key={stepDelaySeconds} label={`${stepDelaySeconds} s`} selected={vm.setup.stepDelaySeconds === stepDelaySeconds} onPress={() => demoSession.update({ stepDelaySeconds })} />)}</View>
+    </Card>
+    <Card><Heading title="Call summary upload" detail="The app's call summary uploader. The SDK keeps each finished call's summary and gives it to the uploader until it is sent: after each call, after a connect, and when the uploader is set. The demo has no backend, so it answers as chosen here." />
+      <ToggleRow label="Set a call summary uploader" value={vm.setup.summaryUploader} onChange={(summaryUploader) => demoSession.update({ summaryUploader })} />
+      <Text style={layout.body}>Backend's call_summary_max_samples (applies from the next connect; saved connect data keeps its own value until it is reset)</Text><View style={layout.wrap}>{SAMPLE_LIMITS.map((uploadSamples) =>
+        <Choice key={uploadSamples} label={uploadSamples === 0 ? 'none' : `${uploadSamples}`} selected={vm.setup.uploadSamples === uploadSamples} onPress={() => demoSession.update({ uploadSamples })} />)}</View>
+      <Text style={layout.body}>An upload is answered</Text><View style={layout.wrap}>{UPLOAD_REPLIES.map((uploadReply) =>
+        <Choice key={uploadReply} label={uploadReply.replace('_', ' ')} selected={vm.setup.uploadReply === uploadReply} onPress={() => demoSession.update({ uploadReply })} />)}</View>
+      <Text style={layout.body}>Latest tries, newest first</Text>
+      {tries.length === 0 ? <Text style={layout.body}>None yet</Text> : tries.map((made, index) =>
+        <Text key={`${made.callId}-${index}`} style={layout.body}>{`${made.reply.replace('_', ' ')} · call ${made.callId} · user_id ${made.userId ?? 'none'} · ${made.samples}`}</Text>)}
     </Card>
     <Card><Heading title="Pushes" detail="Choose what this phone’s ring and cancel pushes tell the other phone." />
       <ToggleRow label="Ring push names the caller" value={vm.setup.pushName} onChange={(pushName) => demoSession.update({ pushName })} />

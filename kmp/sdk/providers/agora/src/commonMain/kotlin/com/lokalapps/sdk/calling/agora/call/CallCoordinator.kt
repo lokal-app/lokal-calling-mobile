@@ -292,9 +292,16 @@ internal class CallCoordinator(
                 // A phone call takes the microphone, and Android may report that as any reason, not only busy.
                 if (AgoraErrors.microphoneRecovers(reason) || HoldCause.PHONE_CALL in holds) {
                     Log.i { "The microphone is busy or interrupted ($reason): callId=$callId" }
+                    timers.cancel(TimerKind.MICROPHONE_BACK)
                     hold(HoldCause.MICROPHONE, true)
                 } else {
                     Log.w { "The microphone failed ($reason): callId=$callId" }
+                    // The hold was just lifted without Agora's word that the microphone was back, and it wasn't.
+                    if (microphoneSettling) {
+                        reportUnexpected("microphone_failed_after_resume", mapOf("call_id" to callId, "code" to reason.toString())) {
+                            "The microphone failed right after the call resumed without Agora's word: callId=$callId, reason=$reason"
+                        }
+                    }
                     fail(AgoraErrors.localAudioFailed(reason))
                 }
             }
@@ -328,6 +335,7 @@ internal class CallCoordinator(
             override fun onMicrophoneBack(callId: String) = dispatch {
                 if (state.value.active?.callId != callId || HoldCause.MICROPHONE !in holds) return@dispatch
                 Log.i { "The microphone is back: callId=$callId" }
+                timers.cancel(TimerKind.MICROPHONE_BACK)
                 hold(HoldCause.MICROPHONE, false)
             }
             override fun onFailure(error: CallingError, callId: String?) = dispatch {
@@ -851,6 +859,8 @@ internal class CallCoordinator(
     /** Why the call is on hold: another call (core asks), or a taken microphone (Agora says). Empty when it isn't. */
     private val holds = mutableSetOf<HoldCause>()
     private enum class HoldCause { PHONE_CALL, MICROPHONE }
+    /** True for a moment after a microphone hold was lifted without Agora's word. A microphone failure that ends the call is then reported. */
+    private var microphoneSettling = false
 
     /** Core's hold for another call, a phone call or another app's. Only a call in progress can be held. */
     fun setOnHold(id: String, onHold: Boolean): CommandResult {
@@ -858,9 +868,16 @@ internal class CallCoordinator(
             ?: return rejected(CallingErrorCode.INVALID_STATE, "Only a call in progress can be held.")
         Log.i { "${if (onHold) "Holding" else "Resuming"} the call for another call: callId=${call.callId}" }
         // On first, so the call sends sound as soon as it resumes. Agora may not start it again by itself.
-        if (!onHold && !setMicrophoneOn(call.callId, true)) {
+        // Each resume starts its own wait, so an earlier one can't lift a hold that a later refusal set.
+        timers.cancel(TimerKind.MICROPHONE_BACK)
+        if (onHold) {
+            // Held again: nothing to turn on.
+        } else if (!setMicrophoneOn(call.callId, true)) {
             // The call stays on hold, without sound, until the microphone comes back or the user hangs up.
             hold(HoldCause.MICROPHONE, true)
+        } else if (HoldCause.MICROPHONE in holds) {
+            // Agora took the microphone back, but it doesn't always say so after it was turned off and on.
+            timers.start(TimerKind.MICROPHONE_BACK, MICROPHONE_BACK_WAIT_MILLIS, call.callId)
         }
         val result = hold(HoldCause.PHONE_CALL, onHold)
         // Off while held, so Android gives the microphone to the other call's app even with this app in front.
@@ -1001,6 +1018,7 @@ internal class CallCoordinator(
         finished.remember(call.callId, told.takeIf { action == SignalAction.END })
         timers.cancelCall()
         holds.clear()
+        microphoneSettling = false
         tokens.cancelMedia()
         safely("stop watching audio devices") { bridge.stopWatchingAudioDevices() }
         safely("leave audio") { bridge.leaveAudio() }
@@ -1056,6 +1074,15 @@ internal class CallCoordinator(
             TimerKind.MEDIA -> if (state.value.active?.callId == id) fail(CallingError(CallingErrorCode.TIMEOUT, "Media connection timed out."))
             TimerKind.PEER_LEFT -> if (state.value.active?.callId == id) finish(CallEndReason.UNKNOWN, false)
             TimerKind.PENDING_PUSHES -> schedulePushExpiry()
+            TimerKind.MICROPHONE_BACK -> if (state.value.active?.callId == id && holds == setOf(HoldCause.MICROPHONE)) {
+                Log.i { "Agora didn't say the microphone is back; resuming the call anyway: callId=$id" }
+                // Only once the call did resume: a refused resume leaves it held, and nothing to report later.
+                if (hold(HoldCause.MICROPHONE, false) is CommandResult.Accepted) {
+                    microphoneSettling = true
+                    timers.start(TimerKind.MICROPHONE_SETTLING, MICROPHONE_SETTLING_MILLIS, id)
+                }
+            }
+            TimerKind.MICROPHONE_SETTLING -> microphoneSettling = false
             TimerKind.RINGING_RETRY -> state.value.active?.takeIf { it.callId == id && it.phase == CallPhase.INCOMING }?.let { send(it, SignalAction.RINGING) }
             TimerKind.RECONNECT -> state.value.active?.takeIf { it.callId == id && it.phase == CallPhase.RECONNECTING }?.let {
                 fail(CallingError(CallingErrorCode.CONNECTION_LOST,
@@ -1171,6 +1198,10 @@ internal class CallCoordinator(
         const val MAX_PUSH_WAIT_MILLIS = 60_000L
         /** How long to wait for the peer's END message after they leave the audio channel. */
         const val PEER_LEFT_GRACE_MILLIS = 2_000L
+        /** How long a call waits, after another call ends, for Agora to say the microphone is back. Then it resumes anyway. */
+        const val MICROPHONE_BACK_WAIT_MILLIS = 6_000L
+        /** How long after that a microphone failure that ends the call is reported as a non-fatal. */
+        const val MICROPHONE_SETTLING_MILLIS = 10_000L
         /** How long an incoming call waits to tell an unreachable caller again that it's ringing. */
         const val RINGING_RETRY_MILLIS = 3_000L
         // While ringing there is no audio yet: the choice is kept and applied when audio joins.

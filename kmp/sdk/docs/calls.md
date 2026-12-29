@@ -64,11 +64,12 @@ Providers own call duration: whole seconds since the attempt first entered `IN_C
 
 ### A summary of each call
 
-`LokalCallingSdk.callSummaries` sends one `CallSummary` per finished call, after the call's last event. Send it to your own analytics, to compare providers and watch call quality. It isn't replayed, so collect it at app level, from start-up. `CallSummary.toJson()` gives it as JSON text with snake_case keys, every field included, to send as it is. In React Native, `LokalCalling.addCallSummaryListener` gives that same JSON as an object, and `LokalCalling.liveCallQuality()` the call in progress's numbers.
+`LokalCallingSdk.callSummaries` sends one `CallSummary` per finished call, after the call's last event. Send it to your own analytics, to compare providers and watch call quality. It isn't replayed, so collect it at app level, from start-up. `CallSummary.toJson()` gives it as JSON text with snake_case keys, to send as it is. In React Native, `LokalCalling.addCallSummaryListener` gives that same JSON as an object, and `LokalCalling.liveCallQuality()` the call in progress's numbers. The JSON has every field, with three exceptions: `quality` has no `local_speaking` or `remote_speaking`, a sample leaves out a key with no value instead of writing null, an event keeps what it carries in a `data` object whose keys depend on its type, and numbers with a fraction are rounded to two decimals. It starts with `schema_version` (1), `sdk_version` and `platform` (`android` or `ios`); `schema_version` goes up when a key is removed or changes its meaning.
 
 | Field | What it says |
 |---|---|
 | `callId`, `provider`, `direction` | Which call, the provider that carried it, and whether this phone made or received it. |
+| `userId` | This phone's user in the call: their ID with that provider, from the connect data, as text. An Agora number such as `1001` is `"1001"`. Each phone sends its own summary of a call, so your backend takes the user from here. Null when the provider didn't say. |
 | `timeToRingMillis` | Outgoing: from `call()` until the call was sent to the other phone. Incoming: from the call's ring push until it rang here. Null when it never rang, or when an incoming call had no push before it. |
 | `timeToConnectMillis` | Outgoing: from `call()` until both phones were in the call. Incoming: from the user's answer until then. Null when it never connected. |
 | `reconnectCount`, `reconnectMillis` | How many times the call showed `RECONNECTING`, and for how long in all. |
@@ -97,7 +98,7 @@ Providers own call duration: whole seconds since the attempt first entered `IN_C
 | `bytesSent`, `bytesReceived` | Bytes of sound, each way. |
 | `worstNetworkQuality` | The worst grade the provider gave this phone's network: `POOR`, `GOOD` or `EXCELLENT`. |
 | `networkQuality` | The grade it gave last. |
-| `localSpeaking`, `remoteSpeaking` | Whether each person is speaking now. Only during the call: null in a summary. |
+| `localSpeaking`, `remoteSpeaking` | Whether each person is speaking now. Only during the call: null in a summary, whose JSON leaves both out. |
 | `notes` | How some of these numbers were measured, as a set of `CallQualityNote`. See below. |
 
 **Notes.** A provider can't always measure a number the way its name suggests. `notes` says so in a form code can read, so your analytics can leave a number out or read it differently:
@@ -120,11 +121,22 @@ Agora and Stream both fill `quality` and `providerStats`, on Android and iOS.
 
   | Start | End | What it means | `value` |
   |---|---|---|---|
-  | `HIGH_LOSS` | `LOSS_NORMAL` | Packet loss, either way, reached 10%. It ends under 5%. | The loss that started it; at the end, the worst of the stretch. |
+  | `HIGH_LOSS` | `LOSS_NORMAL` | Packet loss, either way, reached 10%. It ends under 5%. | The loss that started it; at the end, the worst of the stretch. `direction` says which way that loss was: `UPLINK`, in what this phone sent, or `DOWNLINK`, in what it received. |
   | `HIGH_DELAY` | `DELAY_NORMAL` | The round trip reached 400 ms. It ends under 300 ms. | The delay that started it; at the end, the worst of the stretch. |
   | `POOR_NETWORK` | `NETWORK_RECOVERED` | The provider graded this phone's network as poor. | None. |
   | `NO_AUDIO_ARRIVING` | `AUDIO_ARRIVING` | Nothing arrived from the other person, while connected and not on hold here. | None. |
   | `SLOW_CONNECT` | | The call took five seconds or more to connect after it was answered. | That time, in milliseconds. |
+
+  In the JSON, an event is `at_millis`, `type` and, for a type that carries something, a `data` object:
+
+  | Type | `data` |
+  |---|---|
+  | `AUDIO_ROUTE_CHANGED` | `audio_route` |
+  | `HIGH_LOSS` | `percent`, `direction` |
+  | `LOSS_NORMAL` | `worst_percent`, `direction` |
+  | `HIGH_DELAY` | `millis` |
+  | `DELAY_NORMAL` | `worst_millis` |
+  | `SLOW_CONNECT` | `millis` |
 
   They come from the provider's reports, so each is as late as those are: about two seconds on Agora, up to ten on Stream on Android. A stretch still going on when the call ends has no end event. A call has at most 200 of them.
 - `samples`: the call at one moment each, from when the two phones were in it: the network grade, the delay, the loss each way, the bitrate each way and who was speaking. These are the values at that moment, not averages. A field is null when the provider hadn't measured it.
@@ -143,6 +155,29 @@ LokalCallingSdk.liveCallQuality.collect { quality ->
 `LokalCallingSdk.liveProviderStats` holds the provider's own numbers the same way: what `providerStats` will end with, so far, as a `JsonObject`. It is null with no call, and for a provider that has none. `liveProviderStatsJson` holds the same as JSON text, which is what Swift code should read.
 
 Lengths of time are measured on this phone, on a clock that never jumps. The two epoch times use the phone's own clock, which the user can change. A call turned away before it rang, as busy, has no summary.
+
+**Sending them to your backend.** `callSummaries` isn't replayed, so a summary made with no network, or for a call that woke a closed app, is easy to lose. `LokalCallingSdk.setCallSummaryUploader` takes that over: the SDK keeps each summary and gives it to your uploader until your backend has it. Your uploader only makes the request.
+
+```kotlin
+LokalCallingSdk.setCallSummaryUploader { summaryJson ->
+    when (api.postCallSummary(summaryJson).code) {      // your own API call, on your own thread
+        in 200..299 -> CallSummaryUpload.SENT
+        400, 422 -> CallSummaryUpload.GIVE_UP           // refused for good: no later try would work
+        else -> CallSummaryUpload.TRY_LATER
+    }
+}
+```
+
+- Set it at startup, in your Application class on Android, beside the credential provider.
+- The SDK hands over what waits when you set it, after each call and after `connect()`. Oldest first, up to ten at once. No run starts while a call is in progress, though one that was running goes on, and a logout's last run happens even then.
+- After a `TRY_LATER`, or an uploader that throws, the run starts no further upload: the rest wait for the next one.
+- A summary is dropped when it has waited seven days or been tried fifteen times, and the oldest go when more than fifty wait.
+- The summary your uploader gets has at most `settings.call_summary_max_samples` of the call's `timeline.samples`, thinned evenly when the call has more. That is 0 unless your backend's connect data sets it, and `timeline.samples_included` is then false. The events stay either way, and `callSummaries` always has the samples.
+- The same summary can come twice, as when the app stops right after sending it. Keep one per call and user on your backend.
+- Take the user from the summary's `user_id`, never from who is signed in when it arrives: a summary can wait through a sign-out and be sent by the next user's session. Your backend knows who was in each call, so it can refuse a summary whose user wasn't.
+- At a logout, the SDK makes one last upload run, of five seconds at most, and then removes what waits, tried or not. With many waiting, the run can end before some are handed to the uploader. A logout is `disconnect` of the only provider the user is on, or `shutdown()`. Disconnecting one of two providers isn't one. With no user connected, as right after the app starts, neither is a logout: what waits stays for the next connect. `disconnect` returns when that run is over, so sign your own session out after it returns.
+- A lost summary is reported to your crash reporter as a non-fatal, `call_summary_lost`, with its `reason`: `too_old`, `too_many_tries`, `over_cap`, `broken`, `not_saved`, `gave_up` or `logout`. One report covers every summary lost for that reason at that moment, with their `count`. A `TRY_LATER` is not reported.
+- `setCallSummaryUploader(null)` stops keeping summaries and removes the stored ones.
 
 `LokalCallingSdk.currentCall` is `StateFlow<CallHandle?>`: null before the first call, then the latest handle, retained after completion. An outgoing call shows there from `PREPARING` on, unless another call is active. A refused second attempt emits its own failure without replacing the active handle. Every call carries its own `callId`; core never reuses a previous call's ID.
 

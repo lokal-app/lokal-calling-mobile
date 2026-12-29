@@ -55,6 +55,8 @@ class FakeCallingProvider(
 
     private val connectionState = MutableStateFlow(ProviderConnection(if (connected) ConnectionState.CONNECTED else ConnectionState.DISCONNECTED))
     override val connection: StateFlow<ProviderConnection> = connectionState.asStateFlow()
+    /** The user the fake is logged in as, for a call's summary. */
+    override var userId: String? = null
 
     override suspend fun connect(providerData: JsonObject, credentials: CredentialSource, settings: CallingSettings): CommandResult {
         connectGate?.await()

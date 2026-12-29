@@ -73,14 +73,21 @@ public data class CallSummary internal constructor(
     val providerStats: JsonObject?,
     /** What happened in the call and when, and how it measured every few seconds. */
     val timeline: CallTimeline = CallTimeline(),
+    /**
+     * This phone's user in the call: their ID with the call's [provider], as the backend's connect data gave it, as
+     * text. So your backend can tell whose summary it is from the summary alone. Null when the provider didn't say.
+     */
+    val userId: String? = null,
 ) {
     /** Whether the two phones were ever in the call. */
     val connected: Boolean get() = timeToConnectMillis != null
 
     /**
      * The summary as JSON text, with snake_case keys, for an app's analytics. It has every field, the timeline's
-     * events and samples included. A value the call did not measure is null. The React Native package gives JS
-     * this same JSON.
+     * events and samples included, after `schema_version`, `sdk_version` and `platform`. A value the call did not
+     * measure is null; a sample leaves it out instead. An event keeps what it carries beyond `at_millis` and `type`
+     * in `data`: `audio_route`, `percent` or `worst_percent`, `millis` or `worst_millis`, and `direction`. Numbers with a fraction are rounded to two
+     * decimals. The React Native package gives JS this same JSON.
      */
     public fun toJson(): String = json().toString()
 }

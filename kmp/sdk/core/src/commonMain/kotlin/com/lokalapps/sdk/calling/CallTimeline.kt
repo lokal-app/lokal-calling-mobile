@@ -15,7 +15,24 @@ public data class CallTimeline(
     val samples: List<CallSample> = emptyList(),
     /** The shortest time between two samples. It starts at five seconds and doubles each time a long call fills the list. */
     val sampleIntervalMillis: Long = 5_000,
+    /**
+     * False when the samples were left out of this copy: [samples] is then empty though the call may have measured.
+     * A summary stored for the app's [CallSummaryUploader] has at most the backend's `call_summary_max_samples` of
+     * them, and none by default. Always true on [LokalCallingSdk.callSummaries].
+     */
+    val samplesIncluded: Boolean = true,
 )
+
+/**
+ * This timeline with at most [max] samples: all of them when they fit, none for 0, and otherwise [max] spread evenly
+ * over the call, its first and its last among them.
+ */
+internal fun CallTimeline.withAtMost(max: Int): CallTimeline = when {
+    max <= 0 -> copy(samples = emptyList(), samplesIncluded = false)
+    samples.size <= max -> this
+    max == 1 -> copy(samples = samples.take(1))
+    else -> copy(samples = List(max) { samples[(it.toLong() * (samples.size - 1) / (max - 1)).toInt()] })
+}
 
 /** One thing that happened in a call, and when. */
 public data class CallTimelineEvent(
@@ -31,7 +48,20 @@ public data class CallTimelineEvent(
      * connection, in milliseconds. Null otherwise.
      */
     val value: Double? = null,
+    /**
+     * Which way the loss in [value] was, for [CallTimelineEventType.HIGH_LOSS] and
+     * [CallTimelineEventType.LOSS_NORMAL]. Null otherwise.
+     */
+    val direction: CallLossDirection? = null,
 )
+
+/** Which way packets were lost, as this phone saw it. */
+public enum class CallLossDirection {
+    /** In the sound this phone sent. */
+    UPLINK,
+    /** In the sound this phone received. */
+    DOWNLINK,
+}
 
 public enum class CallTimelineEventType {
     /** The call rang: on the other phone for an outgoing call, here for an incoming one. */
