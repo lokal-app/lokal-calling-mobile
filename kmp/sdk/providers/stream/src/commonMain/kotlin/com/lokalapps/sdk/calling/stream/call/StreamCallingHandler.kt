@@ -583,9 +583,11 @@ internal class StreamCallingHandler(
             StreamCallMessageType.ENDED_BY_SERVER -> {
                 Log.i { "The other phone says the backend ended the call: callId=$callId" }
                 val ringing = call.phase == CallPhase.INCOMING || call.phase == CallPhase.PREPARING || call.phase == CallPhase.OUTGOING
+                val early = call.earlyJoin != null
                 finish(call, ProviderCallState.Ended(CallEndReason.ENDED_BY_SERVER))
-                // A ringing call is withdrawn or declined by the other phone itself.
-                if (!ringing) login.stream.leave(call.ref)
+                // A ringing call is withdrawn or declined by the other phone itself. Audio that joined while it
+                // rang is left here: the other phone's rejection then finds no call to leave it for.
+                if (!ringing || early) login.stream.leave(call.ref)
             }
             else -> Log.i { "Ignored a Stream call message of an unknown type: callId=$callId, body=$body" }
         }

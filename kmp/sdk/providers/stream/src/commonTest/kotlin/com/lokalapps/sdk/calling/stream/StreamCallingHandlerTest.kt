@@ -305,6 +305,16 @@ class StreamCallingHandlerTest {
         assertEquals(listOf(early("call-e10")), f.stream.leaves)
     }
 
+    @Test fun aRingTheOtherPhoneSaysTheBackendEndedLeavesItsAudio() = earlyTest { f ->
+        val call = f.handler.startCall("call-e10b", callData); runCurrent()
+        f.stream.events.onMessage("call-e10b", "1002", buildJsonObject { put("type", "ended_by_server") }); runCurrent()
+        assertEquals(CallEndReason.ENDED_BY_SERVER, assertIs<ProviderCallState.Ended>(call.state.value).reason)
+        assertEquals(listOf(early("call-e10b")), f.stream.leaves)
+        // The other phone's rejection follows, and finds no call: the audio isn't left twice.
+        f.stream.events.onRejected("call-e10b", StreamRejectReason.DECLINE); runCurrent()
+        assertEquals(listOf(early("call-e10b")), f.stream.leaves)
+    }
+
     @Test fun audioLostWhileTheCallRingsFailsTheCallAndLeavesOnce() = earlyTest { f ->
         val call = f.handler.startCall("call-e11", callData); runCurrent()
         f.stream.events.onCallFailed("call-e11", CallingError(CallingErrorCode.CONNECTION_LOST, "Audio connection lost.")); runCurrent()
