@@ -162,6 +162,19 @@ class BackendDataTest {
         assertTrue(assertFailsWith<InvalidBackendDataException> { CredentialAnswer.fromJson("{nope") }.message.orEmpty().startsWith("the data isn't valid JSON"))
     }
 
+    @Test fun androidTelecomIsOnUnlessTheBackendTurnsItOff() {
+        fun enabled(settings: String) = ConnectRequest.fromJson("""{"settings":$settings,"providers":[]}""").settings.androidTelecomEnabled
+        assertTrue(CallingSettings().androidTelecomEnabled)
+        assertTrue(enabled("{}"))
+        assertTrue(enabled("""{"android_telecom_enabled":null}"""))
+        assertTrue(enabled("""{"android_telecom_enabled":true}"""))
+        assertFalse(enabled("""{"android_telecom_enabled":false}"""))
+        for (value in listOf("0", "1", "\"false\"", "[]")) {
+            assertEquals("settings.android_telecom_enabled must be true or false",
+                assertFailsWith<InvalidBackendDataException> { enabled("""{"android_telecom_enabled":$value}""") }.message)
+        }
+    }
+
     @Test fun callSummaryMaxSamplesIsZeroUnlessTheBackendSetsIt() {
         fun max(settings: String) = ConnectRequest.fromJson("""{"settings":$settings,"providers":[]}""").settings.callSummaryMaxSamples
         assertEquals(0, CallingSettings().callSummaryMaxSamples)

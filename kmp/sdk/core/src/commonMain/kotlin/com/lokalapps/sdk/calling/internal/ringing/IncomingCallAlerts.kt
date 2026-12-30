@@ -57,8 +57,8 @@ internal fun interface IncomingCallAlerts {
     fun notRinging(callId: String) {}
 
     /**
-     * The provider took the outgoing [call], which now rings the other phone. Only iOS uses it: CallKit shows the
-     * call as the phone's own, with End, Mute and Hold.
+     * The provider took the outgoing [call], which now rings the other phone. On iOS, CallKit shows the call as the
+     * phone's own, with End, Mute and Hold. On Android, Telecom is told of it.
      */
     fun outgoing(call: CallHandle) {}
 }

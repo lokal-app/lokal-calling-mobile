@@ -230,6 +230,11 @@ export type CallingSettings = {
    * with more is thinned evenly. Default 0, which keeps none: a call measures up to 720, about 165 KB.
    */
   call_summary_max_samples?: number;
+  /**
+   * Whether calls are registered with Android's Telecom, on Android 8 and newer. Default true. With false, calls work
+   * as they did before Telecom. iOS ignores it.
+   */
+  android_telecom_enabled?: boolean;
 };
 
 /** The backend's `call_step_mode`: whether an accept waits for the call step handler. */

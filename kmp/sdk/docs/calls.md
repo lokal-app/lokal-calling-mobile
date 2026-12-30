@@ -197,6 +197,20 @@ On an iPhone, a call is one of the phone's own calls, shown by CallKit:
 
 One case has no sound, on Agora and on Stream: after a swap back from a mobile call that is still on hold, the call is silent. iOS interrupts the app's audio there and doesn't end the interruption. The sound comes back when the mobile call ends on the iPhone. When the other person ends the mobile call, iOS says nothing: an Agora call still gets its sound back within about two seconds, because the SDK has CallKit hold and resume it, and a Stream call stays silent until it ends. [The Agora guide](agora.md) has how an Agora call reports it.
 
+## Calls in Telecom on Android
+
+On Android 8 and newer, the SDK registers each call with Android's Telecom, so the phone knows of it:
+
+- **Which calls:** every outgoing call, from the moment the provider takes it, and every incoming call, from the moment it rings. Android 7 has no such calls, and works as before.
+- **What the user gets:** a headset, a watch or a car can answer and end the call. Your app still shows its own screens, and the SDK's call notification and ringtone are unchanged.
+- **A mobile call holds it.** When the user answers a mobile call, Android holds the call at once, as described in [Receiving calls](receiving-calls.md#background). It resumes when the mobile call ends.
+- **Android owns the audio route.** While Telecom has a call, `state.audioRoute` and `state.audioDevices` come from Android, and `call.audio.select(route)` asks Android for the route. Your app's code doesn't change. A call that starts on the speaker still does, unless a headset has the sound.
+- **Mute.** A mute from a headset, a watch or a car mutes the call and shows in `state.microphoneMuted`. Android can't be told of a mute made in your app, so a car's screen may still show the call as unmuted.
+
+If Telecom refuses a call, the call goes on without it and `telecom_add_failed` is reported. Your backend can turn Telecom off for everyone with `android_telecom_enabled` (see [the settings](integrating-the-sdk.md#how-the-app-uses-the-sdk)).
+
+Not checked yet: a Bluetooth headset's own buttons.
+
 ## Speaker or earpiece
 
 Calls start on the earpiece, like a phone call. To start them on the speaker instead, set `configure { startOnSpeaker = true }`, for example at startup. It's saved, like every option.

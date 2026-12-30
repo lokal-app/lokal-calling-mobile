@@ -164,6 +164,7 @@ const settings: CallingSettings = {
   credential_request_timeout_millis: 10_000,
   call_step_timeout_millis: 10_000,
   call_summary_max_samples: 0, // the most timeline samples a summary your uploader gets may keep; 720 keeps all
+  android_telecom_enabled: true, // false stops Android registering calls with Telecom; iOS ignores it
   call_step_mode: 'parallel', // or 'sequential': see [Checking the accept with your backend](https://github.com/lokal-app/lokal-calling-mobile/blob/main/kmp/sdk/docs/backend-contract.md#checking-the-accept-with-your-backend)
 };
 
@@ -183,6 +184,8 @@ Reconnect with new connect data to change settings. Existing operations retain t
 Read `state.systemIncomingCallVisible` from `useCallState(call)`. When true, CallKit owns the incoming call; hide the app's incoming-call screen. The flag is included in the first incoming snapshot and clears on answer, end, or failed native presentation. After answer, show the normal in-call controls. The RN demo follows this rule; disabling foreground ringing leaves its incoming screen visible instead. Android's foreground incoming UI continues to use the app screen.
 
 On iOS, every outgoing call and an incoming call answered on CallKit's screen is a CallKit call: it shows on the lock screen with End, Mute and Speaker, and a mobile call can hold it. Keep showing your own call screen. [The Calls guide](https://github.com/lokal-app/lokal-calling-mobile/blob/main/kmp/sdk/docs/calls.md#calls-in-callkit-on-ios) has the details.
+
+On Android 8 and newer, every call is registered with Android's Telecom: a headset, a watch or a car can answer and end it, a mobile call holds it, and Android owns its audio route. Your code doesn't change. [The Calls guide](https://github.com/lokal-app/lokal-calling-mobile/blob/main/kmp/sdk/docs/calls.md#calls-in-telecom-on-android) has the details.
 
 ## App options
 

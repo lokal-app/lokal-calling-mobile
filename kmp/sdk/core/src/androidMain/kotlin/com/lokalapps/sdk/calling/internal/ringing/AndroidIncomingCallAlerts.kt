@@ -25,6 +25,7 @@ import com.lokalapps.sdk.calling.core.R
 import com.lokalapps.sdk.calling.internal.callNotificationColor
 import com.lokalapps.sdk.core.app.HostApp
 import com.lokalapps.sdk.core.permissions.Permission
+import com.lokalapps.sdk.calling.internal.telecom.TelecomCalls
 import com.lokalapps.sdk.core.permissions.PermissionState
 import com.lokalapps.sdk.core.permissions.Permissions
 import com.lokalapps.sdk.core.logging.Log
@@ -56,6 +57,7 @@ internal class AndroidIncomingCallAlerts(private val app: Application) : Incomin
     private fun inFront() = appLifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
     private val lockScreen = LockScreenCalls()
     private val ringtone = AndroidRingtone(app)
+    private val telecom = TelecomCalls(app, scope)
 
     init {
         // After the app's own startup, so its logger hears the report.
@@ -82,8 +84,11 @@ internal class AndroidIncomingCallAlerts(private val app: Application) : Incomin
 
     override fun handled(callId: String) { ringtone.silence(callId, "the user answering or declining") }
 
+    override fun outgoing(call: CallHandle) { telecom.track(call) }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun ringing(call: CallHandle) {
+        telecom.track(call)
         lockScreen.during(call)
         // Rings when the user can see the call: a screen of the app, or the notification.
         val front = inFront()

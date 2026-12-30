@@ -696,6 +696,7 @@ internal class CallingRuntime(
             allowMicrophone = { call -> microphoneFor(call, "accept") },
             // Until the provider has the call, show the setting it will start with.
             startOnSpeaker = startOnSpeaker,
+            androidTelecom = { (appliedSettings[context.call.provider] ?: CallingSettings()).androidTelecomEnabled },
             elapsedMillis = elapsedMillis, wallMillis = wallMillis,
             // Read only for an incoming call, which is made on the SDK's own thread. call() may come from any thread.
             pushedAt = if (firstPhase == CallPhase.INCOMING) recentCalls.pushArrivedAt(context.callId) else null,

@@ -45,6 +45,8 @@ internal class RuntimeCall(
     /** Checks microphone permission before answering, asking the user if it's missing. */
     private val allowMicrophone: suspend (RuntimeCall) -> PermissionState = { PermissionState.GRANTED },
     startOnSpeaker: Boolean = false,
+    /** Whether Android may register this call with Telecom: the backend's setting, read when the call starts. */
+    val androidTelecom: () -> Boolean = { true },
     /** Milliseconds on a clock that never jumps, for the call's [CallSummary]. */
     private val elapsedMillis: () -> Long = { 0 },
     /** The phone's own clock, in milliseconds since 1970, for the summary's start and end. */
@@ -113,7 +115,7 @@ internal class RuntimeCall(
     private val holds = Spans()
     /** The other phone has the call on hold. */
     private var peerHeld = false
-    /** The provider's last audio route, or null before it gave one. */
+    /** The call's last audio route, or null before one was given. */
     private var lastRoute: AudioRoute? = null
     private var routeChanges = 0
     // An incoming call rings here from its start.
@@ -130,7 +132,51 @@ internal class RuntimeCall(
     }
 
     inner class Audio : CallAudio {
-        override suspend fun select(route: AudioRoute) = command("audio route $route") { it.selectAudioRoute(route) }
+        override suspend fun select(route: AudioRoute) = command("audio route $route") { call ->
+            val system = systemAudio ?: return@command call.selectAudioRoute(route)
+            if (system.devices.none { it.route == route }) return@command CommandResult.Rejected(CallingError(CallingErrorCode.INVALID_STATE, "$route isn't connected."))
+            if (!system.select(route)) return@command CommandResult.Rejected(CallingError(CallingErrorCode.PROVIDER_FAILURE, "The phone didn't change the audio route."))
+            // Shown at once. The system's own report follows, and corrects it if the sound ends up elsewhere.
+            // A report that came while the system was asked is newer, and stays.
+            if (systemAudio === system) systemAudioChanged(route, system.devices, system.select)
+            CommandResult.Accepted
+        }
+    }
+
+    /** The system's routes for this call, while the system has it. */
+    private class SystemAudio(val route: AudioRoute, val devices: List<AudioDevice>, val select: suspend (AudioRoute) -> Boolean)
+    private var systemAudio: SystemAudio? = null
+
+    /**
+     * The system has this call and owns its audio route: Telecom on Android. Its [route] and [devices] replace the
+     * provider's in the state, and [select] asks it for a route, returning whether it agreed. Called on each change.
+     */
+    fun systemAudioChanged(route: AudioRoute, devices: List<AudioDevice>, select: suspend (AudioRoute) -> Boolean) {
+        if (completed) return
+        val before = systemAudio
+        systemAudio = SystemAudio(route, devices, select)
+        if (before?.route != route || before.devices != devices) Log.i { "The system's audio route: $about, route=$route, devices=$devices" }
+        mutableState.update { it.copy(audioRoute = route, audioDevices = devices.ifEmpty { BUILT_IN_DEVICES }) }
+        noteRoute(route, elapsedMillis())
+    }
+
+    /** The system let the call's audio go while the call goes on. The provider's routes show again. */
+    fun systemAudioGone() {
+        if (systemAudio == null) return
+        systemAudio = null
+        if (completed) return
+        Log.i { "The system's audio route is gone; the provider's shows again: $about" }
+        (providerCall?.state?.value as? ProviderCallState.Ongoing)?.let(::update)
+    }
+
+    /** Counts a change of route for the summary and the timeline. */
+    private fun noteRoute(route: AudioRoute, now: Long) {
+        // Only once the two phones are in the call: before that, a provider may still be finding the real route.
+        if (connectedAt != null && lastRoute != null && lastRoute != route) {
+            routeChanges++
+            timeline.event(CallTimelineEventType.AUDIO_ROUTE_CHANGED, now, route)
+        }
+        lastRoute = route
     }
 
     /** The call's ring push arrived at [at], and is handled only now, after the call rang. A push that came after the ring isn't what rang it. */
@@ -247,20 +293,15 @@ internal class RuntimeCall(
             peer = snapshot.peer,
             onHold = snapshot.onHold,
             systemIncomingCallVisible = phase == CallPhase.INCOMING && state.value.systemIncomingCallVisible,
-            audioRoute = snapshot.audioRoute,
-            audioDevices = snapshot.audioDevices.ifEmpty { BUILT_IN_DEVICES },
+            audioRoute = systemAudio?.route ?: snapshot.audioRoute,
+            audioDevices = (systemAudio?.devices ?: snapshot.audioDevices).ifEmpty { BUILT_IN_DEVICES },
         )
 
         val now = elapsedMillis()
         val wasReconnecting = reconnects.on; val wasMuted = mutes.on; val wasHeld = holds.on
         reconnects.set(snapshot.phase == CallPhase.RECONNECTING, now)
         if (reconnects.on != wasReconnecting) timeline.event(if (wasReconnecting) CallTimelineEventType.RECONNECTED else CallTimelineEventType.RECONNECTING, now)
-        // Only once the two phones are in the call: before that, a provider may still be finding the real route.
-        if (connectedAt != null && lastRoute != null && lastRoute != snapshot.audioRoute) {
-            routeChanges++
-            timeline.event(CallTimelineEventType.AUDIO_ROUTE_CHANGED, now, snapshot.audioRoute)
-        }
-        lastRoute = snapshot.audioRoute
+        noteRoute(systemAudio?.route ?: snapshot.audioRoute, now)
         if (wasPreparing && snapshot.phase != CallPhase.PREPARING) {
             rangAt = now
             timeline.event(CallTimelineEventType.RINGING, now)

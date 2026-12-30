@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.longOrNull
 
 
@@ -27,6 +28,7 @@ internal object Keys {
     const val CALL_STEP_TIMEOUT = "call_step_timeout_millis"
     const val CALL_STEP_MODE = "call_step_mode"
     const val CALL_SUMMARY_MAX_SAMPLES = "call_summary_max_samples"
+    const val ANDROID_TELECOM_ENABLED = "android_telecom_enabled"
     const val CALL_ID = "call_id"
     const val METADATA = "metadata"
     const val PUSH_WAKES_CALLEE = "push_wakes_callee"
@@ -83,6 +85,7 @@ public data class ConnectRequest internal constructor(
                 callStepTimeoutMillis = settings.millis(Keys.CALL_STEP_TIMEOUT, 1..Long.MAX_VALUE) ?: defaults.callStepTimeoutMillis,
                 callStepMode = settings.callStepMode() ?: defaults.callStepMode,
                 callSummaryMaxSamples = settings.count(Keys.CALL_SUMMARY_MAX_SAMPLES) ?: defaults.callSummaryMaxSamples,
+                androidTelecomEnabled = settings.flag(Keys.ANDROID_TELECOM_ENABLED) ?: defaults.androidTelecomEnabled,
             )
         }
 
@@ -215,6 +218,12 @@ public data class CallingSettings(
      * [LokalCallingSdk.callSummaries] gives them all either way.
      */
     val callSummaryMaxSamples: Int = 0,
+    /**
+     * Whether calls are registered with Android's Telecom, on Android 8 and newer: true by default. Telecom lets a
+     * headset, a watch or a car answer and end a call, and holds it for a mobile call. With false, calls work as
+     * they did before Telecom, for a phone or a release where Telecom misbehaves. iOS ignores it.
+     */
+    val androidTelecomEnabled: Boolean = true,
 ) {
     init {
         require(incomingCallRingTimeoutMillis in 1..MAX_RING_TIMEOUT_MILLIS) { "incomingCallRingTimeoutMillis must be 1 to $MAX_RING_TIMEOUT_MILLIS" }
@@ -284,6 +293,11 @@ private fun JsonObject.millis(key: String, range: LongRange): Long? {
 private fun JsonObject.count(key: String): Int? {
     val value = this[key]?.takeUnless { it is JsonNull } ?: return null
     return (value as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull?.takeIf { it >= 0 } ?: bad("${Keys.SETTINGS}.$key", "a whole number, 0 or above")
+}
+
+private fun JsonObject.flag(key: String): Boolean? {
+    val value = this[key]?.takeUnless { it is JsonNull } ?: return null
+    return (value as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: bad("${Keys.SETTINGS}.$key", "true or false")
 }
 
 private fun JsonObject.callStepMode(): CallStepMode? {
