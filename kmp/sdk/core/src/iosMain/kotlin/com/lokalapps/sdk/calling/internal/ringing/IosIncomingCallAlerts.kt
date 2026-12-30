@@ -21,7 +21,10 @@ import kotlinx.cinterop.ObjCSignatureOverride
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -92,6 +95,8 @@ internal class IosCallAlerts(
     private val options: () -> CallingOptions = { LokalCallingSdk.options },
     /** Holds or resumes a call. Null for a call that isn't the runtime's. Tests put their own in its place. */
     private val setOnHold: suspend (CallHandle, Boolean) -> CommandResult? = { call, onHold -> (call as? RuntimeCall)?.hold(onHold) },
+    /** Whether the user is on an answered call outside the SDK, now and on each change. */
+    private val otherCallAnswered: () -> Flow<Boolean> = { com.lokalapps.sdk.calling.internal.phonecalls.platformPhoneCalls.answered(MutableStateFlow(false)) },
 ) : IncomingCallAlerts {
     /** The calls CallKit shows now, by their CallKit ID. */
     private val shown = mutableMapOf<String, Shown>()
@@ -129,6 +134,10 @@ internal class IosCallAlerts(
         var callKitMuted = false
         /** Waits for CallKit's mute actions to settle before one is acted on. */
         var muting: Job? = null
+        /** The user is on an answered call outside the SDK. */
+        var otherCallAnswered = false
+        /** CallKit was asked to hold the call only so that it can resume it: see [handBack]. */
+        var handingBack = false
         /** A mute from CallKit waits to settle. Until it has, the call's own mute isn't told to CallKit. */
         var mutePending = false
         /** A resume from CallKit that waits for the audio session. A newer hold stops it. */
@@ -331,11 +340,13 @@ internal class IosCallAlerts(
 
     /** Tells CallKit how far the outgoing call got, and when it ends without a CallKit action. */
     private suspend fun followOutgoing(uuid: NSUUID, entry: Shown, call: CallHandle) {
-        val end = call.state.onEach {
-            progress(uuid, entry, (it.status as? CallStatus.Ongoing)?.phase)
-            tellMute(uuid, entry, call)
-            tellResumed(uuid, entry, call)
-        }.first { it.status !is CallStatus.Ongoing }.status
+        val end = watchingOtherCalls(uuid, entry, call) {
+            call.state.onEach {
+                progress(uuid, entry, (it.status as? CallStatus.Ongoing)?.phase)
+                tellMute(uuid, entry, call)
+                tellResumed(uuid, entry, call)
+            }.first { it.status !is CallStatus.Ongoing }.status
+        }
         if (shown.remove(uuid.UUIDString) == null) return
         // CallKit knows the call only once it started it. Before that, [started] refuses the start, which ends it there.
         if (!entry.started) return
@@ -455,7 +466,9 @@ internal class IosCallAlerts(
             presentation.ended(uuid, CXCallEndedReasonAnsweredElsewhere)
             return Log.i { "Answered in the app; CallKit lets the call go: callId=${call.callId}" }
         }
-        val end = call.state.onEach { tellMute(uuid, entry, call); tellResumed(uuid, entry, call) }.first { it.status !is CallStatus.Ongoing }.status
+        val end = watchingOtherCalls(uuid, entry, call) {
+            call.state.onEach { tellMute(uuid, entry, call); tellResumed(uuid, entry, call) }.first { it.status !is CallStatus.Ongoing }.status
+        }
         if (shown.remove(uuid.UUIDString) == null) return
         presentation.ended(uuid, endedReason(end))
         Log.i { "Told CallKit the call ended: callId=${call.callId}, status=$end" }
@@ -568,14 +581,22 @@ internal class IosCallAlerts(
         Log.i { "${if (onHold) "Hold" else "Resume"} from CallKit: callId=${call.callId}" }
         // The newest action decides: a resume still waiting would undo a hold that came after it.
         entry.resuming?.cancel()
-        if (!onHold) return resume(action, entry, call)
+        if (!onHold) { entry.handingBack = false; return resume(action, entry, call) }
         scope.launch {
             val result = setOnHold(call, true)
             Log.d { "CallKit hold: callId=${call.callId}, onHold=true, result=$result" }
-            if (result !is CommandResult.Accepted) return@launch action.fail()
+            // A hold that failed leaves no resume to ask for.
+            if (result !is CommandResult.Accepted) { entry.handingBack = false; return@launch action.fail() }
             action.fulfill()
             // Only once the call is held: until then its state would read as a resume.
-            if (shown[uuid.UUIDString] === entry) entry.callKitHeld = true
+            if (shown[uuid.UUIDString] !== entry) return@launch
+            entry.callKitHeld = true
+            // The hold was asked for only to get this resume. With another call answered by now, CallKit's hold
+            // is right, and the call is handed back when that call ends.
+            if (entry.handingBack) {
+                entry.handingBack = false
+                if (!entry.otherCallAnswered) askResume(uuid, call)
+            }
         }
     }
 
@@ -602,6 +623,52 @@ internal class IosCallAlerts(
                 Log.d { "Asked CallKit to hold the call again: callId=${call.callId}, error=${error?.localizedDescription}" }
             }
         }
+    }
+
+    /** Runs [block] while the call is followed, and watches for a call outside the SDK that ends and leaves this one held. */
+    private suspend fun <T> watchingOtherCalls(uuid: NSUUID, entry: Shown, call: CallHandle, block: suspend () -> T): T = coroutineScope {
+        val watch = launch {
+            var answered = false
+            otherCallAnswered().collectLatest { now ->
+                val ended = answered && !now
+                answered = now
+                entry.otherCallAnswered = now
+                if (!ended) return@collectLatest
+                // Time for the call to resume by itself, as it does when CallKit held it.
+                delay(HAND_BACK_CHECK_MILLIS)
+                handBack(uuid, entry, call)
+            }
+        }
+        try { block() } finally { watch.cancel() }
+    }
+
+    /**
+     * The other call is over, and this one is still held though CallKit doesn't hold it. Seen with Agora after a swap
+     * back from a mobile call that the other side then ended: iOS keeps the audio session, refuses it to the app, and
+     * says nothing. CallKit gives the session back only as it resumes a call. So CallKit is asked to hold this call
+     * and then to resume it.
+     */
+    private fun handBack(uuid: NSUUID, entry: Shown, call: CallHandle) {
+        val state = call.state.value
+        if (shown[uuid.UUIDString] !== entry || state.status !is CallStatus.Ongoing || !state.onHold) return
+        // CallKit holds the call already, and nothing resumed it: only the resume is left to ask for.
+        if (entry.callKitHeld) {
+            Log.w { "The other call ended and CallKit still holds the call; asking CallKit to resume it: callId=${call.callId}" }
+            return askResume(uuid, call)
+        }
+        // One hold is asked for at a time: its reply would otherwise undo a later one's.
+        if (entry.handingBack) return
+        Log.w { "The other call ended and the call is still held; asking CallKit to hold and resume it: callId=${call.callId}" }
+        // The resume is asked for when CallKit's hold arrives, however late: see [hold].
+        entry.handingBack = true
+        presentation.hold(uuid, onHold = true) { error ->
+            Log.d { "Asked CallKit to hold the call: callId=${call.callId}, error=${error?.localizedDescription}" }
+            if (error != null && shown[uuid.UUIDString] === entry) entry.handingBack = false
+        }
+    }
+
+    private fun askResume(uuid: NSUUID, call: CallHandle) = presentation.hold(uuid, onHold = false) { error ->
+        Log.d { "Asked CallKit to resume the call: callId=${call.callId}, error=${error?.localizedDescription}" }
     }
 
     /** CallKit gave the audio session to the app, or took it away. */
@@ -680,6 +747,9 @@ internal class IosCallAlerts(
         const val MUTE_SETTLE_MILLIS = 500L
         /** How long a resume waits for CallKit to give the audio session back. It took about half a second on an iPhone. */
         const val AUDIO_SESSION_WAIT_MILLIS = 3_000L
+        /** How long after a call outside the SDK ends before a call that is still held is handed back through CallKit. */
+        const val HAND_BACK_CHECK_MILLIS = 1_500L
+
     }
 }
 

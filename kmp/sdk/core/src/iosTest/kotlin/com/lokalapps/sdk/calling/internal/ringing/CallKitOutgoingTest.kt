@@ -314,6 +314,93 @@ internal class CallKitOutgoingTest {
         assertTrue(native.holds.isEmpty())
     }
 
+    // Seen on an iPhone 15 Pro with Agora: after a swap back, the other side ended the mobile call, and the call stayed silent.
+    @Test fun aCallStillHeldAfterTheOtherCallEndsIsHeldAndResumedThroughCallKit() = runTest {
+        val native = Presentation()
+        val (alerts, call) = started(native, inFront = false)
+        call.phase(CallPhase.IN_CALL); runCurrent()
+        otherCall.value = true; runCurrent()
+        // The provider holds the call by itself, for its microphone. CallKit shows it as active.
+        call.hold(true); runCurrent()
+        otherCall.value = false; runCurrent()
+        advanceTimeBy(1_499); runCurrent()
+        assertTrue(native.holds.isEmpty())
+        advanceTimeBy(1); runCurrent()
+        assertEquals(listOf(true), native.holds)
+        // CallKit performs the hold, and is then asked to resume.
+        alerts.hold(CXSetHeldCallAction(native.started.single(), true)); runCurrent()
+        assertEquals(listOf(true, false), native.holds)
+    }
+
+    @Test fun aHoldThatCallKitPerformsLateIsStillFollowedByTheResume() = runTest {
+        val native = Presentation()
+        val (alerts, call) = started(native, inFront = false)
+        call.phase(CallPhase.IN_CALL); runCurrent()
+        otherCall.value = true; runCurrent()
+        call.hold(true); runCurrent()
+        otherCall.value = false; runCurrent()
+        advanceTimeBy(60_000); runCurrent()
+        assertEquals(listOf(true), native.holds)
+        alerts.hold(CXSetHeldCallAction(native.started.single(), true)); runCurrent()
+        assertEquals(listOf(true, false), native.holds)
+    }
+
+    @Test fun aSecondCallThatEndsWhileCallKitsHoldIsAwaitedAsksForNoSecondHold() = runTest {
+        val native = Presentation()
+        val (alerts, call) = started(native, inFront = false)
+        call.phase(CallPhase.IN_CALL); runCurrent()
+        call.hold(true); runCurrent()
+        repeat(2) {
+            otherCall.value = true; runCurrent()
+            otherCall.value = false; runCurrent()
+            advanceTimeBy(1_500); runCurrent()
+        }
+        assertEquals(listOf(true), native.holds)
+        alerts.hold(CXSetHeldCallAction(native.started.single(), true)); runCurrent()
+        assertEquals(listOf(true, false), native.holds)
+    }
+
+    @Test fun aHandBackOvertakenByAnotherCallWaitsForThatCallToEnd() = runTest {
+        val native = Presentation()
+        val (alerts, call) = started(native, inFront = false)
+        call.phase(CallPhase.IN_CALL); runCurrent()
+        otherCall.value = true; runCurrent()
+        call.hold(true); runCurrent()
+        otherCall.value = false; runCurrent()
+        advanceTimeBy(1_500); runCurrent()
+        // Another call is answered before CallKit performs the hold: no resume, CallKit's hold is right now.
+        otherCall.value = true; runCurrent()
+        alerts.hold(CXSetHeldCallAction(native.started.single(), true)); runCurrent()
+        assertEquals(listOf(true), native.holds)
+        // That call ends, and nothing else resumes this one: CallKit is asked to.
+        otherCall.value = false; runCurrent()
+        advanceTimeBy(1_500); runCurrent()
+        assertEquals(listOf(true, false), native.holds)
+    }
+
+    @Test fun aCallThatResumedWhenTheOtherCallEndedIsLeftAlone() = runTest {
+        val native = Presentation()
+        val (_, call) = started(native, inFront = false)
+        call.phase(CallPhase.IN_CALL); runCurrent()
+        otherCall.value = true; runCurrent()
+        call.hold(true); runCurrent()
+        otherCall.value = false; runCurrent()
+        call.hold(false); runCurrent()
+        advanceTimeBy(10_000); runCurrent()
+        assertTrue(native.holds.isEmpty())
+    }
+
+    @Test fun aCallCallKitNeverHoldsIsNotAskedToResume() = runTest {
+        val native = Presentation()
+        val (_, call) = started(native, inFront = false)
+        call.phase(CallPhase.IN_CALL); runCurrent()
+        otherCall.value = true; runCurrent()
+        call.hold(true); runCurrent()
+        otherCall.value = false; runCurrent()
+        advanceTimeBy(10_000); runCurrent()
+        assertEquals(listOf(true), native.holds)
+    }
+
     @Test fun aCallThatEndsWhileHeldAsksForNothing() = runTest {
         val native = Presentation()
         val (alerts, call) = started(native, inFront = false)
@@ -323,7 +410,11 @@ internal class CallKitOutgoingTest {
         assertTrue(native.holds.isEmpty())
     }
 
+    /** Whether the user is on an answered call outside the SDK. */
+    private val otherCall = MutableStateFlow(false)
+
     private fun TestScope.alerts(native: Presentation, onSimulator: Boolean = false, inFront: Boolean = true) = IosCallAlerts(
+        otherCallAnswered = { otherCall },
         scope = backgroundScope, suppliedPresentation = native, onSimulator = onSimulator,
         inForeground = { inFront }, options = { CallingOptions() },
         setOnHold = { call, onHold ->
