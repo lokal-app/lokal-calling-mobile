@@ -3,7 +3,7 @@ export type TimelineTone = 'good' | 'info' | 'warn' | 'bad' | 'neutral';
 export const TIMELINE_LIMIT = 1000;
 /** How many of the provider's own lines are kept. One connected Stream call logs about a thousand. */
 export const VENDOR_LIMIT = 3000;
-export const timelineFilters = ['All', 'Events', 'Commands', 'Logs', 'Tokens', 'Backend', 'State', 'This call', 'Errors'] as const;
+export const timelineFilters = ['All', 'Events', 'Commands', 'Logs', 'Tokens', 'Backend', 'State', 'This call', 'Errors', 'Non-fatals'] as const;
 export type TimelineFilter = typeof timelineFilters[number];
 export type TimelineEntry = {
   id: number;
@@ -33,6 +33,14 @@ export function logTitle(level: 'd' | 'i' | 'w' | 'e' | 'nonFatal'): string {
   return { d: 'debug', i: 'info', w: 'warning', e: 'error', nonFatal: 'non_fatal' }[level];
 }
 
+/** A non-fatal's title starts with this. Its event's name follows. */
+const NON_FATAL_TITLE = 'non_fatal';
+/** A non-fatal's title, with its event's name when it has one. */
+export function nonFatalTitle(event?: string): string { return event ? `${NON_FATAL_TITLE} · ${event}` : NON_FATAL_TITLE; }
+/** Something the SDK asks the app to report to its error service. The Inspector makes these stand out. */
+export function isNonFatal(entry: TimelineEntry): boolean { return entry.kind === 'log' && entry.title.startsWith(NON_FATAL_TITLE); }
+export function nonFatalsLabel(count: number): string { return count === 1 ? '1 non-fatal' : `${count} non-fatals`; }
+
 /** The kind in the timeline's own short word. */
 export function kindLabel(kind: TimelineKind): string { return kind === 'command' ? 'cmd' : kind; }
 export function utcTime(at: number): string { return new Date(at).toISOString().slice(11, 23); }
@@ -44,6 +52,7 @@ export function keepsEntry(filter: TimelineFilter, entry: TimelineEntry, callId?
   if (filter === 'All') return true;
   if (filter === 'This call') return callId !== undefined && entry.callId === callId;
   if (filter === 'Errors') return entry.tone === 'bad';
+  if (filter === 'Non-fatals') return isNonFatal(entry);
   const kinds = { Events: 'event', Commands: 'command', Logs: 'log', Tokens: 'token', Backend: 'backend', State: 'state' };
   return entry.kind === kinds[filter] || (filter === 'Commands' && entry.kind === 'answer');
 }

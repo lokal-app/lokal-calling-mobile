@@ -6,6 +6,7 @@ import com.lokalapps.sdk.calling.demo.presentation.Tone
 import com.lokalapps.sdk.calling.demo.ui.theme.*
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,6 +19,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -85,6 +87,9 @@ private fun InspectorPeek(entries: List<TimelineEntry>, open: Boolean, onToggle:
             Row(verticalAlignment = Alignment.Bottom) {
                 Text("Inspector", color = DemoColors.Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Text(" · ${entries.size} entries", color = DemoColors.Muted, fontSize = 12.sp)
+                // Shown on the closed sheet too, so a non-fatal isn't missed.
+                val nonFatals = entries.count { it.nonFatal }
+                if (nonFatals > 0) Text(" · ${nonFatalsLabel(nonFatals)}", color = DemoColors.Red, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
             if (latest == null) Text("Nothing recorded yet.", Modifier.padding(top = 3.dp), color = DemoColors.Muted, fontSize = 12.sp)
             else Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -101,7 +106,9 @@ private fun InspectorPeek(entries: List<TimelineEntry>, open: Boolean, onToggle:
 internal enum class TimelineFilter(val label: String) {
     ALL("All"), EVENTS("Events"), COMMANDS("Commands"), LOGS("Logs"), TOKENS("Tokens"), BACKEND("Backend"), STATE("State"), THIS_CALL("This call"),
     /** What went wrong: a rejected command, a failed call or job, an error log. */
-    ERRORS("Errors");
+    ERRORS("Errors"),
+    /** What the SDK asks the app to report to its error service. */
+    NON_FATALS("Non-fatals");
 
     fun keeps(entry: TimelineEntry, callId: String?) = when (this) {
         ALL -> true
@@ -113,8 +120,11 @@ internal enum class TimelineFilter(val label: String) {
         STATE -> entry.kind == EntryKind.STATE
         THIS_CALL -> callId != null && entry.callId == callId
         ERRORS -> entry.tone == Tone.BAD
+        NON_FATALS -> entry.nonFatal
     }
 }
+
+private fun nonFatalsLabel(count: Int) = if (count == 1) "1 non-fatal" else "$count non-fatals"
 
 /** Newest first, grouped by call, with filters, Copy all and Clear. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -129,6 +139,7 @@ private fun TimelinePanel(entries: List<TimelineEntry>, currentCallId: String?, 
     val vendorEntries by DemoTimeline.vendorEntries.collectAsState()
     val all = if (withVendor) (entries + vendorEntries).sortedBy { it.id } else entries
     val shown = all.asReversed().filter { filter.keeps(it, currentCallId) }
+    val nonFatals = all.count { it.nonFatal }
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp + bottomInset)) {
         item(key = "heading") {
             SectionHeading("Timeline", "Newest first · times in UTC · the last ${DemoTimeline.LIMIT} are kept, and Stream's last ${DemoTimeline.VENDOR_LIMIT}.", trailing = {
@@ -144,7 +155,9 @@ private fun TimelinePanel(entries: List<TimelineEntry>, currentCallId: String?, 
             FlowRow(Modifier.padding(top = 10.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 TimelineFilter.entries.filter { it != TimelineFilter.THIS_CALL || currentCallId != null }.forEach {
-                    FilterPill(it.label, it == filter) { filter = it }
+                    // Red, with a count, once there is one.
+                    if (it == TimelineFilter.NON_FATALS && nonFatals > 0) FilterPill("${it.label} · $nonFatals", it == filter, alert = true) { filter = it }
+                    else FilterPill(it.label, it == filter) { filter = it }
                 }
                 FilterPill("Stream's own · ${vendorEntries.size}", withVendor) { withVendor = !withVendor }
             }
@@ -166,9 +179,11 @@ private fun TimelinePanel(entries: List<TimelineEntry>, currentCallId: String?, 
 }
 
 @Composable
-private fun FilterPill(label: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(onClick = onClick, color = if (selected) DemoColors.Blue else DemoColors.BlueSoft, shape = RoundedCornerShape(99.dp)) {
-        Text(label, Modifier.padding(horizontal = 12.dp, vertical = 7.dp), color = if (selected) DemoColors.White else DemoColors.Blue,
+private fun FilterPill(label: String, selected: Boolean, alert: Boolean = false, onClick: () -> Unit) {
+    val strong = if (alert) DemoColors.Red else DemoColors.Blue
+    val soft = if (alert) DemoColors.RedSoft else DemoColors.BlueSoft
+    Surface(onClick = onClick, color = if (selected) strong else soft, shape = RoundedCornerShape(99.dp)) {
+        Text(label, Modifier.padding(horizontal = 12.dp, vertical = 7.dp), color = if (selected) DemoColors.White else strong,
             fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }
@@ -185,11 +200,16 @@ private fun CallGroupHeader(callId: String) {
 @Composable
 private fun EntryRow(entry: TimelineEntry, expanded: Boolean, onToggle: () -> Unit) {
     var summaryOverflows by remember(entry.summary) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+    // A non-fatal is a red card with a filled label, so it can't be read past.
+    val card = if (!entry.nonFatal) Modifier else Modifier.padding(top = 10.dp).clip(RoundedCornerShape(10.dp))
+        .background(DemoColors.RedSoft).border(1.dp, DemoColors.Red, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp)
+    Column(Modifier.fillMaxWidth().then(card).padding(top = 10.dp)) {
         Row(verticalAlignment = Alignment.Top) {
             Text(entry.title, Modifier.weight(1f), color = if (entry.tone == Tone.BAD) DemoColors.Red else DemoColors.Ink,
                 fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
-            Text(entry.kind.label, Modifier.padding(start = 12.dp), color = entry.tone.foreground, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            if (entry.nonFatal) Text("NON-FATAL", Modifier.padding(start = 12.dp).clip(RoundedCornerShape(99.dp)).background(DemoColors.Red)
+                .padding(horizontal = 8.dp, vertical = 3.dp), color = DemoColors.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+            else Text(entry.kind.label, Modifier.padding(start = 12.dp), color = entry.tone.foreground, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
         Text(entry.time, Modifier.padding(top = 2.dp), color = DemoColors.Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
         SelectionContainer {
@@ -214,6 +234,6 @@ private fun EntryRow(entry: TimelineEntry, expanded: Boolean, onToggle: () -> Un
             }
             if (expanded && raw != null) CodeBlock(raw)
         }
-        HorizontalDivider(Modifier.padding(top = 10.dp), color = DemoColors.Line)
+        if (entry.nonFatal) Spacer(Modifier.height(10.dp)) else HorizontalDivider(Modifier.padding(top = 10.dp), color = DemoColors.Line)
     }
 }

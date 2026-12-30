@@ -41,7 +41,13 @@ internal data class TimelineEntry(
     val raw: String? = null,
     /** A line of the provider's own library, such as Stream's, not of the SDK. */
     val vendor: Boolean = false,
-)
+) {
+    /** Something the SDK asks the app to report to its error service. The Inspector makes these stand out. */
+    val nonFatal: Boolean get() = kind == EntryKind.LOG && title.startsWith(NON_FATAL_TITLE)
+}
+
+/** A non-fatal's title starts with this. Its event's name follows. */
+internal const val NON_FATAL_TITLE = "non_fatal"
 
 /**
  * Everything the demo sees, in order: SDK logs, events, commands and their results, token requests,
@@ -184,7 +190,7 @@ internal object DemoTimeline {
         /** Stream's own lines carry a tag that starts with "Stream", which tells them from the SDK's. */
         private fun tagged(tag: String?, message: String) = if (tag == null) message else "<$tag> $message"
         override fun nonFatal(throwable: Throwable, extras: Map<String, String>, message: () -> String) =
-            log("non_fatal", Tone.BAD, message(), "$extras\n\n${throwable.stackTraceToString()}")
+            log(listOfNotNull(NON_FATAL_TITLE, extras["event"]).joinToString(" · "), Tone.BAD, message(), "$extras\n\n${throwable.stackTraceToString()}")
 
         private fun log(level: String, tone: Tone, message: String, raw: String? = null, vendor: Boolean = false) =
             add(EntryKind.LOG, level, message, tone, CALL_ID.find(message)?.groupValues?.get(1), raw, vendor)

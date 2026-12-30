@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { FlatList, Text, View } from 'react-native';
 import { timeline } from '../../sdk/CallingSetup';
-import { keepsEntry, kindLabel, mergedEntries, rawText, TIMELINE_LIMIT, timelineFilters, VENDOR_LIMIT, timelineText, utcTime, type TimelineEntry, type TimelineFilter } from '../../timeline/DemoTimeline';
+import { isNonFatal, keepsEntry, kindLabel, mergedEntries, rawText, TIMELINE_LIMIT, timelineFilters, VENDOR_LIMIT, timelineText, utcTime, type TimelineEntry, type TimelineFilter } from '../../timeline/DemoTimeline';
 import { useDemo } from '../CallingDemoContext';
 import { CodeBlock, FilterPill, SectionHeading, TextAction, tones } from '../components/DemoControls';
 import { colors, mono } from '../theme/DemoTheme';
@@ -18,17 +18,20 @@ function Entry({ entry, expanded, onToggle }: { entry: TimelineEntry; expanded: 
   // A summary that fills every line may be cut, whatever its length: the screen's width and the text size decide.
   const [filled, setFilled] = useState(false);
   const more = raw || expanded || filled || entry.summary.length > LONG_SUMMARY || entry.summary.includes('\n');
-  return <View style={{ paddingTop: 10 }}>
+  // A non-fatal is a red card with a filled label, so it can't be read past.
+  const nonFatal = isNonFatal(entry);
+  return <View style={nonFatal ? { marginTop: 10, paddingTop: 10, paddingHorizontal: 10, borderRadius: 10, borderWidth: 1, borderColor: colors.red, backgroundColor: colors.redSoft } : { paddingTop: 10 }}>
     <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
       <Text style={{ flex: 1, color: entry.tone === 'bad' ? colors.red : colors.ink, fontSize: 13, fontWeight: '800' }}>{entry.title}</Text>
-      <Text style={{ marginLeft: 12, color: tones[entry.tone][1], fontSize: 11, fontWeight: '700' }}>{kindLabel(entry.kind)}</Text></View>
+      {nonFatal ? <Text style={{ marginLeft: 12, borderRadius: 99, overflow: 'hidden', backgroundColor: colors.red, paddingHorizontal: 8, paddingVertical: 3, color: colors.white, fontSize: 10, fontWeight: '800' }}>NON-FATAL</Text>
+        : <Text style={{ marginLeft: 12, color: tones[entry.tone][1], fontSize: 11, fontWeight: '700' }}>{kindLabel(entry.kind)}</Text>}</View>
     <Text style={{ marginTop: 2, color: colors.muted, fontFamily: mono, fontSize: 10 }}>{utcTime(entry.at)}</Text>
     <Text selectable numberOfLines={expanded ? undefined : SUMMARY_LINES} onTextLayout={(event) => { if (event.nativeEvent.lines.length >= SUMMARY_LINES) setFilled(true); }} style={{ marginTop: 4, color: colors.body, fontFamily: mono, fontSize: 11, lineHeight: 16 }}>{entry.summary}</Text>
     {more ? <View style={{ flexDirection: 'row', alignItems: 'center', marginLeft: -8 }}>
       <TextAction label={raw ? expanded ? 'Hide raw' : 'Show raw' : expanded ? 'Show less' : 'Show more'} name={`${expanded ? 'Hide' : 'Show'} raw ${entry.title}`} onPress={onToggle} />
       <CopyAction label={`Copy ${entry.title}`} text={() => entry.kind === 'log' ? timelineText([entry]) : raw ? rawText(entry.data) : entry.summary} /></View> : null}
     {expanded && raw ? <View style={{ marginTop: 6 }}><CodeBlock value={entry.data} /></View> : null}
-    <View style={{ marginTop: 10, height: 1, backgroundColor: colors.line }} />
+    <View style={{ marginTop: 10, height: 1, backgroundColor: nonFatal ? 'transparent' : colors.line }} />
   </View>;
 }
 
@@ -44,6 +47,7 @@ export function TimelinePanel() {
   const [withVendor, setWithVendor] = useState(false);
   const vendorEntries = useSyncExternalStore(timeline.subscribe, timeline.getVendorSnapshot);
   const all = withVendor ? mergedEntries(vm.entries, vendorEntries) : vm.entries;
+  const nonFatals = all.filter(isNonFatal).length;
   const entries = all.filter((entry) => keepsEntry(filter, entry, vm.call?.callId)).slice().reverse();
   return <FlatList data={entries} keyExtractor={(entry) => String(entry.id)} renderItem={({ item, index }) => <>
     {/* A header wherever a run of entries for one call starts. */}
@@ -59,7 +63,9 @@ export function TimelinePanel() {
           <TextAction label="Clear" onPress={() => { timeline.clear(); setOpened(new Set()); }} /></View>} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10, marginBottom: 6 }}>
         {timelineFilters.filter((name) => name !== 'This call' || vm.call !== null).map((name) =>
-          <FilterPill key={name} label={name} selected={filter === name} onPress={() => setFilter(name)} />)}
+          // Red, with a count, once there is one.
+          <FilterPill key={name} label={name === 'Non-fatals' && nonFatals > 0 ? `${name} · ${nonFatals}` : name} alert={name === 'Non-fatals' && nonFatals > 0}
+            selected={filter === name} onPress={() => setFilter(name)} />)}
         <FilterPill label={`Stream's own · ${vendorEntries.length}`} selected={withVendor} onPress={() => setWithVendor((current) => !current)} /></View></View>}
     ListEmptyComponent={<Text style={{ marginTop: 12, color: colors.muted, fontSize: 13 }}>
       {all.length === 0 ? 'Nothing recorded yet. Connect to see the SDK at work.' : 'No entries match this filter.'}</Text>} />;

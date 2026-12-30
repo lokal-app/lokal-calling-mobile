@@ -31,8 +31,18 @@ class TimelineFilterTest {
         assertEquals(emptyList(), kept(TimelineFilter.THIS_CALL))
     }
 
-    @Test fun errorsIsThePillAfterThisCall() {
-        assertEquals("Errors", TimelineFilter.entries.last().label)
-        assertEquals(TimelineFilter.THIS_CALL, TimelineFilter.entries[TimelineFilter.entries.size - 2])
+    @Test fun errorsAndNonFatalsAreThePillsAfterThisCall() {
+        assertEquals(listOf("This call", "Errors", "Non-fatals"), TimelineFilter.entries.takeLast(3).map { it.label })
+    }
+
+    @Test fun nonFatalsKeepsOnlyTheLogsTitledAsOne() {
+        val log = TimelineEntry(7, "00:00:00.000", EntryKind.LOG, "error", "summary", Tone.BAD)
+        val nonFatal = log.copy(id = 8, title = "non_fatal · made_up_event")
+        val bare = log.copy(id = 9, title = "non_fatal")
+        val event = log.copy(id = 10, kind = EntryKind.EVENT, title = "non_fatal")
+        val kept = (entries + listOf(log, nonFatal, bare, event)).filter { TimelineFilter.NON_FATALS.keeps(it, null) }.map { it.id }
+        assertEquals(listOf(8L, 9L), kept)
+        // A non-fatal is an error too.
+        assertEquals(true, TimelineFilter.ERRORS.keeps(nonFatal, null))
     }
 }

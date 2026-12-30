@@ -11,7 +11,7 @@ import { SummaryStore } from '../controller/SummaryStore';
 import { summaryHead } from '../presentation/SummaryGuide';
 import { providerOfCode } from '../providers/DemoProvider';
 import { loadDemo, saveDemo } from '../storage/DemoStorage';
-import { isVendorTag, logTitle, taggedMessage, DemoTimeline } from '../timeline/DemoTimeline';
+import { isVendorTag, logTitle, nonFatalTitle, taggedMessage, DemoTimeline } from '../timeline/DemoTimeline';
 import { SetupController } from '../controller/SetupController';
 import { PermissionController } from '../controller/PermissionController';
 import { GameSoundController, type GameSoundPlayer } from '../controller/GameSoundController';
@@ -102,18 +102,18 @@ sdkLogger.onDebug(({ tag, message }) => recordLog('d', tag, message));
 sdkLogger.onInfo(({ tag, message }) => recordLog('i', tag, message));
 sdkLogger.onWarn(({ tag, message }) => recordLog('w', tag, message));
 sdkLogger.onError((entry) => recordLog('e', entry.tag, entry.message, entry));
-sdkLogger.onNonFatal((entry) => recordLog('nonFatal', null, entry.message, entry));
+sdkLogger.onNonFatal((entry) => recordLog('nonFatal', null, entry.message, entry, nonFatalTitle(entry.extras.event)));
 LokalCore.setLogger(sdkLogger);
 
 /**
  * Every level is kept. A line's tag comes first, as `<tag>`. Stream's own lines go to their own list. A plain line
  * has no data, so its entry offers no "Show raw": the message is all of it. An error keeps its details.
  */
-function recordLog(level: Parameters<typeof logTitle>[0], tag: string | null, text: string, details?: unknown): void {
+function recordLog(level: Parameters<typeof logTitle>[0], tag: string | null, text: string, details?: unknown, title = logTitle(level)): void {
   const message = taggedMessage(tag, text);
   log(`SDK ${level}: ${message}${details ? ` ${JSON.stringify(details)}` : ''}`);
   const callId = /callId=([^,\s]+)/.exec(message)?.[1];
-  timeline.record('log', logTitle(level), details, callId, { summary: message,
+  timeline.record('log', title, details, callId, { summary: message,
     tone: level === 'e' || level === 'nonFatal' ? 'bad' : level === 'w' ? 'warn' : 'neutral', vendor: isVendorTag(tag) });
 }
 

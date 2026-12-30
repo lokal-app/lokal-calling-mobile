@@ -27,11 +27,12 @@ export function TextAction({ label, onPress, name }: { label: string; onPress: (
   return <Pressable accessibilityRole="button" accessibilityLabel={name ?? label} onPress={onPress} style={{ minHeight: 40, paddingVertical: 10, paddingHorizontal: 8, justifyContent: 'center' }}>
     <Text style={{ color: colors.blue, fontSize: 12, fontWeight: '700' }}>{label}</Text></Pressable>;
 }
-/** A filter: filled blue when chosen. */
-export function FilterPill({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+/** A filter: filled blue when chosen. With [alert] it is red. */
+export function FilterPill({ label, selected, onPress, alert = false }: { label: string; selected: boolean; onPress: () => void; alert?: boolean }) {
+  const strong = alert ? colors.red : colors.blue;
   return <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress}
-    style={{ borderRadius: 99, backgroundColor: selected ? colors.blue : colors.blueSoft, paddingHorizontal: 12, paddingVertical: 7 }}>
-    <Text style={{ color: selected ? colors.white : colors.blue, fontSize: 12, fontWeight: '700' }}>{label}</Text></Pressable>;
+    style={{ borderRadius: 99, backgroundColor: selected ? strong : alert ? colors.redSoft : colors.blueSoft, paddingHorizontal: 12, paddingVertical: 7 }}>
+    <Text style={{ color: selected ? colors.white : strong, fontSize: 12, fontWeight: '700' }}>{label}</Text></Pressable>;
 }
 /** A button 48 tall that shares its row. [name] is what a screen reader and the test driver call it. */
 export function DemoButton({ label, onPress, secondary = false, name, disabled = false, wide = false }:
