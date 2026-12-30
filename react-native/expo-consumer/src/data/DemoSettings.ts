@@ -102,5 +102,6 @@ export function callingSettings(setup: Pick<DemoSettings, 'stepMode' | 'uploadSa
   return { incoming_call_ring_timeout_millis: 30_000, call_reconnect_timeout_millis: 30_000,
     disconnect_detection_timeout_millis: 10_000, provider_connection_timeout_millis: 15_000,
     call_media_connection_timeout_millis: 20_000, credential_request_timeout_millis: 10_000,
-    call_step_timeout_millis: 10_000, call_step_mode: setup.stepMode, call_summary_max_samples: setup.uploadSamples };
+    call_step_timeout_millis: 10_000, call_step_mode: setup.stepMode, call_summary_max_samples: setup.uploadSamples,
+    android_telecom_enabled: true };
 }

@@ -15,6 +15,7 @@ test('Agora connect data carries a number user ID, a fresh token and the chosen 
   const connect = await service.connect(setup);
   assert.deepEqual(connect.providers, [{ provider: 'agora', provider_data: { app_id: 'test-app', user_id: 1001, rtm_token: '1001:rn-audio-demo:3600' } }]);
   assert.equal(connect.settings.call_step_mode, 'parallel');
+  assert.equal(connect.settings.android_telecom_enabled, true);
   assert.equal((await service.connect({ ...setup, stepMode: 'sequential' })).settings.call_step_mode, 'sequential');
   // With the channel the screen starts with, a call's room is its own call ID, so two calls at once don't share one.
   const made = await service.call(setup);
