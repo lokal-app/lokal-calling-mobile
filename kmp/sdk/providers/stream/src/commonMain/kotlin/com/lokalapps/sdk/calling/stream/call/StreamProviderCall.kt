@@ -51,10 +51,16 @@ internal class StreamProviderCall(
     var joined = false
     /** The other phone's audio joined. */
     var remoteJoined = false
+    /** The call's sound flows both ways, as the transport said, or the wait for that is over. */
+    var soundFlowing = false
+    /** Waits a short time for the sound to flow, once both phones' audio has joined. */
+    var soundTimer: Job? = null
     /** When the call reached IN_CALL, on the elapsed clock. */
     var connectedAtElapsed: Long? = null
     /** The step in progress: ringing the other phone, or accepting and joining. */
     var work: Job? = null
+    /** The caller's audio joining while the call rings, where the transport does that. A ring that ends unanswered leaves it. */
+    var earlyJoin: Job? = null
     /** This phone's audio dropped and Stream is getting it back. */
     var reconnecting = false
     /** The other phone's audio left the call that nobody ended. */
@@ -96,6 +102,9 @@ internal class StreamProviderCall(
         peerTimer?.cancel()
         loginTimer?.cancel()
         work?.cancel()
+        soundTimer?.cancel()
+        // A join still running from the ring stops here. Whoever ended the call leaves its audio.
+        earlyJoin?.cancel()
         return true
     }
 

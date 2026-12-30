@@ -44,7 +44,7 @@ class TestDocumentsTest {
             put("incoming_call_ring_timeout_millis", 30_000); put("call_reconnect_timeout_millis", 30_000)
             put("disconnect_detection_timeout_millis", 10_000); put("provider_connection_timeout_millis", 15_000)
             put("call_media_connection_timeout_millis", 20_000); put("credential_request_timeout_millis", 10_000)
-            put("call_step_timeout_millis", 10_000); put("call_step_mode", "parallel")
+            put("call_step_timeout_millis", 10_000); put("call_step_mode", "parallel"); put("android_telecom_enabled", true)
         }, settings)
         // The SDK reads them as its own defaults.
         assertEquals(CallingSettings(), ConnectRequest.fromJson(documents.read(TestDocument.CONNECT, userA)).settings)

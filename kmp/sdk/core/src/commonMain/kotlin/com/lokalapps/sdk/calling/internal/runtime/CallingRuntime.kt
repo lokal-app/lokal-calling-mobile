@@ -72,6 +72,11 @@ internal class CallingRuntime(
     /** Each provider's settings from its latest applied connect data. */
     private val appliedSettings = mutableMapOf<CallingProvider, CallingSettings>()
     /**
+     * Each provider's settings from a connect that is still going on, with that connect's turn. A call can ring
+     * before its connect ends, and the backend's Telecom switch must hold for that call too.
+     */
+    private val connectingSettings = mutableMapOf<CallingProvider, Pair<Int, CallingSettings>>()
+    /**
      * Counts each provider's connects and disconnects as they start. A connect that ends after a newer one started
      * doesn't keep its settings: a provider may answer them out of order.
      */
@@ -286,7 +291,14 @@ internal class CallingRuntime(
         val reachesProvider = !listedTwice && providers[entry.provider] != null
         val connectTurn = if (reachesProvider) nextConnectTurn(entry.provider) else connectTurns[entry.provider]
         val disconnectsBefore = disconnects[entry.provider]
-        val result = connectProvider(entry, settings, listedTwice)
+        val connecting = if (reachesProvider && connectTurn != null) connectTurn to settings else null
+        if (connecting != null) connectingSettings[entry.provider] = connecting
+        val result = try {
+            connectProvider(entry, settings, listedTwice)
+        } finally {
+            // Only this connect's own entry goes, also when the connect is cancelled. A newer connect's stays.
+            if (connecting != null && connectingSettings[entry.provider] === connecting) connectingSettings.remove(entry.provider)
+        }
         // The provider is connected, so its messages are kept again. This holds for a connect a newer connect
         // overtook too, but not once a disconnect came after this connect began.
         if (result == CommandResult.Accepted && disconnects[entry.provider] == disconnectsBefore) disconnected -= entry.provider
@@ -460,6 +472,11 @@ internal class CallingRuntime(
         // The user just tapped call, so the app is in the foreground: the only time Android allows this.
         keepAlive(call)
         activate(call, providerCall)
+        try {
+            incomingAlerts()?.outgoing(call)
+        } catch (e: Exception) {
+            Log.unexpected("outgoing_alert_failed", mapOf("provider" to request.provider.code, "call_id" to request.callId), e) { "Outgoing call alert failed: callId=${request.callId}" }
+        }
     }
 
     /**
@@ -691,6 +708,7 @@ internal class CallingRuntime(
             allowMicrophone = { call -> microphoneFor(call, "accept") },
             // Until the provider has the call, show the setting it will start with.
             startOnSpeaker = startOnSpeaker,
+            androidTelecom = { telecomSettingsFor(context.call.provider).androidTelecomEnabled },
             elapsedMillis = elapsedMillis, wallMillis = wallMillis,
             // Read only for an incoming call, which is made on the SDK's own thread. call() may come from any thread.
             pushedAt = if (firstPhase == CallPhase.INCOMING) recentCalls.pushArrivedAt(context.callId) else null,
@@ -703,6 +721,15 @@ internal class CallingRuntime(
             },
             userId = { providers[context.call.provider]?.userId },
         )
+
+    /**
+     * The settings that say whether [provider]'s calls go to Android's Telecom: those of its connect in progress,
+     * else its applied ones. A connect that a newer connect or a disconnect overtook doesn't count.
+     */
+    private fun telecomSettingsFor(provider: CallingProvider): CallingSettings {
+        val connecting = connectingSettings[provider]?.takeIf { it.first == connectTurns[provider] }?.second
+        return connecting ?: appliedSettings[provider] ?: CallingSettings()
+    }
 
     /** The backend's settings for [call]'s provider. */
     private fun settingsFor(call: RuntimeCall) = appliedSettings[call.provider] ?: CallingSettings()

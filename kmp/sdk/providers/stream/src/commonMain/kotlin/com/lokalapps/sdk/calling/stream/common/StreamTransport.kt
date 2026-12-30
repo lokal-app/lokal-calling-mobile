@@ -1,5 +1,6 @@
 package com.lokalapps.sdk.calling.stream.common
 
+import com.lokalapps.sdk.calling.AudioDevice
 import com.lokalapps.sdk.calling.AudioRoute
 import com.lokalapps.sdk.calling.CallingError
 import com.lokalapps.sdk.calling.CallingErrorCode
@@ -78,6 +79,16 @@ internal interface StreamTransportEvents {
     fun onCallFailed(callId: String, error: CallingError)
     /** A report on how the joined call is going, for the call's summary. Android only so far. */
     fun onCallStats(callId: String, stats: com.lokalapps.sdk.calling.stream.call.StreamStats) {}
+    /**
+     * Where the joined call's sound can play, and where it plays now. [selected] is null when Stream doesn't say.
+     * Sent when either changes, as when earbuds connect. Android only so far.
+     */
+    /**
+     * The call's sound flows both ways: this phone sends its microphone, or it is muted, and the other phone sends its own.
+     * Sent by a transport whose [StreamTransport.saysWhenSoundFlows] is set.
+     */
+    fun onSoundFlowing(callId: String) {}
+    fun onAudioDevices(callId: String, devices: List<AudioDevice>, selected: AudioRoute?) {}
     /** Stream needs a new login token. Returns null when the host has none. */
     suspend fun userToken(): String?
 }
@@ -89,6 +100,17 @@ internal interface StreamTransportEvents {
 internal interface StreamTransport {
     /** The microphone keeps recording while a call is held: see [setOnHold]. Core needs to know. */
     val recordsWhileOnHold: Boolean get() = false
+    /**
+     * Whether the caller's audio can join while its call still rings, which the backend's connect data asks for. It then joins with the microphone off, and joins
+     * again once the other phone answers. That second [join] of the same call is quick: only the microphone is
+     * left to start. Such audio is left with [leave] when the ring ends unanswered.
+     */
+    val joinsWhileRinging: Boolean get() = false
+    /**
+     * Whether [StreamTransportEvents.onSoundFlowing] is sent. A call then shows as connected once its sound flows,
+     * not when the two phones have only joined.
+     */
+    val saysWhenSoundFlows: Boolean get() = false
     /** Logs in. Answers with [StreamTransportEvents.onConnected] or [StreamTransportEvents.onDisconnected]. */
     fun connect(config: StreamConnectPayload, events: StreamTransportEvents)
     /**
@@ -117,6 +139,7 @@ internal interface StreamTransport {
      */
     fun leave(call: StreamCallRef)
     fun setMicrophoneMuted(muted: Boolean): CommandResult
+    /** Moves the joined call's sound to [route]. Refused when no such device is connected. */
     fun setAudioRoute(route: AudioRoute): CommandResult
     /**
      * Holds the joined call or takes it off hold. Held: the microphone is off and the other phone isn't heard.

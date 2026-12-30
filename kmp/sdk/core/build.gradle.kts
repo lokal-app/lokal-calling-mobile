@@ -47,6 +47,7 @@ kotlin {
             implementation(libs.androidx.lifecycle.process)
             implementation(libs.androidx.core)
             implementation(libs.androidx.media)
+            implementation(libs.androidx.core.telecom)
             implementation(libs.androidx.activity)
         }
         // kotlin("test") and Core's test kit (with kotlinx-coroutines-test) come from the producer convention.

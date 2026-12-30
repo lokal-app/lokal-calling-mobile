@@ -8,6 +8,8 @@ import com.lokalapps.sdk.calling.*
 import com.lokalapps.sdk.calling.agora.nativertc.*
 import com.lokalapps.sdk.core.logging.Log
 import kotlinx.cinterop.*
+import platform.AVFAudio.AVAudioSession
+import platform.AVFAudio.setActive
 import platform.CoreTelephony.CTTelephonyNetworkInfo
 import platform.darwin.*
 
@@ -32,6 +34,9 @@ private fun cellularRadio(): String? = try {
     null
 }
 
+/** How often the engine checks that CallKit still has the call. One answered in the app is let go soon after it joins. */
+private const val CALLKIT_RECHECK_MILLIS = 2_000L
+
 /** Audio engine and delegates exist only for an accepted call. */
 internal class IosAgoraAudioEngine(private val appId: () -> String, private val eventSource: () -> AgoraTransportEvents?) {
     internal val events get() = eventSource()
@@ -39,6 +44,12 @@ internal class IosAgoraAudioEngine(private val appId: () -> String, private val 
     internal var generation = 0
     private var activeCallId: String? = null
     private var audioDelegate: IosAgoraAudioDelegate? = null
+    /**
+     * Agora may not change the audio session: CallKit has the call, so CallKit turns the session on and off and the
+     * engine only sets its kind. Left to itself, Agora takes the session back from a phone call the user swapped to,
+     * which ends that call, and its sound doesn't return after a hold.
+     */
+    private var sessionRestricted = false
     fun joinAudio(callId: String, channel: String, uid: UInt, credentials: AgoraCredentials, onSpeaker: Boolean, disconnectDetectionTimeoutMillis: Long) {
         leaveAudio()
         // The previous call's engine, or an engine from before a shutdown, may still be releasing.
@@ -51,6 +62,8 @@ internal class IosAgoraAudioEngine(private val appId: () -> String, private val 
         audioDelegate = IosAgoraAudioDelegate(this, callId)
         rtc = AgoraRtcEngineKit.sharedEngineWithConfig(config, audioDelegate)
         val engine = rtc ?: run { events?.onFailure(AgoraErrors.audioFailed("Could not create audio engine."), callId); return }
+        sessionRestricted = callKitShowsCall(callId)
+        if (sessionRestricted) restrictSession(engine, callId)
         engine.enableAudio()
         // For the call's numbers: who is speaking, about five times a second.
         engine.enableAudioVolumeIndication(SPEAKING_INTERVAL_MILLIS.toLong(), smooth = 3, reportVad = true)
@@ -61,6 +74,8 @@ internal class IosAgoraAudioEngine(private val appId: () -> String, private val 
             }
         }
         engine.setDefaultAudioRouteToSpeakerphone(onSpeaker)
+        // On the session itself: Agora can't while it is kept from it.
+        if (sessionRestricted && onSpeaker) CallKitAudioSession.setSpeaker(true)
         val options = AgoraRtcChannelMediaOptions().apply {
             channelProfile = AgoraChannelProfileCommunication
             publishMicrophoneTrack = true
@@ -70,8 +85,29 @@ internal class IosAgoraAudioEngine(private val appId: () -> String, private val 
         }
         check(engine.joinChannelByToken(selected.rtcToken, channelId = channel, uid = uid.toULong(), mediaOptions = options, joinSuccess = null), "Join audio")
     }
+    private fun restrictSession(engine: AgoraRtcEngineKit, callId: String) {
+        val set = CallKitAudioSession.prepare()
+        engine.setAudioSessionOperationRestriction(AgoraAudioSessionOperationRestrictionAll)
+        Log.i { "CallKit has the call; Agora leaves the audio session alone: callId=$callId, categorySet=$set" }
+        recheckCallKit(engine, callId, generation)
+    }
+    /**
+     * A call answered in the app is let go by CallKit, perhaps only after the engine joined. Then Agora owns the
+     * session again. Checked for as long as the call's audio is up, since CallKit says nothing when it lets go.
+     */
+    private fun recheckCallKit(engine: AgoraRtcEngineKit, callId: String, epoch: Int) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, CALLKIT_RECHECK_MILLIS * 1_000_000), dispatch_get_main_queue()) {
+            if (epoch != generation || rtc !== engine) return@dispatch_after
+            if (callKitShowsCall(callId)) return@dispatch_after recheckCallKit(engine, callId, epoch)
+            sessionRestricted = false
+            engine.setAudioSessionOperationRestriction(AgoraAudioSessionOperationRestrictionNone)
+            val active = AVAudioSession.sharedInstance().setActive(true, error = null)
+            Log.w { "CallKit let the call go; Agora has the audio session again: callId=$callId, active=$active" }
+        }
+    }
     fun leaveAudio() {
         generation++
+        sessionRestricted = false
         releases.cancelWaiting(this)
         val engine = rtc; rtc = null; activeCallId = null; audioDelegate = null
         if (engine == null) return
@@ -97,7 +133,11 @@ internal class IosAgoraAudioEngine(private val appId: () -> String, private val 
     /** Agora on iOS only switches the speaker. Off, iOS picks a connected headset or the earpiece. */
     fun setAudioRoute(route: AudioRoute): CommandResult {
         val engine = rtc ?: return CommandResult.Rejected(CallingError(CallingErrorCode.INVALID_STATE, "No audio engine."))
-        return audioControlResult(engine.setEnableSpeakerphone(route == AudioRoute.SPEAKER), "Set speakerphone")
+        val result = engine.setEnableSpeakerphone(route == AudioRoute.SPEAKER)
+        if (sessionRestricted && !CallKitAudioSession.setSpeaker(route == AudioRoute.SPEAKER)) {
+            return CommandResult.Rejected(CallingError(CallingErrorCode.PROVIDER_FAILURE, "The audio session didn't take the speaker change."))
+        }
+        return audioControlResult(result, "Set speakerphone")
     }
     fun renew(value: AgoraCredentials): CallingError? {
         val engine = rtc ?: return CallingError(CallingErrorCode.INVALID_STATE, "No audio engine.")

@@ -116,7 +116,7 @@ Agora and Stream both fill `quality` and `providerStats`, on Android and iOS.
 
 **Over time.** `CallSummary.timeline` holds the call as it went, for a closer look than the totals give. Every time in it is in milliseconds since the call started.
 
-- `events`: what happened and when. The types are `RINGING`, `ANSWERED` (an incoming call, by the user), `CONNECTED`, `MUTED`, `UNMUTED`, `HELD`, `RESUMED`, `RECONNECTING`, `RECONNECTED` and `AUDIO_ROUTE_CHANGED`, which says where the sound moved to. The rest are the unusual moments, below. More types may be added, so skip one you don't know.
+- `events`: what happened and when. The types are `RINGING`, `ANSWERED` (an incoming call, by the user), `CONNECTED`, `MUTED`, `UNMUTED`, `HELD`, `RESUMED`, `PEER_HELD`, `PEER_RESUMED`, `RECONNECTING`, `RECONNECTED` and `AUDIO_ROUTE_CHANGED`, which says where the sound moved to. `HELD` is a hold on this phone. `PEER_HELD` is one the other phone reported, as when a phone call comes in there: nothing arrives from it until `PEER_RESUMED`. The rest are the unusual moments, below. More types may be added, so skip one you don't know.
 - Unusual moments are events too, for finding what went wrong and when. Each has a start and an end, and `value` holds its number:
 
   | Start | End | What it means | `value` |
@@ -124,7 +124,7 @@ Agora and Stream both fill `quality` and `providerStats`, on Android and iOS.
   | `HIGH_LOSS` | `LOSS_NORMAL` | Packet loss, either way, reached 10%. It ends under 5%. | The loss that started it; at the end, the worst of the stretch. `direction` says which way that loss was: `UPLINK`, in what this phone sent, or `DOWNLINK`, in what it received. |
   | `HIGH_DELAY` | `DELAY_NORMAL` | The round trip reached 400 ms. It ends under 300 ms. | The delay that started it; at the end, the worst of the stretch. |
   | `POOR_NETWORK` | `NETWORK_RECOVERED` | The provider graded this phone's network as poor. | None. |
-  | `NO_AUDIO_ARRIVING` | `AUDIO_ARRIVING` | Nothing arrived from the other person, while connected and not on hold here. | None. |
+  | `NO_AUDIO_ARRIVING` | `AUDIO_ARRIVING` | Nothing arrived from the other person, while connected and not on hold, here or on the other phone. | None. |
   | `SLOW_CONNECT` | | The call took five seconds or more to connect after it was answered. | That time, in milliseconds. |
 
   In the JSON, an event is `at_millis`, `type` and, for a type that carries something, a `data` object:
@@ -184,6 +184,32 @@ LokalCallingSdk.setCallSummaryUploader { summaryJson ->
 Normal outcomes use `Ended(reason)` and `CallEnded`; technical failures use `Failed(error)` and `CallFailed`. Ringing expiry is `NO_ANSWER`; media or credential deadlines are `TIMEOUT` failures. The call data's `push_wakes_callee` is true by default: your backend's push wakes the other phone, so a call to someone who can't be reached yet keeps ringing, and ends `NO_ANSWER` if nobody answers. With `push_wakes_callee` false, a call to someone whose app is offline ends `UNREACHABLE` straight away. If their app is suspended instead, Agora may not know they're gone, and it gives up delivering the invitation after a while (about 13 seconds in our tests). While this phone is connected, that also ends the call `UNREACHABLE`. If this phone is reconnecting at that moment, the timeout is this phone's problem, and the call fails with `PROVIDER_FAILURE`, whatever `push_wakes_callee` says. Providers use `UNKNOWN` when a cause cannot be established; a peer leaving does not prove an intentional hangup. When the Agora peer leaves the audio, the call waits 2 seconds for their END message, so a normal hang-up still ends as `REMOTE_HANGUP`. Duration stops at the moment they left. If their audio comes back within the wait, the call goes on and its duration counts again, the short gap included.
 
 `DISPOSED` only describes this phone: its app called `shutdown()`. When the other phone does that, this side sees `REMOTE_HANGUP`.
+
+## Calls in CallKit on iOS
+
+On an iPhone, a call is one of the phone's own calls, shown by CallKit:
+
+- **Which calls:** every outgoing call, from the moment the provider takes it, and an incoming call answered on CallKit's screen. An incoming call answered in your app leaves CallKit. The simulator has no CallKit, so no call is shown there.
+- **What the user gets:** the call on the lock screen and in the green bar, with End, Mute and Speaker. Your app still shows its own call screen. If CallKit refuses a call, the call goes on without it and `callkit_start_failed` is reported.
+- **Mute goes both ways.** A mute in your app shows on CallKit's button. CallKit's button mutes the call when your app isn't in front; while it is in front, your app's own button decides.
+- **Another call holds it.** When a mobile call rings, iOS offers "Hold & Accept", and the call goes on hold as described in [Receiving calls](receiving-calls.md#background). It resumes when the other call ends. The user can also swap between the two calls on iOS's screen.
+- **The side button ends a call on the earpiece.** iOS does this for every call, a mobile call too, and an app can't change it. On the speaker or a headset the button only locks the screen.
+
+One case has no sound, on Agora and on Stream: after a swap back from a mobile call that is still on hold, the call is silent. iOS interrupts the app's audio there and doesn't end the interruption. The sound comes back when the mobile call ends on the iPhone. When the other person ends the mobile call, iOS says nothing: an Agora call still gets its sound back within about two seconds, because the SDK has CallKit hold and resume it, and a Stream call stays silent until it ends. [The Agora guide](agora.md) has how an Agora call reports it.
+
+## Calls in Telecom on Android
+
+On Android 8 and newer, the SDK registers each call with Android's Telecom, so the phone knows of it:
+
+- **Which calls:** every outgoing call, from the moment the provider takes it, and every incoming call, from the moment it rings. Android 7 has no such calls, and works as before.
+- **What the user gets:** a headset, a watch or a car can answer and end the call. Your app still shows its own screens, and the SDK's call notification and ringtone are unchanged.
+- **A mobile call holds it.** When the user answers a mobile call, Android holds the call at once, as described in [Receiving calls](receiving-calls.md#background). It resumes when the mobile call ends.
+- **Android owns the audio route.** While Telecom has a call, `state.audioRoute` and `state.audioDevices` come from Android, and `call.audio.select(route)` asks Android for the route. Your app's code doesn't change. A call that starts on the speaker still does, unless a headset has the sound.
+- **Mute.** A mute from a headset, a watch or a car mutes the call and shows in `state.microphoneMuted`. Android can't be told of a mute made in your app, so a car's screen may still show the call as unmuted.
+
+If Telecom refuses a call, the call goes on without it and `telecom_add_failed` is reported. Your backend can turn Telecom off for everyone with `android_telecom_enabled` (see [the settings](integrating-the-sdk.md#how-the-app-uses-the-sdk)).
+
+Not checked yet: a Bluetooth headset's own buttons.
 
 ## Speaker or earpiece
 

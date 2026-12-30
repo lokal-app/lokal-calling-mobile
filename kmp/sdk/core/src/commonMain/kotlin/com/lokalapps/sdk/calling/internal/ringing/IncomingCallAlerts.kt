@@ -55,6 +55,12 @@ internal fun interface IncomingCallAlerts {
 
     /** The SDK turned down [callId] without ringing it: busy, or a ring push whose call surely can't ring here. Only iOS uses it. */
     fun notRinging(callId: String) {}
+
+    /**
+     * The provider took the outgoing [call], which now rings the other phone. On iOS, CallKit shows the call as the
+     * phone's own, with End, Mute and Hold. On Android, Telecom is told of it.
+     */
+    fun outgoing(call: CallHandle) {}
 }
 
 internal fun incomingCallRingingAllowed(inForeground: Boolean, foregroundRingingEnabled: Boolean): Boolean =

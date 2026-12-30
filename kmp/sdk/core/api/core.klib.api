@@ -158,6 +158,8 @@ final enum class com.lokalapps.sdk.calling/CallTimelineEventType : kotlin/Enum<c
     enum entry MUTED // com.lokalapps.sdk.calling/CallTimelineEventType.MUTED|null[0]
     enum entry NETWORK_RECOVERED // com.lokalapps.sdk.calling/CallTimelineEventType.NETWORK_RECOVERED|null[0]
     enum entry NO_AUDIO_ARRIVING // com.lokalapps.sdk.calling/CallTimelineEventType.NO_AUDIO_ARRIVING|null[0]
+    enum entry PEER_HELD // com.lokalapps.sdk.calling/CallTimelineEventType.PEER_HELD|null[0]
+    enum entry PEER_RESUMED // com.lokalapps.sdk.calling/CallTimelineEventType.PEER_RESUMED|null[0]
     enum entry POOR_NETWORK // com.lokalapps.sdk.calling/CallTimelineEventType.POOR_NETWORK|null[0]
     enum entry RECONNECTED // com.lokalapps.sdk.calling/CallTimelineEventType.RECONNECTED|null[0]
     enum entry RECONNECTING // com.lokalapps.sdk.calling/CallTimelineEventType.RECONNECTING|null[0]
@@ -1111,8 +1113,10 @@ final class com.lokalapps.sdk.calling/CallingOptionsBuilder { // com.lokalapps.s
 }
 
 final class com.lokalapps.sdk.calling/CallingSettings { // com.lokalapps.sdk.calling/CallingSettings|null[0]
-    constructor <init>(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., com.lokalapps.sdk.calling/CallStepMode = ..., kotlin/Int = ...) // com.lokalapps.sdk.calling/CallingSettings.<init>|<init>(kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;com.lokalapps.sdk.calling.CallStepMode;kotlin.Int){}[0]
+    constructor <init>(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., com.lokalapps.sdk.calling/CallStepMode = ..., kotlin/Int = ..., kotlin/Boolean = ...) // com.lokalapps.sdk.calling/CallingSettings.<init>|<init>(kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;com.lokalapps.sdk.calling.CallStepMode;kotlin.Int;kotlin.Boolean){}[0]
 
+    final val androidTelecomEnabled // com.lokalapps.sdk.calling/CallingSettings.androidTelecomEnabled|{}androidTelecomEnabled[0]
+        final fun <get-androidTelecomEnabled>(): kotlin/Boolean // com.lokalapps.sdk.calling/CallingSettings.androidTelecomEnabled.<get-androidTelecomEnabled>|<get-androidTelecomEnabled>(){}[0]
     final val callMediaConnectionTimeoutMillis // com.lokalapps.sdk.calling/CallingSettings.callMediaConnectionTimeoutMillis|{}callMediaConnectionTimeoutMillis[0]
         final fun <get-callMediaConnectionTimeoutMillis>(): kotlin/Long // com.lokalapps.sdk.calling/CallingSettings.callMediaConnectionTimeoutMillis.<get-callMediaConnectionTimeoutMillis>|<get-callMediaConnectionTimeoutMillis>(){}[0]
     final val callReconnectTimeoutMillis // com.lokalapps.sdk.calling/CallingSettings.callReconnectTimeoutMillis|{}callReconnectTimeoutMillis[0]
@@ -1133,6 +1137,7 @@ final class com.lokalapps.sdk.calling/CallingSettings { // com.lokalapps.sdk.cal
         final fun <get-providerConnectionTimeoutMillis>(): kotlin/Long // com.lokalapps.sdk.calling/CallingSettings.providerConnectionTimeoutMillis.<get-providerConnectionTimeoutMillis>|<get-providerConnectionTimeoutMillis>(){}[0]
 
     final fun component1(): kotlin/Long // com.lokalapps.sdk.calling/CallingSettings.component1|component1(){}[0]
+    final fun component10(): kotlin/Boolean // com.lokalapps.sdk.calling/CallingSettings.component10|component10(){}[0]
     final fun component2(): kotlin/Long // com.lokalapps.sdk.calling/CallingSettings.component2|component2(){}[0]
     final fun component3(): kotlin/Long // com.lokalapps.sdk.calling/CallingSettings.component3|component3(){}[0]
     final fun component4(): kotlin/Long // com.lokalapps.sdk.calling/CallingSettings.component4|component4(){}[0]
@@ -1141,7 +1146,7 @@ final class com.lokalapps.sdk.calling/CallingSettings { // com.lokalapps.sdk.cal
     final fun component7(): kotlin/Long // com.lokalapps.sdk.calling/CallingSettings.component7|component7(){}[0]
     final fun component8(): com.lokalapps.sdk.calling/CallStepMode // com.lokalapps.sdk.calling/CallingSettings.component8|component8(){}[0]
     final fun component9(): kotlin/Int // com.lokalapps.sdk.calling/CallingSettings.component9|component9(){}[0]
-    final fun copy(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., com.lokalapps.sdk.calling/CallStepMode = ..., kotlin/Int = ...): com.lokalapps.sdk.calling/CallingSettings // com.lokalapps.sdk.calling/CallingSettings.copy|copy(kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;com.lokalapps.sdk.calling.CallStepMode;kotlin.Int){}[0]
+    final fun copy(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., com.lokalapps.sdk.calling/CallStepMode = ..., kotlin/Int = ..., kotlin/Boolean = ...): com.lokalapps.sdk.calling/CallingSettings // com.lokalapps.sdk.calling/CallingSettings.copy|copy(kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;com.lokalapps.sdk.calling.CallStepMode;kotlin.Int;kotlin.Boolean){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.lokalapps.sdk.calling/CallingSettings.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.lokalapps.sdk.calling/CallingSettings.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.lokalapps.sdk.calling/CallingSettings.toString|toString(){}[0]

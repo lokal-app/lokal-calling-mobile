@@ -46,7 +46,8 @@
         "credential_request_timeout_millis": 9000,
         "call_step_timeout_millis": 7000,
         "call_step_mode": "sequential",
-        "call_summary_max_samples": 120
+        "call_summary_max_samples": 120,
+        "android_telecom_enabled": false
       },
       "providers": [
         {
@@ -96,7 +97,7 @@
     "backend_sends": {
       "connect_provider": {
         "provider": "stream",
-        "provider_data": { "api_key": "made-up-api-key", "user_id": "1001", "user_token": "made-up-user-token", "server_id": "server" }
+        "provider_data": { "api_key": "made-up-api-key", "user_id": "1001", "user_token": "made-up-user-token", "server_id": "server", "join_while_ringing": true }
       },
       "call_data": {
         "call_id": "call-1",

@@ -39,6 +39,7 @@ internal enum class TestDocument(val title: String, val about: String) {
                 put("credential_request_timeout_millis", 10_000)
                 put("call_step_timeout_millis", 10_000)
                 put("call_step_mode", stepMode)
+                put("android_telecom_enabled", true)
             }
             putJsonArray("providers") {
                 addJsonObject { put("provider", provider.provider.code); put("provider_data", provider.connectData(config)) }

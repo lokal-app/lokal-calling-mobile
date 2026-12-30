@@ -887,6 +887,7 @@ internal class CallCoordinator(
             TimerKind.PENDING_PUSHES -> pushes.scheduleExpiry()
             TimerKind.MICROPHONE_BACK -> state.value.active?.takeIf { it.callId == callId }?.let { holds.microphoneWaitOver(it.callId) }
             TimerKind.MICROPHONE_SETTLING -> holds.settled()
+            TimerKind.MICROPHONE_HELD -> state.value.active?.takeIf { it.callId == callId }?.let { holds.microphoneHeldLong(it.callId) }
             TimerKind.RINGING_RETRY -> state.value.active?.takeIf { it.callId == callId && it.phase == CallPhase.INCOMING }?.let { send(it, SignalAction.RINGING) }
             TimerKind.RECONNECT -> reconnect.ranOut(state.value.active, callId)?.let { fail(it) }
         }

@@ -3,6 +3,7 @@ package com.lokalapps.sdk.calling
 import com.lokalapps.sdk.calling.internal.summaries.MemorySummaryFiles
 import com.lokalapps.sdk.calling.internal.runtime.*
 
+import kotlinx.coroutines.async
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -110,6 +111,55 @@ class CallingRuntimeStateAndEventsTest : CallingRuntimeTestBase() {
         val final = call.state.value
         assertEquals(CallStatus.Ended(CallEndReason.LOCAL_HANGUP), final.status)
         assertEquals(AudioRoute.SPEAKER, final.audioRoute)
+    }
+
+    @Test fun theSystemsRoutesReplaceTheProvidersWhileItHasTheCall() = runTest {
+        val s = setup()
+        val call = assertIs<RuntimeCall>(s.runtime.call(request())); runCurrent()
+        s.provider.last().move(CallPhase.IN_CALL); runCurrent()
+        val asked = mutableListOf<AudioRoute>()
+        var agrees = true
+        val devices = listOf(AudioDevice(AudioRoute.EARPIECE), AudioDevice(AudioRoute.SPEAKER), AudioDevice(AudioRoute.BLUETOOTH, "Buds One"))
+        call.systemAudioChanged(AudioRoute.BLUETOOTH, devices) { asked += it; agrees }
+        assertEquals(AudioRoute.BLUETOOTH, call.state.value.audioRoute)
+        assertEquals(devices, call.state.value.audioDevices)
+        // A route picked in the app is asked of the system, not the provider, and shows at once.
+        assertIs<CommandResult.Accepted>(call.audio.select(AudioRoute.SPEAKER)); runCurrent()
+        assertEquals(listOf(AudioRoute.SPEAKER), asked)
+        assertEquals(AudioRoute.SPEAKER, call.state.value.audioRoute)
+        assertEquals(devices, call.state.value.audioDevices)
+        // The provider's own state changing doesn't bring its route back.
+        assertIs<CommandResult.Accepted>(call.microphone.setMuted(true)); runCurrent()
+        assertEquals(AudioRoute.SPEAKER, call.state.value.audioRoute)
+        // A route the system doesn't list, or refuses, is rejected and nothing changes.
+        assertIs<CommandResult.Rejected>(call.audio.select(AudioRoute.USB))
+        agrees = false
+        assertIs<CommandResult.Rejected>(call.audio.select(AudioRoute.EARPIECE)); runCurrent()
+        assertEquals(listOf(AudioRoute.SPEAKER, AudioRoute.EARPIECE), asked)
+        assertEquals(AudioRoute.SPEAKER, call.state.value.audioRoute)
+        // Once the system lets go, the provider's route shows and is asked again.
+        call.systemAudioGone()
+        assertEquals(AudioRoute.EARPIECE, call.state.value.audioRoute)
+        assertIs<CommandResult.Accepted>(call.audio.select(AudioRoute.SPEAKER)); runCurrent()
+        assertEquals(AudioRoute.SPEAKER, call.state.value.audioRoute)
+        assertEquals(2, asked.size)
+        assertIs<CommandResult.Accepted>(call.hangup()); runCurrent()
+    }
+
+    @Test fun aSystemReportThatComesWhileARouteIsAskedForStays() = runTest {
+        val s = setup()
+        val call = assertIs<RuntimeCall>(s.runtime.call(request())); runCurrent()
+        s.provider.last().move(CallPhase.IN_CALL); runCurrent()
+        val devices = listOf(AudioDevice(AudioRoute.EARPIECE), AudioDevice(AudioRoute.SPEAKER), AudioDevice(AudioRoute.BLUETOOTH, "Buds One"))
+        val agreed = CompletableDeferred<Boolean>()
+        call.systemAudioChanged(AudioRoute.EARPIECE, devices) { agreed.await() }
+        val picked = async { call.audio.select(AudioRoute.SPEAKER) }; runCurrent()
+        // Earbuds connect while the system is still asked for the speaker.
+        call.systemAudioChanged(AudioRoute.BLUETOOTH, devices) { true }
+        agreed.complete(true); runCurrent()
+        assertIs<CommandResult.Accepted>(picked.await())
+        assertEquals(AudioRoute.BLUETOOTH, call.state.value.audioRoute)
+        assertIs<CommandResult.Accepted>(call.hangup()); runCurrent()
     }
 
     @Test fun appsCanImplementCallHandleForTheirOwnTests() = runTest {

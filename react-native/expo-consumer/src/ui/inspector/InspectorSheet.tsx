@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, BackHandler, Keyboard, PanResponder, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { kindLabel } from '../../timeline/DemoTimeline';
+import { isNonFatal, kindLabel, nonFatalsLabel } from '../../timeline/DemoTimeline';
 import { useDemo } from '../CallingDemoContext';
 import { tones } from '../components/DemoControls';
 import { colors, mono } from '../theme/DemoTheme';
@@ -34,6 +34,8 @@ export function InspectorSheet({ availableHeight }: { availableHeight: number })
   const drag = useMemo(() => PanResponder.create({ onMoveShouldSetPanResponder: (_, gesture) => Math.abs(gesture.dy) > 10 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
     onPanResponderRelease: (_, gesture) => { if (gesture.dy < -20) setOpen(true); else if (gesture.dy > 20) setOpen(false); } }), []);
   const latest = vm.entries[vm.entries.length - 1];
+  // Shown on the closed sheet too, so a non-fatal isn't missed.
+  const nonFatals = vm.entries.filter(isNonFatal).length;
   if (availableHeight === 0 || (!open && vm.keyboardVisible)) return null;
   return <Animated.View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: panelHeight, paddingBottom: insets.bottom,
     borderTopLeftRadius: 18, borderTopRightRadius: 18, backgroundColor: colors.white, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 12, elevation: 8,
@@ -45,7 +47,8 @@ export function InspectorSheet({ availableHeight }: { availableHeight: number })
         onPress={() => setOpen(!open)} style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10 }}>
         <View style={{ flex: 1 }}>
           <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}><Text style={{ color: colors.ink, fontSize: 15, fontWeight: '700' }}>Inspector</Text>
-            <Text style={{ color: colors.muted, fontSize: 12 }}> · {vm.entries.length} entries</Text></View>
+            <Text style={{ color: colors.muted, fontSize: 12 }}> · {vm.entries.length} entries</Text>
+            {nonFatals > 0 ? <Text style={{ color: colors.red, fontSize: 12, fontWeight: '700' }}> · {nonFatalsLabel(nonFatals)}</Text> : null}</View>
           {latest ? <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 3 }}>
             <Text style={{ color: tones[latest.tone][1], fontSize: 11, fontWeight: '700' }}>{kindLabel(latest.kind)}</Text>
             <Text numberOfLines={1} style={{ flex: 1, marginLeft: 6, color: colors.body, fontFamily: mono, fontSize: 11 }}>{latest.title} · {latest.summary}</Text></View>

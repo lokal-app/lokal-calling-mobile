@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DemoTimeline, isVendorTag, keepsEntry, logTitle, mergedEntries, taggedMessage, TIMELINE_LIMIT, timelineText, utcTime, VENDOR_LIMIT } from './DemoTimeline.ts';
+import { DemoTimeline, isNonFatal, isVendorTag, keepsEntry, logTitle, mergedEntries, nonFatalsLabel, nonFatalTitle, taggedMessage, TIMELINE_LIMIT, timelineText, utcTime, VENDOR_LIMIT } from './DemoTimeline.ts';
 
 test('filters keep token/backend failures in their category and in Errors', () => {
   const timeline = new DemoTimeline();
@@ -71,6 +71,19 @@ test("Stream's own lines have their own limit, never push the SDK's out, and go 
   assert.equal(timeline.getVendorSnapshot()[0].data, '1');
   timeline.clear();
   assert.equal(timeline.getVendorSnapshot().length, 0);
+});
+
+test('a non-fatal is titled with its event, counted and kept by its own filter', () => {
+  const timeline = new DemoTimeline();
+  timeline.record('log', logTitle('e'), { stack: 'made-up trace' }, undefined, { summary: 'it failed', tone: 'bad' });
+  timeline.record('log', nonFatalTitle('made_up_event'), { extras: { event: 'made_up_event' } }, undefined, { summary: 'worth a report', tone: 'bad' });
+  timeline.record('log', nonFatalTitle(), {}, undefined, { summary: 'no event', tone: 'bad' });
+  const entries = timeline.getSnapshot();
+  assert.deepEqual(entries.map((entry) => entry.title), ['error', 'non_fatal · made_up_event', 'non_fatal']);
+  assert.deepEqual(entries.map(isNonFatal), [false, true, true]);
+  assert.deepEqual(entries.map((entry) => keepsEntry('Non-fatals', entry)), [false, true, true]);
+  assert.deepEqual(entries.map((entry) => keepsEntry('Errors', entry)), [true, true, true]);
+  assert.deepEqual([nonFatalsLabel(1), nonFatalsLabel(2)], ['1 non-fatal', '2 non-fatals']);
 });
 
 test("log entries are titled with the level's word, and a plain line has no data", () => {

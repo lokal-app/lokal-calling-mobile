@@ -108,6 +108,7 @@ calling field CallingOptions.ringtone: string | null
 calling field CallingOptions.showCallsInRecents: boolean
 calling field CallingOptions.showHangUpInNotification: boolean
 calling field CallingOptions.startOnSpeaker: boolean
+calling field CallingSettings.android_telecom_enabled?: boolean
 calling field CallingSettings.call_media_connection_timeout_millis?: number
 calling field CallingSettings.call_reconnect_timeout_millis?: number
 calling field CallingSettings.call_step_mode?: CallStepMode
@@ -298,6 +299,8 @@ calling variant CallTimelineEventType = 'LOSS_NORMAL'
 calling variant CallTimelineEventType = 'MUTED'
 calling variant CallTimelineEventType = 'NETWORK_RECOVERED'
 calling variant CallTimelineEventType = 'NO_AUDIO_ARRIVING'
+calling variant CallTimelineEventType = 'PEER_HELD'
+calling variant CallTimelineEventType = 'PEER_RESUMED'
 calling variant CallTimelineEventType = 'POOR_NETWORK'
 calling variant CallTimelineEventType = 'RECONNECTED'
 calling variant CallTimelineEventType = 'RECONNECTING'

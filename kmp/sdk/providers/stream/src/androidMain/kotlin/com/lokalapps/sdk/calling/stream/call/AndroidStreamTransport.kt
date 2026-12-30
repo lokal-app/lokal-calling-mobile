@@ -3,6 +3,7 @@ package com.lokalapps.sdk.calling.stream.call
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import com.lokalapps.sdk.calling.watchingCallStats
+import com.lokalapps.sdk.calling.AudioDevice
 import com.lokalapps.sdk.calling.AudioRoute
 import com.lokalapps.sdk.calling.CallingError
 import com.lokalapps.sdk.calling.CallingErrorCode
@@ -25,16 +26,21 @@ import io.getstream.result.Error as StreamError
 import io.getstream.result.Result
 import com.lokalapps.sdk.calling.NetworkQuality
 import io.getstream.video.android.core.Call
+import io.getstream.video.android.core.audio.StreamAudioDevice
 import io.getstream.video.android.core.CallStatsReport
 import io.getstream.video.android.core.internal.InternalStreamVideoApi
 import kotlinx.coroutines.CancellationException
 import io.getstream.video.android.core.call.stats.model.RtcStatsReport
 import io.getstream.video.android.core.model.NetworkQuality as StreamNetworkQuality
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import io.getstream.video.android.core.ConnectionState
 import io.getstream.video.android.core.EventSubscription
@@ -88,6 +94,11 @@ internal class AndroidStreamTransport(private val context: Context) : StreamTran
     private var watch: Job? = null
     /** Follows the joined call's speaking, network grade and WebRTC numbers, for the call's summary. */
     private var stats: Job? = null
+    /** Follows where the joined call's sound can play, and where it plays. */
+    private var devices: Job? = null
+    private var sound: Job? = null
+    /** Whether the joined call's microphone is on. A muted phone sends no sound, and none is waited for. */
+    private val microphoneOn = MutableStateFlow(true)
     /** Follows the joined call's own "ended" from the audio server. */
     private var ended: EventSubscription? = null
     private val serviceConfigs = CallServiceConfigRegistry()
@@ -95,6 +106,10 @@ internal class AndroidStreamTransport(private val context: Context) : StreamTran
     private val ending = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     /** The calls a logout closes itself, before it logs out. */
     private val leaving = LeftCalls<Call>(now = TimeSource.Monotonic.markNow().let { born -> { born.elapsedNow().inWholeMilliseconds } })
+
+    /** Joining takes Stream's Android SDK about three seconds, most of it before the microphone starts. */
+    override val joinsWhileRinging = true
+    override val saysWhenSoundFlows = true
 
     override fun connect(config: StreamConnectPayload, events: StreamTransportEvents) {
         this.events = events
@@ -300,7 +315,10 @@ internal class AndroidStreamTransport(private val context: Context) : StreamTran
         ended?.dispose()
         ended = stream.subscribeFor(CallEndedSfuEvent::class.java) { main.launch { events?.onEnded(stream.id) } }
         stream.camera.setEnabled(false)
+        // A join made while the call rang watched its sound with the microphone off. This join watches anew.
+        sound?.cancel()
         stream.microphone.setEnabled(!microphoneMuted)
+        microphoneOn.value = !microphoneMuted
         // Stream joins an accepted outgoing call by itself. A second join returns the same session.
         val started = TimeSource.Monotonic.markNow()
         val result = stream.join()
@@ -314,13 +332,71 @@ internal class AndroidStreamTransport(private val context: Context) : StreamTran
                     "Stream's ring state: ${stream.state.ringingState.value}. Stream's ring time for this call: ${ringTime ?: "unknown"} ms.",
             )
         }
-        stream.speaker.setSpeakerPhone(route == AudioRoute.SPEAKER)
+        routeAtJoin(stream, route)
         // The other phone may have joined first, before this one was listening.
         if (stream.state.remoteParticipants.value.isNotEmpty()) events?.onRemoteJoined(call.id)
         // A join that ends after its call was left must not take the next call's watchers.
-        if (joined?.cid == stream.cid) { watch(stream); watchStats(stream) }
+        if (joined?.cid == stream.cid) { watch(stream); watchStats(stream); watchDevices(stream); watchSound(stream) }
         return null
     }
+
+    /**
+     * Plays the call on [route] as it joins. With a headset connected the sound stays on the headset, and Stream
+     * keeps a phone device to go back to when the headset leaves. It takes that device from its call type, which
+     * may name the speaker, so a call that asked for the earpiece would go to the speaker. Picking the earpiece
+     * makes it that device, and the headset is picked again right after.
+     */
+    private fun routeAtJoin(stream: Call, route: AudioRoute) {
+        if (route == AudioRoute.SPEAKER) return stream.speaker.setSpeakerPhone(true)
+        val listed = stream.speaker.devices.value
+        val headset = listed.firstOrNull { it is StreamAudioDevice.BluetoothHeadset } ?: listed.firstOrNull { it is StreamAudioDevice.WiredHeadset }
+        val earpiece = listed.firstOrNull { it is StreamAudioDevice.Earpiece }
+        if (headset == null || earpiece == null) return stream.speaker.setSpeakerPhone(false)
+        stream.speaker.setSpeakerPhone(false, earpiece)
+        stream.microphone.select(headset)
+    }
+
+    /**
+     * Says once when the call's sound flows both ways. Stream marks a participant's audio when its track reaches
+     * the audio server, which is when the microphone has started. Joining alone comes a second or two earlier.
+     */
+    private fun watchSound(stream: Call) {
+        sound?.cancel()
+        sound = main.launch {
+            val mine = stream.state.me.flatMapLatest { it?.audioEnabled ?: flowOf(false) }
+            val theirs = stream.state.remoteParticipants
+                .flatMapLatest { all -> if (all.isEmpty()) flowOf(false) else combine(all.map { it.audioEnabled }) { sent -> sent.any { it } } }
+            combine(mine, theirs, microphoneOn) { sending, receiving, on -> (sending || !on) && receiving }.first { it }
+            if (joined?.cid == stream.cid) events?.onSoundFlowing(stream.id)
+        }
+    }
+
+    /**
+     * Passes on Stream's list of audio devices and the one it plays on. Stream keeps both, and moves the sound by
+     * itself when a headset connects or leaves. A change counts once it lasts a moment: as a call joins, Stream
+     * turns on the route its call type names before the route asked for here.
+     */
+    @OptIn(FlowPreview::class)
+    private fun watchDevices(stream: Call) {
+        devices?.cancel()
+        devices = main.launch {
+            combine(stream.speaker.devices, stream.speaker.selectedDevice) { all, selected -> all.map { it.device() } to selected?.route() }
+                .distinctUntilChanged()
+                .debounce(AUDIO_DEVICES_SETTLE_MILLIS)
+                // Stream lists nothing until its audio routing has started.
+                .collect { (all, selected) -> if (all.isNotEmpty() && joined?.cid == stream.cid) events?.onAudioDevices(stream.id, all, selected) }
+        }
+    }
+
+    private fun StreamAudioDevice.route() = when (this) {
+        is StreamAudioDevice.Earpiece -> AudioRoute.EARPIECE
+        is StreamAudioDevice.Speakerphone -> AudioRoute.SPEAKER
+        is StreamAudioDevice.WiredHeadset -> AudioRoute.WIRED_HEADSET
+        is StreamAudioDevice.BluetoothHeadset -> AudioRoute.BLUETOOTH
+    }
+
+    /** With no name: Stream's own is the kind of device, as "Bluetooth", not the device's name. */
+    private fun StreamAudioDevice.device() = AudioDevice(route())
 
     /** Runs one watcher of the call's numbers. A fault ends that watcher alone, never the call, and is reported. */
     private fun CoroutineScope.watching(part: String, stream: Call, block: suspend () -> Unit) = watchingCallStats("stream", part, stream.id, block = block)
@@ -448,7 +524,7 @@ internal class AndroidStreamTransport(private val context: Context) : StreamTran
 
     override fun leave(call: StreamCallRef) {
         val stream = client?.call(call.type, call.id) ?: return
-        if (joined?.cid == stream.cid) { joined = null; watch?.cancel(); stats?.cancel(); ended?.dispose(); ended = null }
+        if (joined?.cid == stream.cid) { joined = null; watch?.cancel(); stats?.cancel(); devices?.cancel(); sound?.cancel(); ended?.dispose(); ended = null }
         // Ending comes first, so the other phone hears "ended" before "left". The microphone closes at once.
         stream.microphone.setEnabled(false)
         leaving.ending(stream)
@@ -463,12 +539,24 @@ internal class AndroidStreamTransport(private val context: Context) : StreamTran
     override fun setMicrophoneMuted(muted: Boolean): CommandResult {
         val stream = joined ?: return notJoined
         stream.microphone.setEnabled(!muted)
+        microphoneOn.value = !muted
         return CommandResult.Accepted
     }
 
     override fun setAudioRoute(route: AudioRoute): CommandResult {
         val stream = joined ?: return notJoined
-        stream.speaker.setSpeakerPhone(route == AudioRoute.SPEAKER)
+        if (route == AudioRoute.SPEAKER) {
+            stream.speaker.setSpeakerPhone(true)
+            return CommandResult.Accepted
+        }
+        val listed = stream.speaker.devices.value
+        val device = listed.firstOrNull { it.route() == route }
+        // Before Stream has listed its devices, only the earpiece can be asked for, and Stream picks what stands for it.
+        if (device == null && (listed.isNotEmpty() || route != AudioRoute.EARPIECE)) {
+            return CommandResult.Rejected(CallingError(CallingErrorCode.INVALID_STATE, "$route isn't connected."))
+        }
+        // Named, or Stream would pick a connected headset over the earpiece.
+        stream.speaker.setSpeakerPhone(false, device)
         return CommandResult.Accepted
     }
 
@@ -512,5 +600,6 @@ internal class AndroidStreamTransport(private val context: Context) : StreamTran
         const val END_CALL_WAIT_MILLIS = 1_500L
         const val ENDED_EVENT_WAIT_MILLIS = 500L
         const val DROP_SETTLE_MILLIS = 300L
+        const val AUDIO_DEVICES_SETTLE_MILLIS = 300L
     }
 }

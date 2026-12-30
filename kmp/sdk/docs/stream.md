@@ -26,6 +26,21 @@ With the SDK's defaults that is more than 60 s (10 s + 30 s + 20 s). 70 s is a g
 
 **If you change the SDK's timeouts,** check the dashboard value again. Raising `call_step_timeout_millis`, `incoming_call_ring_timeout_millis` or `call_media_connection_timeout_millis` past Stream's ring times brings the dropped calls back for iPhone callers.
 
+## When a call is connected
+
+On Android a Stream call shows `IN_CALL` once its sound flows both ways: this phone sends its microphone, or is muted, and the other phone sends its own. Two phones that have only joined can't hear each other yet. The wait for the sound is at most three seconds, since a phone that joins muted sends none. On iOS a call shows `IN_CALL` when both phones have joined.
+
+## Joining while the call rings
+
+Joining a call's audio takes Stream's Android SDK about three seconds. Your backend can have the caller's audio join while the other phone still rings, with the microphone off. When that phone answers, only the microphone is left to start, and the two hear each other sooner.
+
+Turn it on with `"join_while_ringing": true` in Stream's `provider_data` of the connect data, as in [Messages from your backend](#messages-from-your-backend). It is off when left out, and the caller's audio then joins once the call is answered.
+
+- The caller can't be heard and hears nothing while the call rings.
+- A ring that ends unanswered leaves the audio: cancelled, declined, busy, not answered or ended by your backend.
+- Stream counts the caller as a participant from the ring on. Its `call.session_started` and `call.session_participant_joined` events come when the call rings, not when it is answered. Take the answer from `call.accepted`.
+- It applies on Android. On iOS the caller's audio joins once the call is answered, whatever the setting.
+
 ## Dropped connections
 
 **The phone that dropped** shows `RECONNECTING` at once. Stream gets the audio back by itself, and the call returns to `IN_CALL`. If it stays away for `call_reconnect_timeout_millis` (30 seconds by default), the call fails with `CONNECTION_LOST`, "Audio connection lost." Stream's own SDK gives up after 30 seconds too, so a longer setting has no effect.
@@ -96,8 +111,10 @@ A phone takes these only from the call's other user.
 Your backend can end a call or send your app its own messages, as in [Messages from your backend](backend-contract.md#messages-from-your-backend). With Stream it sends a custom event on the call, from a user of its own. Name that user in the connect data:
 
 ```json
-{ "api_key": "made-up-api-key", "user_id": "1001", "user_token": "made-up-user-token", "server_id": "server" }
+{ "api_key": "made-up-api-key", "user_id": "1001", "user_token": "made-up-user-token", "server_id": "server", "join_while_ringing": true }
 ```
+
+`join_while_ringing` is optional too: see [Joining while the call rings](#joining-while-the-call-rings).
 
 `server_id` is optional. Without it, no message counts as the backend's. The user must exist on Stream: Stream refuses an event from a user it doesn't know. Create it once with Stream's server API.
 
@@ -114,6 +131,16 @@ The event's custom data is the message, the same one your backend sends with Ago
 Send either or both. Don't use the key `lokal`: the phones' own messages use it.
 
 **Only during a call.** A phone gets a call's events from its ring until the call ends. A phone that is rung asks Stream for the call's events as the ring arrives, so an event sent in that first moment can miss it. Unlike Agora, there is no way to reach a phone that has no call.
+
+## Audio devices
+
+**Android.** A Stream call lists the phone's audio devices in `state.audioDevices`, as an Agora call does: the earpiece, the speaker, a wired headset and Bluetooth. `call.audio.select` takes any of them. Stream moves the sound by itself when a headset connects or leaves, and `state.audioRoute` follows it.
+
+- The list comes once the call's audio has joined. Until then it is the earpiece and the speaker.
+- A device has no name: Stream gives only its kind, so earbuds are listed as `BLUETOOTH` with a null `name`.
+- Stream doesn't list USB audio devices.
+
+**iOS, for now.** The list is always the earpiece and the speaker.
 
 ## Waking the app with a push
 

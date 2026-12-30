@@ -175,6 +175,59 @@ class CallCoordinatorRecoveryTest : CallCoordinatorTestBase() {
         assertEquals(true, s.state.value.active?.onHold)
     }
 
+    // Seen on an iPhone 15 Pro under CallKit: after a swap back from a held phone call, Agora's audio is interrupted
+    // and can't start again until the phone call ends.
+    @Test fun aCallHeldForTheMicrophoneAloneIsReportedOnceAfterAWhile() = runTest {
+        val log = com.lokalapps.sdk.core.testkit.RecordingLogger().also { com.lokalapps.sdk.core.logging.Log.setLogger(it) }
+        try {
+            val (s, b) = ready(); val id = accepted(s, b)
+            b.events.onLocalJoined(id); b.events.onRemoteJoined(id, "1002"); b.events.onAudioConnected(id); runCurrent()
+            s.setOnHold(id, true)
+            s.setOnHold(id, false)
+            b.events.onMicrophoneFailed(id, 8); runCurrent()
+            advanceTimeBy(4_000); runCurrent()
+            b.events.onMicrophoneFailed(id, 3); runCurrent()
+            advanceTimeBy(4_000 - 1); runCurrent()
+            assertEquals(emptyList(), stuckReports(log))
+            advanceTimeBy(1); runCurrent()
+            val report = stuckReports(log).single()
+            assertEquals(listOf(id, "3", "true", "agora"), listOf("call_id", "code", "after_other_call", "provider").map { report.extras[it] })
+            advanceTimeBy(60_000); runCurrent()
+            assertEquals(1, stuckReports(log).size)
+            assertEquals(true, s.state.value.active?.onHold)
+        } finally {
+            com.lokalapps.sdk.core.logging.Log.setLogger(null)
+        }
+    }
+
+    @Test fun aMicrophoneHoldThatEndsInTimeOrSharesTheHoldIsNotReported() = runTest {
+        val log = com.lokalapps.sdk.core.testkit.RecordingLogger().also { com.lokalapps.sdk.core.logging.Log.setLogger(it) }
+        try {
+            val (s, b) = ready(); val id = accepted(s, b)
+            b.events.onLocalJoined(id); b.events.onRemoteJoined(id, "1002"); b.events.onAudioConnected(id); runCurrent()
+            // The microphone comes back in time.
+            b.events.onMicrophoneFailed(id, 8); runCurrent()
+            advanceTimeBy(7_000); runCurrent()
+            b.events.onMicrophoneBack(id); runCurrent()
+            advanceTimeBy(60_000); runCurrent()
+            // Another call holds the call too: that hold is expected.
+            b.events.onMicrophoneFailed(id, 8); runCurrent()
+            advanceTimeBy(7_000); runCurrent()
+            s.setOnHold(id, true)
+            advanceTimeBy(60_000); runCurrent()
+            // The call resumes without Agora's word, before the report is due.
+            s.setOnHold(id, false)
+            advanceTimeBy(60_000); runCurrent()
+            assertEquals(false, s.state.value.active?.onHold)
+            assertEquals(emptyList(), stuckReports(log))
+        } finally {
+            com.lokalapps.sdk.core.logging.Log.setLogger(null)
+        }
+    }
+
+    private fun stuckReports(log: com.lokalapps.sdk.core.testkit.RecordingLogger) =
+        log.entries.filter { it.level == com.lokalapps.sdk.core.testkit.RecordingLogger.Level.NON_FATAL && it.extras["event"] == "microphone_hold_stuck" }
+
     @Test fun aRefusedMicrophoneStopsAnEarlierWaitFromResumingTheCall() = runTest {
         val (s, b) = ready(); val id = accepted(s, b)
         b.events.onLocalJoined(id); b.events.onRemoteJoined(id, "1002"); b.events.onAudioConnected(id); runCurrent()

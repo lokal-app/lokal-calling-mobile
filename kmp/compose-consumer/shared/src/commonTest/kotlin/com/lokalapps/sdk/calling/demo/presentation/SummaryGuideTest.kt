@@ -99,6 +99,15 @@ class SummaryGuideTest {
         assertEquals("for 3.0 s", steps[held].detail)
     }
 
+    @Test fun theOtherPhonesHoldHasItsOwnWordsAndItsLength() {
+        val steps = timelineSteps(CallTimeline(events = listOf(
+            event(1_000, CallTimelineEventType.CONNECTED),
+            event(4_000, CallTimelineEventType.PEER_HELD), event(18_000, CallTimelineEventType.PEER_RESUMED),
+        )), incoming = false, ringMillis = null, durationSeconds = 20, ended = "local hangup", failed = false).associateBy { it.title }
+        assertEquals("for 14.0 s", steps.getValue("They put the call on hold").detail)
+        assertEquals(StepKind.CARE, steps.getValue("They resumed the call").kind)
+    }
+
     @Test fun theEndIsNeverShownBeforeTheLastMark() {
         // The call's length is in whole seconds: 1.95 s counts as 1 s, which is before the mute at 2.9 s.
         val steps = timelineSteps(CallTimeline(events = listOf(event(1_000, CallTimelineEventType.CONNECTED), event(2_900, CallTimelineEventType.MUTED))),

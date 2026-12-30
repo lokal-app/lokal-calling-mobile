@@ -91,10 +91,28 @@ internal class StreamCallingHandler(
         override fun onRemoteLeft(callId: String) { if (live) remoteLeft(this, callId) }
         override fun onCallReconnecting(callId: String) { if (live) reconnecting(this, callId) }
         override fun onCallStats(callId: String, stats: StreamStats) {
-            val call = ongoingCall(callId)?.takeIf { live } ?: return
+            // Audio that joined while the call rings has no numbers worth keeping yet. Once the call is answered they all count,
+            // the first ones too: some are sent only when they change.
+            val call = ongoingCall(callId)?.takeIf { live && it.phase != CallPhase.PREPARING && it.phase != CallPhase.OUTGOING } ?: return
             val now = clock.elapsedMillis()
             call.stats.add(stats, now)
             call.live.value = call.stats.snapshot(now); call.liveStats.value = call.stats.liveProviderStats()
+        }
+        override fun onSoundFlowing(callId: String) {
+            // A call still ringing has no sound yet, whatever audio joined early says.
+            val call = ongoingCall(callId)?.takeIf { live && it.phase != CallPhase.PREPARING && it.phase != CallPhase.OUTGOING } ?: return
+            call.soundFlowing = true
+            settle(call)
+        }
+        override fun onAudioDevices(callId: String, devices: List<AudioDevice>, selected: AudioRoute?) {
+            val call = ongoingCall(callId)?.takeIf { live && it.joined } ?: return
+            // Stream moves the sound by itself when a headset connects or leaves, so the route follows what it says.
+            // When it doesn't say where the sound plays, the route stays if it is listed. A phone with no earpiece
+            // lists only its speaker, and the sound is there.
+            call.update { state ->
+                val route = selected ?: state.audioRoute.takeIf { kept -> devices.any { it.route == kept } } ?: devices.firstOrNull()?.route ?: state.audioRoute
+                state.copy(audioDevices = devices, audioRoute = route)
+            }
         }
         override fun onCallReconnected(callId: String) {
             val call = ongoingCall(callId)?.takeIf { live && it.reconnecting } ?: return
@@ -256,6 +274,15 @@ internal class StreamCallingHandler(
             startTimer(call, settings.incomingCallRingTimeoutMillis) {
                 endLocally(call, ProviderCallState.Ended(CallEndReason.NO_ANSWER), StreamRejectReason.CANCEL)
             }
+            // Joining takes Stream a few seconds, so the caller's audio joins while the other phone rings, where the
+            // backend asks for that. Its microphone stays off until that phone answers, and then only the microphone
+            // is left to start.
+            if (config?.joinWhileRinging == true && login.stream.joinsWhileRinging) call.earlyJoin = scope.launch {
+                val route = call.ongoing?.audioRoute ?: return@launch
+                val error = login.stream.join(call.ref, microphoneMuted = true, route)
+                // The join after the answer tries again.
+                if (error != null) Log.i { "Stream's audio did not join while the call rang: callId=${call.context.callId}, error=$error" }
+            }
         }
         return call
     }
@@ -264,7 +291,12 @@ internal class StreamCallingHandler(
         val call = ongoingCall(callId)?.takeIf { it.outgoing } ?: return
         if (call.phase != CallPhase.PREPARING && call.phase != CallPhase.OUTGOING) return
         connecting(call)
-        call.work = scope.launch { join(login, call) }
+        // A join that began while the call rang ends first: Stream can't run two joins of one call at once.
+        val early = call.earlyJoin
+        call.work = scope.launch {
+            early?.join()
+            join(login, call)
+        }
     }
 
     private fun rejected(callId: String, reason: String?) {
@@ -275,7 +307,9 @@ internal class StreamCallingHandler(
             StreamRejectReason.TIMEOUT -> CallEndReason.NO_ANSWER
             else -> CallEndReason.DECLINED
         }
+        val early = call.earlyJoin != null
         finish(call, ProviderCallState.Ended(outcome))
+        if (early) session?.stream?.leave(call.ref)
     }
 
     // Pushes
@@ -448,6 +482,8 @@ internal class StreamCallingHandler(
     private fun connecting(call: StreamProviderCall) {
         call.update { it.copy(phase = CallPhase.CONNECTING, peer = PeerStatus.NONE) }
         startTimer(call, settings.callMediaConnectionTimeoutMillis) {
+            // Both phones' audio joined, and only the word that sound flows is missing: the call is connected.
+            if (call.joined && call.remoteJoined) { call.soundFlowing = true; return@startTimer settle(call) }
             val login = session
             finish(call, ProviderCallState.Failed(CallingError(CallingErrorCode.TIMEOUT, "The call's audio did not connect in time.")))
             login?.stream?.leave(call.ref)
@@ -456,6 +492,8 @@ internal class StreamCallingHandler(
 
     private suspend fun join(login: Session, call: StreamProviderCall) {
         val asked = call.ongoing ?: return
+        // Only this join's word counts. A join made while the call rang had its microphone off, and sent none.
+        call.soundFlowing = false
         val error = login.stream.join(call.ref, asked.microphoneMuted, asked.audioRoute)
         if (error != null) return failAndLeave(login, call, error)
         val now = call.ongoing ?: return
@@ -483,9 +521,23 @@ internal class StreamCallingHandler(
         settle(call)
     }
 
-    /** IN_CALL once both phones' audio has joined. */
+    /**
+     * IN_CALL once both phones' audio has joined and, where the transport says so, the sound flows both ways.
+     * Joined audio takes a moment more to carry sound, and the call would show as connected before anyone is heard.
+     * The wait for the sound is short: a phone that joins muted sends none.
+     */
     private fun settle(call: StreamProviderCall) {
         if (!call.joined || !call.remoteJoined || call.phase != CallPhase.CONNECTING) return
+        if (!call.soundFlowing && session?.stream?.saysWhenSoundFlows == true) {
+            if (call.soundTimer == null) call.soundTimer = scope.launch {
+                delay(SOUND_WAIT_MILLIS)
+                Log.i { "No word that the sound flows, so the call connects without it: callId=${call.context.callId}" }
+                call.soundFlowing = true
+                settle(call)
+            }
+            return
+        }
+        call.soundTimer?.cancel()
         call.timer?.cancel()
         call.connectedAtElapsed = clock.elapsedMillis()
         val connectedAt = clock.wallMillis()
@@ -531,9 +583,11 @@ internal class StreamCallingHandler(
             StreamCallMessageType.ENDED_BY_SERVER -> {
                 Log.i { "The other phone says the backend ended the call: callId=$callId" }
                 val ringing = call.phase == CallPhase.INCOMING || call.phase == CallPhase.PREPARING || call.phase == CallPhase.OUTGOING
+                val early = call.earlyJoin != null
                 finish(call, ProviderCallState.Ended(CallEndReason.ENDED_BY_SERVER))
-                // A ringing call is withdrawn or declined by the other phone itself.
-                if (!ringing) login.stream.leave(call.ref)
+                // A ringing call is withdrawn or declined by the other phone itself. Audio that joined while it
+                // rang is left here: the other phone's rejection then finds no call to leave it for.
+                if (!ringing || early) login.stream.leave(call.ref)
             }
             else -> Log.i { "Ignored a Stream call message of an unknown type: callId=$callId, body=$body" }
         }
@@ -557,6 +611,7 @@ internal class StreamCallingHandler(
             ?: return Log.i { "Ignored the backend's end: not the current call, callId=${part.callId}, sent on $callId" }
         Log.i { "The backend ended the call: callId=$callId" }
         val phase = call.phase
+        val early = call.earlyJoin != null
         finish(call, ProviderCallState.Ended(CallEndReason.ENDED_BY_SERVER))
         // Nothing more is heard from this phone while the other one is told.
         if (call.joined) login.stream.setMicrophoneMuted(true)
@@ -572,6 +627,7 @@ internal class StreamCallingHandler(
                 CallPhase.INCOMING -> login.stream.reject(call.ref, StreamRejectReason.DECLINE)
                 // The ringing phone gets no custom event, so the withdrawn ring carries the reason.
                 CallPhase.PREPARING, CallPhase.OUTGOING -> login.stream.reject(call.ref, StreamRejectReason.ENDED_BY_SERVER)
+                    .also { if (early) login.stream.leave(call.ref) }
                 else -> { login.stream.leave(call.ref); null }
             }
             if (left != null) Log.i { "Stream could not end the ring: $left" }
@@ -712,7 +768,9 @@ internal class StreamCallingHandler(
 
     internal suspend fun selectAudioRoute(call: StreamProviderCall, route: AudioRoute): CommandResult = onScope {
         if (call.phase == null || call.phase == CallPhase.PREPARING) return@onScope invalidState()
-        if (route != AudioRoute.EARPIECE && route != AudioRoute.SPEAKER) return@onScope rejectedWith(CallingErrorCode.INVALID_STATE, "$route isn't connected.")
+        // Stream's list once it gave one. Until then, and where it gives none, the earpiece and the speaker.
+        val listed = call.ongoing?.audioDevices.orEmpty().map { it.route }.ifEmpty { listOf(AudioRoute.EARPIECE, AudioRoute.SPEAKER) }
+        if (route !in listed) return@onScope rejectedWith(CallingErrorCode.INVALID_STATE, "$route isn't connected.")
         val result = if (call.joined) session?.stream?.setAudioRoute(route) ?: invalidState() else CommandResult.Accepted
         if (result == CommandResult.Accepted) call.update { it.copy(audioRoute = route) }
         result
@@ -726,12 +784,14 @@ internal class StreamCallingHandler(
     private fun endLocally(call: StreamProviderCall, outcome: ProviderCallState, rejectReason: String): Job? {
         val phase = call.phase ?: return null
         val login = session
+        val early = call.earlyJoin != null
         finish(call, outcome)
         if (login == null) return null
         return when (phase) {
             // Setup may not have reached Stream yet: withdraw the ring only if it was asked for.
             CallPhase.PREPARING -> if (call.ringRequested) tell(login) { reject(call.ref, StreamRejectReason.CANCEL) } else null
-            CallPhase.OUTGOING -> tell(login) { reject(call.ref, StreamRejectReason.CANCEL) }
+            // The ring is withdrawn first, so the other phone hears "cancelled". Audio that joined meanwhile is left after it.
+            CallPhase.OUTGOING -> tell(login) { reject(call.ref, StreamRejectReason.CANCEL).also { if (early) leave(call.ref) } }
             CallPhase.INCOMING -> tell(login) { reject(call.ref, rejectReason) }
             else -> { login.stream.leave(call.ref); null }
         }
@@ -780,6 +840,8 @@ internal class StreamCallingHandler(
     companion object {
         internal const val NOT_CONNECTED = "not_connected"
         private const val REMEMBERED_CALLS = 20
+        /** How long a call whose audio has joined on both phones waits for its sound to flow. */
+        internal const val SOUND_WAIT_MILLIS = 3_000L
         private const val MAX_PUSHED_RINGS = 10
         private const val TELL_PEER_TIMEOUT_MILLIS = 2_000L
         /** How long a call waits for the other phone to join again after Stream says it left. */
