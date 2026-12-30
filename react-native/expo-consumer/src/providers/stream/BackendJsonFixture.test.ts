@@ -24,9 +24,9 @@ test("the test app's token code reads the fixture's Stream credential request", 
 test("the test app's Stream connect data is the fixture's", () => {
   const expected = fixture.backend_sends.connect_provider;
   const data = expected.provider_data;
-  assert.deepEqual(streamConnectProvider({ apiKey: data.api_key, userId: data.user_id, userToken: data.user_token, serverId: data.server_id }), expected);
+  assert.deepEqual(streamConnectProvider({ apiKey: data.api_key, userId: data.user_id, userToken: data.user_token, serverId: data.server_id, joinWhileRinging: data.join_while_ringing }), expected);
   assert.deepEqual(streamCredentials(data), { apiKey: data.api_key, userToken: data.user_token });
-  // `server_id` is optional: without one, the key is left out.
+  // `server_id` and `join_while_ringing` are optional: without one, the key is left out.
   assert.deepEqual(Object.keys(streamConnectProvider({ apiKey: 'k', userId: '1001', userToken: 't' }).provider_data),
     ['api_key', 'user_id', 'user_token']);
 });

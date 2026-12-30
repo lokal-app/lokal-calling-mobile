@@ -35,7 +35,7 @@ class BackendJsonFixtureTest {
         val entry = sends.getValue("connect_provider").jsonObject
         assertEquals(CallingProvider.STREAM.code, entry.getValue("provider").jsonPrimitive.content)
         assertEquals(
-            StreamConnectPayload("made-up-api-key", "1001", "made-up-user-token", "server"),
+            StreamConnectPayload("made-up-api-key", "1001", "made-up-user-token", "server", joinWhileRinging = true),
             StreamPayloadReader.read(StreamConnectPayload.serializer(), entry.getValue("provider_data").jsonObject),
         )
     }

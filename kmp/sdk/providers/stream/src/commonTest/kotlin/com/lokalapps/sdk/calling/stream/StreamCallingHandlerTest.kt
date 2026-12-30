@@ -37,7 +37,7 @@ class StreamCallingHandlerTest {
 
     private class Fixture(val handler: StreamCallingHandler, val stream: RecordingTransport, val incoming: List<ProviderCall>)
 
-    private fun streamTest(settings: CallingSettings = CallingSettings(), body: suspend TestScope.(Fixture) -> Unit) = runTest {
+    private fun streamTest(settings: CallingSettings = CallingSettings(), connectData: JsonObject = this.connectData, body: suspend TestScope.(Fixture) -> Unit) = runTest {
         val stream = RecordingTransport()
         val handler = StreamCallingHandler({ stream }, backgroundScope)
         val incoming = mutableListOf<ProviderCall>()
@@ -191,6 +191,216 @@ class StreamCallingHandlerTest {
         advanceTimeBy(4_001); runCurrent()
         assertEquals(CallingErrorCode.TIMEOUT, assertIs<ProviderCallState.Failed>(call.state.value).error.code)
         assertEquals(listOf(StreamCallRef("default", "call-8")), f.stream.leaves)
+    }
+
+    // Audio that joins while the call rings
+
+    private fun early(callId: String) = StreamCallRef("default", callId)
+    /** Connect data in which the backend asks for the join while ringing. */
+    private val earlyConnectData = buildJsonObject { connectData.forEach { (key, value) -> put(key, value) }; put("join_while_ringing", true) }
+    private fun earlyTest(settings: CallingSettings = CallingSettings(), body: suspend TestScope.(Fixture) -> Unit) =
+        streamTest(settings, earlyConnectData) { f -> f.stream.joinsWhileRinging = true; body(f) }
+
+    @Test fun withoutTheBackendsWordTheAudioJoinsOnlyOnceAnswered() = streamTest { f ->
+        f.stream.joinsWhileRinging = true
+        f.handler.startCall("call-e0", callData); runCurrent()
+        assertEquals(emptyList(), f.stream.joins)
+        f.stream.events.onAccepted("call-e0"); runCurrent()
+        assertEquals(listOf(false), f.stream.joins.map { it.second })
+    }
+
+    @Test fun aRingingCallsAudioJoinsWithTheMicrophoneOffAndAgainOnceAnswered() = earlyTest { f ->
+        val call = f.handler.startCall("call-e1", callData); runCurrent()
+        assertEquals(CallPhase.OUTGOING, assertIs<ProviderCallState.Ongoing>(call.state.value).phase)
+        assertEquals(listOf(Triple(early("call-e1"), true, AudioRoute.EARPIECE)), f.stream.joins)
+        f.stream.events.onAccepted("call-e1"); runCurrent()
+        assertEquals(listOf(true, false), f.stream.joins.map { it.second })
+        f.stream.events.onRemoteJoined("call-e1"); runCurrent()
+        assertEquals(CallPhase.IN_CALL, assertIs<ProviderCallState.Ongoing>(call.state.value).phase)
+        assertEquals(emptyList(), f.stream.leaves)
+    }
+
+    @Test fun aTransportThatDoesNotJoinWhileRingingJoinsOnlyOnceAnswered() = streamTest(connectData = earlyConnectData) { f ->
+        f.handler.startCall("call-e2", callData); runCurrent()
+        assertEquals(emptyList(), f.stream.joins)
+        f.stream.events.onAccepted("call-e2"); runCurrent()
+        assertEquals(listOf(false), f.stream.joins.map { it.second })
+    }
+
+    @Test fun theOtherPhoneJoiningFirstDoesNotConnectACallStillRinging() = earlyTest { f ->
+        val call = f.handler.startCall("call-e3", callData); runCurrent()
+        // The other phone's audio can be seen before its answer is heard.
+        f.stream.events.onRemoteJoined("call-e3"); runCurrent()
+        assertEquals(CallPhase.OUTGOING, assertIs<ProviderCallState.Ongoing>(call.state.value).phase)
+        f.stream.events.onAccepted("call-e3"); runCurrent()
+        assertEquals(CallPhase.IN_CALL, assertIs<ProviderCallState.Ongoing>(call.state.value).phase)
+    }
+
+    @Test fun anAnswerWaitsForAJoinThatBeganWhileTheCallRang() = earlyTest { f ->
+        val gate = CompletableDeferred<Unit>().also { f.stream.gate = it }
+        val call = f.handler.startCall("call-e4", callData); runCurrent()
+        f.stream.events.onAccepted("call-e4"); runCurrent()
+        assertEquals(CallPhase.CONNECTING, assertIs<ProviderCallState.Ongoing>(call.state.value).phase)
+        assertEquals(1, f.stream.joins.size)
+        gate.complete(Unit); runCurrent()
+        assertEquals(listOf(true, false), f.stream.joins.map { it.second })
+    }
+
+    @Test fun aJoinThatFailsWhileTheCallRingsIsTriedAgainOnceAnswered() = earlyTest { f ->
+        f.stream.joinError = CallingError(CallingErrorCode.PROVIDER_FAILURE, "No audio server.")
+        val call = f.handler.startCall("call-e5", callData); runCurrent()
+        assertEquals(CallPhase.OUTGOING, assertIs<ProviderCallState.Ongoing>(call.state.value).phase)
+        f.stream.joinError = null
+        f.stream.events.onAccepted("call-e5"); runCurrent()
+        f.stream.events.onRemoteJoined("call-e5"); runCurrent()
+        assertEquals(CallPhase.IN_CALL, assertIs<ProviderCallState.Ongoing>(call.state.value).phase)
+    }
+
+    @Test fun aCancelledRingIsWithdrawnAndThenItsAudioIsLeft() = earlyTest { f ->
+        val gate = CompletableDeferred<Unit>()
+        val call = f.handler.startCall("call-e6", callData); runCurrent()
+        f.stream.gate = gate
+        call.hangup(); runCurrent()
+        assertEquals(CallEndReason.CANCELLED, assertIs<ProviderCallState.Ended>(call.state.value).reason)
+        // The other phone hears "cancelled" before the audio goes.
+        assertEquals(early("call-e6") to StreamRejectReason.CANCEL, f.stream.rejects.single())
+        assertEquals(emptyList(), f.stream.leaves)
+        gate.complete(Unit); runCurrent()
+        assertEquals(listOf(early("call-e6")), f.stream.leaves)
+    }
+
+    @Test fun aRingCancelledInTheMiddleOfItsJoinLeavesTheAudioToo() = earlyTest { f ->
+        val gate = CompletableDeferred<Unit>().also { f.stream.gate = it }
+        val call = f.handler.startCall("call-e7", callData); runCurrent()
+        call.hangup(); runCurrent()
+        gate.complete(Unit); runCurrent()
+        assertEquals(listOf(early("call-e7")), f.stream.leaves)
+        assertEquals(1, f.stream.joins.size)
+    }
+
+    @Test fun anUnansweredRingLeavesItsAudio() = earlyTest(CallingSettings(incomingCallRingTimeoutMillis = 5_000)) { f ->
+        val call = f.handler.startCall("call-e8", callData); runCurrent()
+        advanceTimeBy(5_001); runCurrent()
+        assertEquals(CallEndReason.NO_ANSWER, assertIs<ProviderCallState.Ended>(call.state.value).reason)
+        assertEquals(early("call-e8") to StreamRejectReason.CANCEL, f.stream.rejects.single())
+        assertEquals(listOf(early("call-e8")), f.stream.leaves)
+    }
+
+    @Test fun aRingTheOtherPhoneTurnsDownLeavesItsAudio() = earlyTest { f ->
+        for (reason in listOf(StreamRejectReason.BUSY, StreamRejectReason.DECLINE, StreamRejectReason.TIMEOUT)) {
+            val call = f.handler.startCall("call-e9-$reason", callData); runCurrent()
+            f.stream.events.onRejected("call-e9-$reason", reason); runCurrent()
+            assertIs<ProviderCallState.Ended>(call.state.value)
+            assertEquals(early("call-e9-$reason"), f.stream.leaves.last())
+        }
+        assertEquals(3, f.stream.leaves.size)
+        assertEquals(emptyList(), f.stream.rejects)
+    }
+
+    @Test fun aRingTheBackendEndsIsWithdrawnAndItsAudioIsLeft() = earlyTest { f ->
+        val call = f.handler.startCall("call-e10", callData); runCurrent()
+        f.stream.events.onCustomData("call-e10", "server", backendEnd("call-e10")); runCurrent()
+        assertEquals(CallEndReason.ENDED_BY_SERVER, assertIs<ProviderCallState.Ended>(call.state.value).reason)
+        assertEquals(listOf(early("call-e10") to StreamRejectReason.ENDED_BY_SERVER), f.stream.rejects)
+        assertEquals(listOf(early("call-e10")), f.stream.leaves)
+    }
+
+    @Test fun audioLostWhileTheCallRingsFailsTheCallAndLeavesOnce() = earlyTest { f ->
+        val call = f.handler.startCall("call-e11", callData); runCurrent()
+        f.stream.events.onCallFailed("call-e11", CallingError(CallingErrorCode.CONNECTION_LOST, "Audio connection lost.")); runCurrent()
+        assertEquals(CallingErrorCode.CONNECTION_LOST, assertIs<ProviderCallState.Failed>(call.state.value).error.code)
+        assertEquals(listOf(early("call-e11")), f.stream.leaves)
+    }
+
+    @Test fun numbersCountFromTheAnswerOnAndNotWhileTheCallRings() = earlyTest { f ->
+        val gate = CompletableDeferred<Unit>()
+        val call = f.handler.startCall("call-e13", callData); runCurrent()
+        f.stream.events.onCallStats("call-e13", StreamStats.Network(NetworkQuality.POOR))
+        // Answered, with the audio still joining: the first numbers come now.
+        f.stream.gate = gate
+        f.stream.events.onAccepted("call-e13"); runCurrent()
+        f.stream.events.onCallStats("call-e13", StreamStats.Network(NetworkQuality.EXCELLENT))
+        gate.complete(Unit); runCurrent()
+        f.stream.events.onRemoteJoined("call-e13"); runCurrent()
+        call.hangup(); runCurrent()
+        assertEquals(NetworkQuality.EXCELLENT, assertNotNull(call.quality).worstNetworkQuality)
+    }
+
+    @Test fun anEarlyJoinedCallThatConnectsLeavesItsAudioOnceWhenHungUp() = earlyTest { f ->
+        val call = connectedCall(f, "call-e12")
+        call.hangup(); runCurrent()
+        assertEquals(listOf(early("call-e12")), f.stream.leaves)
+    }
+
+    // "In call" waits for the sound
+
+    @Test fun aCallWhoseTransportSaysWhenSoundFlowsConnectsOnlyThen() = streamTest { f ->
+        f.stream.saysWhenSoundFlows = true
+        val call = f.handler.startCall("call-s1", callData); runCurrent()
+        f.stream.events.onAccepted("call-s1"); runCurrent()
+        f.stream.events.onRemoteJoined("call-s1"); runCurrent()
+        assertEquals(CallPhase.CONNECTING, assertIs<ProviderCallState.Ongoing>(call.state.value).phase)
+        f.stream.events.onSoundFlowing("call-s1"); runCurrent()
+        val connected = assertIs<ProviderCallState.Ongoing>(call.state.value)
+        assertEquals(CallPhase.IN_CALL, connected.phase)
+        assertNotNull(connected.connectedAtMillis)
+    }
+
+    @Test fun soundThatFlowsBeforeTheOtherPhoneIsSeenConnectsTheCallAtOnce() = streamTest { f ->
+        f.stream.saysWhenSoundFlows = true
+        val call = f.handler.startCall("call-s2", callData); runCurrent()
+        f.stream.events.onAccepted("call-s2"); runCurrent()
+        f.stream.events.onSoundFlowing("call-s2"); runCurrent()
+        assertEquals(CallPhase.CONNECTING, assertIs<ProviderCallState.Ongoing>(call.state.value).phase)
+        f.stream.events.onRemoteJoined("call-s2"); runCurrent()
+        assertEquals(CallPhase.IN_CALL, assertIs<ProviderCallState.Ongoing>(call.state.value).phase)
+    }
+
+    @Test fun wordOfTheSoundFromAJoinMadeWhileRingingDoesNotCount() = earlyTest { f ->
+        f.stream.saysWhenSoundFlows = true
+        val gate = CompletableDeferred<Unit>()
+        val call = f.handler.startCall("call-s6", callData); runCurrent()
+        f.stream.events.onSoundFlowing("call-s6")
+        // Answered, with the second join still to start its microphone.
+        f.stream.events.onRemoteJoined("call-s6"); runCurrent()
+        f.stream.gate = gate
+        f.stream.events.onAccepted("call-s6"); runCurrent()
+        gate.complete(Unit); runCurrent()
+        assertEquals(CallPhase.CONNECTING, assertIs<ProviderCallState.Ongoing>(call.state.value).phase)
+        f.stream.events.onSoundFlowing("call-s6"); runCurrent()
+        assertEquals(CallPhase.IN_CALL, assertIs<ProviderCallState.Ongoing>(call.state.value).phase)
+    }
+
+    @Test fun aCallWithNoWordOfItsSoundConnectsAfterAShortWait() = streamTest { f ->
+        f.stream.saysWhenSoundFlows = true
+        val call = f.handler.startCall("call-s3", callData); runCurrent()
+        f.stream.events.onAccepted("call-s3"); runCurrent()
+        f.stream.events.onRemoteJoined("call-s3"); runCurrent()
+        advanceTimeBy(2_999); runCurrent()
+        assertEquals(CallPhase.CONNECTING, assertIs<ProviderCallState.Ongoing>(call.state.value).phase)
+        advanceTimeBy(2); runCurrent()
+        assertEquals(CallPhase.IN_CALL, assertIs<ProviderCallState.Ongoing>(call.state.value).phase)
+    }
+
+    @Test fun aCallWaitingOnlyForItsSoundConnectsWhenTheConnectTimeRunsOut() = streamTest(CallingSettings(callMediaConnectionTimeoutMillis = 2_000)) { f ->
+        f.stream.saysWhenSoundFlows = true
+        val call = f.handler.startCall("call-s4", callData); runCurrent()
+        f.stream.events.onAccepted("call-s4"); runCurrent()
+        advanceTimeBy(1_500); runCurrent()
+        f.stream.events.onRemoteJoined("call-s4"); runCurrent()
+        advanceTimeBy(501); runCurrent()
+        assertEquals(CallPhase.IN_CALL, assertIs<ProviderCallState.Ongoing>(call.state.value).phase)
+        assertEquals(emptyList(), f.stream.leaves)
+    }
+
+    @Test fun aCallEndedWhileItWaitsForItsSoundStaysEnded() = streamTest { f ->
+        f.stream.saysWhenSoundFlows = true
+        val call = f.handler.startCall("call-s5", callData); runCurrent()
+        f.stream.events.onAccepted("call-s5"); runCurrent()
+        f.stream.events.onRemoteJoined("call-s5"); runCurrent()
+        call.hangup(); runCurrent()
+        advanceTimeBy(3_001); runCurrent()
+        assertEquals(CallEndReason.LOCAL_HANGUP, assertIs<ProviderCallState.Ended>(call.state.value).reason)
     }
 
     private val ringingMessage = buildJsonObject { put("type", "ringing") }
@@ -827,7 +1037,11 @@ private class RecordingTransport : StreamTransport {
     }
     override suspend fun accept(call: StreamCallRef): CallingError? = null
     override suspend fun reject(call: StreamCallRef, reason: String): CallingError? { rejects += call to reason; gate?.await(); return null }
-    override suspend fun join(call: StreamCallRef, microphoneMuted: Boolean, route: AudioRoute): CallingError? { joins += Triple(call, microphoneMuted, route); gate?.await(); return null }
+    override var joinsWhileRinging = false
+    override var saysWhenSoundFlows = false
+    /** What the next joins answer with. */
+    var joinError: CallingError? = null
+    override suspend fun join(call: StreamCallRef, microphoneMuted: Boolean, route: AudioRoute): CallingError? { joins += Triple(call, microphoneMuted, route); gate?.await(); return joinError }
     override fun leave(call: StreamCallRef) { leaves += call }
     val mutes = mutableListOf<Boolean>()
     val holds = mutableListOf<Pair<Boolean, Boolean>>()

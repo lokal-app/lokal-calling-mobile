@@ -31,6 +31,8 @@ internal class StreamDemoProvider(tokens: StreamTokens) : DemoProvider {
     override fun connectData(setup: DemoSetup) = buildJsonObject {
         put("api_key", setup[API_KEY]); put("user_id", setup.userId); put("user_token", setup[USER_TOKEN])
         put("server_id", SERVER_ID)
+        // The caller's audio joins while the call rings, so the demo shows the shorter wait after the answer.
+        put("join_while_ringing", true)
     }
 
     override fun callData(setup: DemoSetup) = buildJsonObject { put("peer_id", setup.peerId); put("stream_call_type", CALL_TYPE) }

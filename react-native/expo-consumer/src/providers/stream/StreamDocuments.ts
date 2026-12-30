@@ -10,13 +10,14 @@ export const STREAM_CALL_TYPE = 'default';
 export const STREAM_SERVER_ID = 'lokal-demo-server';
 
 /** What the connect data needs for Stream. User IDs are text for Stream, as they are entered. */
-export type StreamConnect = { apiKey: string; userId: string; userToken: string; serverId?: string };
+export type StreamConnect = { apiKey: string; userId: string; userToken: string; serverId?: string; joinWhileRinging?: boolean };
 
 /** One entry of the connect data's `providers`. */
 export function streamConnectProvider(connect: StreamConnect): { provider: string; provider_data: JsonObject } {
   return { provider: 'stream', provider_data: {
     api_key: connect.apiKey, user_id: connect.userId, user_token: connect.userToken,
     ...(connect.serverId === undefined ? {} : { server_id: connect.serverId }),
+    ...(connect.joinWhileRinging === undefined ? {} : { join_while_ringing: connect.joinWhileRinging }),
   } };
 }
 

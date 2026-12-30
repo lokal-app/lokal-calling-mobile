@@ -24,6 +24,11 @@ internal data class StreamConnectPayload(
     @SerialName("user_token") val userToken: String,
     /** The Stream user the backend sends its own messages as: it can end a call. Null: none. */
     @SerialName("server_id") val serverId: String? = null,
+    /**
+     * The caller's audio joins while its call rings, so the two phones hear each other sooner after the answer.
+     * Stream then counts the caller as in the call from the ring on. Off unless the backend turns it on.
+     */
+    @SerialName("join_while_ringing") val joinWhileRinging: Boolean = false,
 )
 
 /** Backend call data: who to ring. The call's ID in Stream is the call's own ID. */

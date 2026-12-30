@@ -39,6 +39,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import io.getstream.video.android.core.ConnectionState
 import io.getstream.video.android.core.EventSubscription
@@ -94,6 +96,9 @@ internal class AndroidStreamTransport(private val context: Context) : StreamTran
     private var stats: Job? = null
     /** Follows where the joined call's sound can play, and where it plays. */
     private var devices: Job? = null
+    private var sound: Job? = null
+    /** Whether the joined call's microphone is on. A muted phone sends no sound, and none is waited for. */
+    private val microphoneOn = MutableStateFlow(true)
     /** Follows the joined call's own "ended" from the audio server. */
     private var ended: EventSubscription? = null
     private val serviceConfigs = CallServiceConfigRegistry()
@@ -101,6 +106,10 @@ internal class AndroidStreamTransport(private val context: Context) : StreamTran
     private val ending = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     /** The calls a logout closes itself, before it logs out. */
     private val leaving = LeftCalls<Call>(now = TimeSource.Monotonic.markNow().let { born -> { born.elapsedNow().inWholeMilliseconds } })
+
+    /** Joining takes Stream's Android SDK about three seconds, most of it before the microphone starts. */
+    override val joinsWhileRinging = true
+    override val saysWhenSoundFlows = true
 
     override fun connect(config: StreamConnectPayload, events: StreamTransportEvents) {
         this.events = events
@@ -306,7 +315,10 @@ internal class AndroidStreamTransport(private val context: Context) : StreamTran
         ended?.dispose()
         ended = stream.subscribeFor(CallEndedSfuEvent::class.java) { main.launch { events?.onEnded(stream.id) } }
         stream.camera.setEnabled(false)
+        // A join made while the call rang watched its sound with the microphone off. This join watches anew.
+        sound?.cancel()
         stream.microphone.setEnabled(!microphoneMuted)
+        microphoneOn.value = !microphoneMuted
         // Stream joins an accepted outgoing call by itself. A second join returns the same session.
         val started = TimeSource.Monotonic.markNow()
         val result = stream.join()
@@ -324,8 +336,23 @@ internal class AndroidStreamTransport(private val context: Context) : StreamTran
         // The other phone may have joined first, before this one was listening.
         if (stream.state.remoteParticipants.value.isNotEmpty()) events?.onRemoteJoined(call.id)
         // A join that ends after its call was left must not take the next call's watchers.
-        if (joined?.cid == stream.cid) { watch(stream); watchStats(stream); watchDevices(stream) }
+        if (joined?.cid == stream.cid) { watch(stream); watchStats(stream); watchDevices(stream); watchSound(stream) }
         return null
+    }
+
+    /**
+     * Says once when the call's sound flows both ways. Stream marks a participant's audio when its track reaches
+     * the audio server, which is when the microphone has started. Joining alone comes a second or two earlier.
+     */
+    private fun watchSound(stream: Call) {
+        sound?.cancel()
+        sound = main.launch {
+            val mine = stream.state.me.flatMapLatest { it?.audioEnabled ?: flowOf(false) }
+            val theirs = stream.state.remoteParticipants
+                .flatMapLatest { all -> if (all.isEmpty()) flowOf(false) else combine(all.map { it.audioEnabled }) { sent -> sent.any { it } } }
+            combine(mine, theirs, microphoneOn) { sending, receiving, on -> (sending || !on) && receiving }.first { it }
+            if (joined?.cid == stream.cid) events?.onSoundFlowing(stream.id)
+        }
     }
 
     /**
@@ -481,7 +508,7 @@ internal class AndroidStreamTransport(private val context: Context) : StreamTran
 
     override fun leave(call: StreamCallRef) {
         val stream = client?.call(call.type, call.id) ?: return
-        if (joined?.cid == stream.cid) { joined = null; watch?.cancel(); stats?.cancel(); devices?.cancel(); ended?.dispose(); ended = null }
+        if (joined?.cid == stream.cid) { joined = null; watch?.cancel(); stats?.cancel(); devices?.cancel(); sound?.cancel(); ended?.dispose(); ended = null }
         // Ending comes first, so the other phone hears "ended" before "left". The microphone closes at once.
         stream.microphone.setEnabled(false)
         leaving.ending(stream)
@@ -496,6 +523,7 @@ internal class AndroidStreamTransport(private val context: Context) : StreamTran
     override fun setMicrophoneMuted(muted: Boolean): CommandResult {
         val stream = joined ?: return notJoined
         stream.microphone.setEnabled(!muted)
+        microphoneOn.value = !muted
         return CommandResult.Accepted
     }
 
