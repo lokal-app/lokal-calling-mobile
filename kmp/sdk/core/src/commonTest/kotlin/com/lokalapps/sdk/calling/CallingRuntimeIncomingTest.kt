@@ -4,6 +4,8 @@ import com.lokalapps.sdk.calling.internal.summaries.MemorySummaryFiles
 import com.lokalapps.sdk.calling.internal.runtime.*
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CompletableDeferred
 import com.lokalapps.sdk.calling.testkit.FakeCallingProvider
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -13,6 +15,40 @@ import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CallingRuntimeIncomingTest : CallingRuntimeTestBase() {
+    @Test fun aCallThatRingsDuringAConnectTakesThatConnectsTelecomSwitch() = runTest {
+        val s = setup(); runCurrent()
+        fun connect(telecom: Boolean) = ConnectRequest(
+            listOf(ProviderConnect(CallingProvider.AGORA, buildJsonObject { put("user_id", "1001") })), CallingSettings(androidTelecomEnabled = telecom))
+        // The backend turned Telecom off. The connect reaches the provider and waits there.
+        val gate = CompletableDeferred<Unit>()
+        s.provider.connectGate = gate
+        val connecting = launch { s.runtime.connectWith(connect(telecom = false)) }; runCurrent()
+        s.provider.connectGate = null
+        s.provider.invite("early"); runCurrent()
+        val early = assertIs<RuntimeCall>(s.runtime.currentCall.value)
+        // Read as the call starts to ring, which is when Telecom would be told.
+        assertFalse(early.androidTelecom())
+        gate.complete(Unit); connecting.join(); runCurrent()
+        early.reject(); runCurrent()
+        // A later connect turns it on again, for the next call.
+        s.runtime.connectWith(connect(telecom = true)); runCurrent()
+        s.provider.invite("later"); runCurrent()
+        assertTrue(assertIs<RuntimeCall>(s.runtime.currentCall.value).androidTelecom())
+    }
+
+    @Test fun aCancelledConnectsTelecomSwitchIsNotKept() = runTest {
+        val s = setup(); runCurrent()
+        val off = ConnectRequest(
+            listOf(ProviderConnect(CallingProvider.AGORA, buildJsonObject { put("user_id", "1001") })), CallingSettings(androidTelecomEnabled = false))
+        s.provider.connectGate = CompletableDeferred()
+        val connecting = launch { s.runtime.connectWith(off) }; runCurrent()
+        s.provider.connectGate = null
+        connecting.cancel(); connecting.join(); runCurrent()
+        // The connect never ended, so the switch it carried doesn't count.
+        s.provider.invite("after"); runCurrent()
+        assertTrue(assertIs<RuntimeCall>(s.runtime.currentCall.value).androidTelecom())
+    }
+
     @Test fun theProviderIsToldWhenAnIncomingCallRingsAndNotWhenItIsBusy() = runTest {
         val s = setup(); runCurrent()
         val rings = assertNotNull(s.provider.invite("rings")); runCurrent()

@@ -137,8 +137,11 @@ internal class RuntimeCall(
             if (system.devices.none { it.route == route }) return@command CommandResult.Rejected(CallingError(CallingErrorCode.INVALID_STATE, "$route isn't connected."))
             if (!system.select(route)) return@command CommandResult.Rejected(CallingError(CallingErrorCode.PROVIDER_FAILURE, "The phone didn't change the audio route."))
             // Shown at once. The system's own report follows, and corrects it if the sound ends up elsewhere.
-            // A report that came while the system was asked is newer, and stays.
-            if (systemAudio === system) systemAudioChanged(route, system.devices, system.select)
+            // A report that came while the system was asked is newer, and stays. The system reports on the SDK's
+            // own thread, so the check and the change run there too: no report can come between them.
+            withContext(confined) {
+                if (systemAudio === system) systemAudioChanged(route, system.devices, system.select)
+            }
             CommandResult.Accepted
         }
     }
