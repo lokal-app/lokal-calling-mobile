@@ -460,6 +460,11 @@ internal class CallingRuntime(
         // The user just tapped call, so the app is in the foreground: the only time Android allows this.
         keepAlive(call)
         activate(call, providerCall)
+        try {
+            incomingAlerts()?.outgoing(call)
+        } catch (e: Exception) {
+            Log.unexpected("outgoing_alert_failed", mapOf("provider" to request.provider.code, "call_id" to request.callId), e) { "Outgoing call alert failed: callId=${request.callId}" }
+        }
     }
 
     /**

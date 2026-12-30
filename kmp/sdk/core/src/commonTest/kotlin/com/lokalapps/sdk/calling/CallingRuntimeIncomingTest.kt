@@ -36,6 +36,24 @@ class CallingRuntimeIncomingTest : CallingRuntimeTestBase() {
         assertEquals(listOf("incoming"), ringing)
     }
 
+    @Test fun anOutgoingCallIsHandedToThePlatformOnceTheProviderHasIt() = runTest {
+        val handed = mutableListOf<String>()
+        val alerts = object : com.lokalapps.sdk.calling.internal.ringing.IncomingCallAlerts {
+            override fun ringing(call: CallHandle) {}
+            override fun outgoing(call: CallHandle) { handed += call.callId }
+        }
+        val runtime = CallingRuntime(backgroundScope, MemorySummaryFiles(), FakeMicrophone(), incomingAlerts = { alerts })
+        val provider = FakeCallingProvider(backgroundScope)
+        runtime.register(provider); runCurrent()
+        // A call that fails before the provider takes it isn't handed over.
+        val failed = runtime.call(CallRequest("", CallingProvider.AGORA, buildJsonObject { put("peer", "remote-user") })); runCurrent()
+        assertIs<CallStatus.Failed>(failed.state.value.status)
+        assertTrue(handed.isEmpty())
+        val call = runtime.call(CallRequest("outgoing", CallingProvider.AGORA, buildJsonObject { put("peer", "remote-user") })); runCurrent()
+        assertIs<CallStatus.Ongoing>(call.state.value.status)
+        assertEquals(listOf("outgoing"), handed)
+    }
+
     @Test fun aCallThatRingsWithNoPlatformRingingIsReportedOnce() = runTest {
         val log = com.lokalapps.sdk.core.testkit.RecordingLogger().also { com.lokalapps.sdk.core.logging.Log.setLogger(it) }
         try {

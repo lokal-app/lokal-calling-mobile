@@ -189,6 +189,11 @@ internal class CallKitResetTest {
         }
         override fun ended(uuid: NSUUID, reason: CXCallEndedReason) { ended += uuid }
         override fun update(uuid: NSUUID, update: CXCallUpdate) {}
+        override fun start(uuid: NSUUID, handle: platform.CallKit.CXHandle, completion: (NSError?) -> Unit) {}
+        override fun connecting(uuid: NSUUID) {}
+        override fun connected(uuid: NSUUID) {}
+        override fun mute(uuid: NSUUID, muted: Boolean, completion: (NSError?) -> Unit) {}
+        override fun hold(uuid: NSUUID, onHold: Boolean, completion: (NSError?) -> Unit) {}
     }
 
     private class Call(id: String) : CallHandle {

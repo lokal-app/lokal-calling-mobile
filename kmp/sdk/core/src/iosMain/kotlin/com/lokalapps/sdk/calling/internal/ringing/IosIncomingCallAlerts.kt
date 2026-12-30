@@ -22,11 +22,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import objcnames.classes.AVAudioSession
 import platform.CallKit.*
 import platform.Foundation.NSBundle
@@ -60,6 +63,12 @@ private val plugIn = run { PlatformIncomingCallAlerts.current = IosIncomingCallA
  * rings. Answer or Decline tapped before then waits for the call. A cancel push, a busy rejection, or no call by
  * the push's `expiresAt` ends it.
  *
+ * An outgoing call is started in CallKit too, once the provider has it: iOS then shows it as the phone's own call,
+ * and CallKit's End, Mute and Hold drive it. CallKit keeps it until it ends. If CallKit refuses it, the call goes on
+ * in the app only.
+ *
+ * For a call CallKit keeps, a mute made in the app is told to CallKit, so its Mute button agrees.
+ *
  * Not on the simulator, which has no CallKit call screen. Main thread only, except the push calls.
  */
 internal object IosIncomingCallAlerts : IncomingCallAlerts {
@@ -70,7 +79,9 @@ internal object IosIncomingCallAlerts : IncomingCallAlerts {
     override fun cancelPushed(callId: String, reason: CallEndReason, provider: CallingProvider) = alerts.cancelPushed(callId, reason, provider)
     override fun pushNotOwned(push: CallPush) = alerts.pushNotOwned(push)
     override fun notRinging(callId: String) = alerts.notRinging(callId)
+    override fun outgoing(call: CallHandle) = alerts.outgoing(call)
     fun owns(uuid: NSUUID): Boolean = alerts.owns(uuid)
+    fun shows(callId: String): Boolean = alerts.shows(callId)
 }
 
 internal class IosCallAlerts(
@@ -79,10 +90,14 @@ internal class IosCallAlerts(
     private val onSimulator: Boolean = NSProcessInfo.processInfo.environment["SIMULATOR_UDID"] != null,
     private val inForeground: () -> Boolean = { UIApplication.sharedApplication.applicationState == UIApplicationState.UIApplicationStateActive },
     private val options: () -> CallingOptions = { LokalCallingSdk.options },
+    /** Holds or resumes a call. Null for a call that isn't the runtime's. Tests put their own in its place. */
+    private val setOnHold: suspend (CallHandle, Boolean) -> CommandResult? = { call, onHold -> (call as? RuntimeCall)?.hold(onHold) },
 ) : IncomingCallAlerts {
     /** The calls CallKit shows now, by their CallKit ID. */
     private val shown = mutableMapOf<String, Shown>()
     private val ownership = CallKitOwnership()
+    /** CallKit has given the app the audio session. It takes it away while it holds a call. */
+    private val audioSessionActive = MutableStateFlow(false)
     /** Incoming calls ringing now, by call ID, so a ring push that comes after its call finds it. */
     private val ringingCalls = mutableMapOf<String, CallHandle>()
     private val ringingJobs = mutableMapOf<String, Job>()
@@ -104,6 +119,24 @@ internal class IosCallAlerts(
         var deadline: Job? = null
         /** Follows the call for CallKit; stopped when CallKit resets. */
         var tracking: Job? = null
+        /** An outgoing call, which CallKit keeps until it ends. */
+        var outgoing = false
+        /** CallKit performed the outgoing call's start, so it takes reports about the call. */
+        var started = false
+        var toldConnecting = false
+        var toldConnected = false
+        /** The mute CallKit last heard of, from its own action or from the app's. Its Mute button shows this. */
+        var callKitMuted = false
+        /** Waits for CallKit's mute actions to settle before one is acted on. */
+        var muting: Job? = null
+        /** A mute from CallKit waits to settle. Until it has, the call's own mute isn't told to CallKit. */
+        var mutePending = false
+        /** A resume from CallKit that waits for the audio session. A newer hold stops it. */
+        var resuming: Job? = null
+        /** CallKit holds the call for another call, and gives it no sound until the hold ends. */
+        var callKitHeld = false
+        /** CallKit keeps the call, so it takes requests about it: an outgoing call it started, or one answered in CallKit. */
+        val kept get() = if (outgoing) started else answeredHere
     }
 
     private val presentation by lazy { suppliedPresentation ?: NativeCallKitPresentation(CallKitDelegate(this)) }
@@ -145,6 +178,9 @@ internal class IosCallAlerts(
     fun owns(uuid: NSUUID): Boolean = ownership.owns(uuid.UUIDString)
 
     private fun shownFor(callId: String) = shown.entries.firstOrNull { it.value.callId == callId }
+
+    /** Whether CallKit shows the call with this ID now. Other calls on the phone don't count. */
+    fun shows(callId: String): Boolean = shownFor(callId) != null
 
     override fun ringing(call: CallHandle) {
         declinedEarly.remove(call.callId)?.let { forgetting ->
@@ -246,6 +282,92 @@ internal class IosCallAlerts(
         }
     }
 
+    override fun outgoing(call: CallHandle) {
+        if (onSimulator) return Log.d { "The simulator has no CallKit call screen; the outgoing call shows in the app only: callId=${call.callId}" }
+        if (call.state.value.status !is CallStatus.Ongoing) return
+        val uuid = NSUUID()
+        val entry = Shown(call.callId).also { it.call = call; it.outgoing = true }
+        shown[uuid.UUIDString] = entry
+        ownership.reported(uuid.UUIDString)
+        useLook(call.callId)
+        // Before CallKit replies: the call may end first, and CallKit must then be told.
+        entry.tracking = scope.launch { followOutgoing(uuid, entry, call) }
+        presentation.start(uuid, CXHandle(type = CXHandleTypeGeneric, value = call.callId)) { error ->
+            if (error == null) return@start
+            // CallKit has no such call, so there's none to skip in the phone-call check.
+            ownership.ended(uuid.UUIDString)
+            // A CallKit reset or the call's end may have dropped the call while CallKit took it.
+            if (shown[uuid.UUIDString] !== entry) return@start
+            // For example another call CallKit already shows: the call goes on in the app only.
+            shown.remove(uuid.UUIDString)
+            entry.tracking?.cancel()
+            Log.unexpected("callkit_start_failed", mapOf("call_id" to call.callId, "error_domain" to error.domain.orEmpty(), "error_code" to error.code.toString())) {
+                "CallKit didn't take the outgoing call: callId=${call.callId}, error=${error.localizedDescription}"
+            }
+        }
+    }
+
+    /** CallKit starts the outgoing call it was asked to: from now on it takes reports about the call. */
+    fun started(action: CXStartCallAction) {
+        val uuid = action.callUUID
+        val entry = shown[uuid.UUIDString]?.takeIf { it.outgoing } ?: return action.fail()
+        val call = entry.call ?: return action.fail()
+        action.fulfill()
+        entry.started = true
+        // CallKit shows the handle, which is the call ID, unless it has a name. The call data names nobody, so the app's name shows.
+        presentation.update(uuid, CXCallUpdate().apply {
+            localizedCallerName = appName()
+            hasVideo = false
+            // So iOS offers "Hold & Accept" for a phone call, not "End & Accept".
+            supportsHolding = true
+            supportsGrouping = false
+            supportsUngrouping = false
+            supportsDTMF = false
+        })
+        Log.i { "Outgoing call started in CallKit: callId=${call.callId}, uuid=${uuid.UUIDString}" }
+        progress(uuid, entry, (call.state.value.status as? CallStatus.Ongoing)?.phase)
+        tellMute(uuid, entry, call)
+    }
+
+    /** Tells CallKit how far the outgoing call got, and when it ends without a CallKit action. */
+    private suspend fun followOutgoing(uuid: NSUUID, entry: Shown, call: CallHandle) {
+        val end = call.state.onEach {
+            progress(uuid, entry, (it.status as? CallStatus.Ongoing)?.phase)
+            tellMute(uuid, entry, call)
+            tellResumed(uuid, entry, call)
+        }.first { it.status !is CallStatus.Ongoing }.status
+        if (shown.remove(uuid.UUIDString) == null) return
+        // CallKit knows the call only once it started it. Before that, [started] refuses the start, which ends it there.
+        if (!entry.started) return
+        presentation.ended(uuid, outgoingEndedReason(end))
+        Log.i { "Told CallKit the outgoing call ended: callId=${call.callId}, status=$end" }
+    }
+
+    /** Tells CallKit, once each, that the other phone answered (connecting) and that the two are in the call (connected). */
+    private fun progress(uuid: NSUUID, entry: Shown, phase: CallPhase?) {
+        if (!entry.started) return
+        val connected = phase == CallPhase.IN_CALL || phase == CallPhase.RECONNECTING
+        if ((connected || phase == CallPhase.CONNECTING) && !entry.toldConnecting) {
+            entry.toldConnecting = true
+            presentation.connecting(uuid)
+        }
+        if (connected && !entry.toldConnected) {
+            entry.toldConnected = true
+            presentation.connected(uuid)
+            Log.i { "Told CallKit the outgoing call connected: callId=${entry.callId}" }
+        }
+    }
+
+    /** CallKit has no reason for a hang-up here, so every plain end of an outgoing call is "ended". */
+    private fun outgoingEndedReason(status: CallStatus) = when ((status as? CallStatus.Ended)?.reason) {
+        null -> CXCallEndedReasonFailed
+        CallEndReason.NO_ANSWER -> CXCallEndedReasonUnanswered
+        else -> CXCallEndedReasonRemoteEnded
+    }
+
+    private fun appName(): String? =
+        (NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleDisplayName") ?: NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleName")) as? String
+
     /** Ends a pushed call that hasn't rung, and tells CallKit. */
     private fun endPushed(uuid: NSUUID, reason: CXCallEndedReason, why: String) {
         val entry = shown[uuid.UUIDString]?.takeIf { it.call == null } ?: return
@@ -333,7 +455,7 @@ internal class IosCallAlerts(
             presentation.ended(uuid, CXCallEndedReasonAnsweredElsewhere)
             return Log.i { "Answered in the app; CallKit lets the call go: callId=${call.callId}" }
         }
-        val end = call.state.first { it.status !is CallStatus.Ongoing }.status
+        val end = call.state.onEach { tellMute(uuid, entry, call); tellResumed(uuid, entry, call) }.first { it.status !is CallStatus.Ongoing }.status
         if (shown.remove(uuid.UUIDString) == null) return
         presentation.ended(uuid, endedReason(end))
         Log.i { "Told CallKit the call ended: callId=${call.callId}, status=$end" }
@@ -424,7 +546,7 @@ internal class IosCallAlerts(
         val callId = uuid?.let { shown[it]?.callId }
         val name = action::class.simpleName ?: "unknown"
         Log.unexpected("callkit_action_timed_out", mapOf("action" to name, "call_id" to callId.orEmpty(), "uuid" to uuid.orEmpty())) {
-            "CallKit gave up waiting for an action: action=$name, callId=$callId, uuid=$uuid"
+            "CallKit gave up waiting for an action: action=$name, actionId=${action.UUID.UUIDString}, callId=$callId, uuid=$uuid"
         }
     }
 
@@ -439,30 +561,125 @@ internal class IosCallAlerts(
 
     /** CallKit holds the call for another call, or resumes it: the same hold a phone call gives, so the other phone is told. */
     fun hold(action: CXSetHeldCallAction) {
-        val entry = shown[action.callUUID.UUIDString] ?: return action.fail()
-        val call = entry.call as? RuntimeCall ?: return action.fail()
-        Log.i { "${if (action.onHold) "Hold" else "Resume"} from CallKit: callId=${call.callId}" }
+        val uuid = action.callUUID
+        val entry = shown[uuid.UUIDString] ?: return action.fail()
+        val call = entry.call ?: return action.fail()
+        val onHold = action.onHold
+        Log.i { "${if (onHold) "Hold" else "Resume"} from CallKit: callId=${call.callId}" }
+        // The newest action decides: a resume still waiting would undo a hold that came after it.
+        entry.resuming?.cancel()
+        if (!onHold) return resume(action, entry, call)
         scope.launch {
-            val result = call.hold(action.onHold)
-            Log.d { "CallKit hold: callId=${call.callId}, onHold=${action.onHold}, result=$result" }
-            if (result is CommandResult.Accepted) action.fulfill() else action.fail()
+            val result = setOnHold(call, true)
+            Log.d { "CallKit hold: callId=${call.callId}, onHold=true, result=$result" }
+            if (result !is CommandResult.Accepted) return@launch action.fail()
+            action.fulfill()
+            // Only once the call is held: until then its state would read as a resume.
+            if (shown[uuid.UUIDString] === entry) entry.callKitHeld = true
         }
     }
 
+    /**
+     * CallKit's resume. CallKit gives the audio session back only after the reply, and a provider that starts its
+     * sound before that finds the microphone taken. So the reply comes first, and the call resumes once the session
+     * is back, or after a short wait if CallKit never says so.
+     */
+    private fun resume(action: CXSetHeldCallAction, entry: Shown, call: CallHandle) {
+        // A resume ends CallKit's hold whatever the call then does.
+        entry.callKitHeld = false
+        action.fulfill()
+        entry.resuming = scope.launch {
+            val active = withTimeoutOrNull(AUDIO_SESSION_WAIT_MILLIS) { audioSessionActive.first { it } } != null
+            if (shown[action.callUUID.UUIDString] !== entry) return@launch
+            if (!active) Log.w { "CallKit didn't give the audio session back; resuming the call anyway: callId=${call.callId}" }
+            val result = setOnHold(call, false)
+            Log.d { "CallKit hold: callId=${call.callId}, onHold=false, result=$result" }
+            if (result is CommandResult.Accepted || call.state.value.status !is CallStatus.Ongoing) return@launch
+            // The call is still held, and CallKit was already told it isn't. CallKit holds it again, so the two
+            // agree and the user can resume once more.
+            Log.w { "The call didn't resume; asking CallKit to hold it again: callId=${call.callId}" }
+            presentation.hold(action.callUUID, onHold = true) { error ->
+                Log.d { "Asked CallKit to hold the call again: callId=${call.callId}, error=${error?.localizedDescription}" }
+            }
+        }
+    }
+
+    /** CallKit gave the audio session to the app, or took it away. */
+    fun audioSession(active: Boolean) { audioSessionActive.value = active }
+
+    /**
+     * The call resumed while CallKit still holds it: the other call ended, and iOS doesn't end the hold by itself.
+     * CallKit is asked to, since it gives the call its sound back only then. Its resume action follows.
+     */
+    private fun tellResumed(uuid: NSUUID, entry: Shown, call: CallHandle) {
+        val state = call.state.value
+        if (!entry.callKitHeld || state.status !is CallStatus.Ongoing || state.onHold) return
+        entry.callKitHeld = false
+        Log.i { "The call resumed; asking CallKit to end its hold: callId=${call.callId}" }
+        presentation.hold(uuid, onHold = false) { error ->
+            Log.d { "Asked CallKit to end the hold: callId=${call.callId}, error=${error?.localizedDescription}" }
+            // CallKit still holds the call, so the next change of the call's state asks again.
+            if (error != null && shown[uuid.UUIDString] === entry) entry.callKitHeld = true
+        }
+    }
+
+    /**
+     * CallKit's Mute, from the lock screen, the call pill or a headset. iOS also sends it by itself: in bursts while
+     * a call joins, and again after a provider that mutes through the system's own mute, as Stream does. So it is
+     * replied to at once, and acted on only once the burst settles and only if the call isn't already so. With the
+     * app in front, its own button decides: CallKit is told the call's mute instead.
+     */
     fun mute(action: CXSetMutedCallAction) {
-        val entry = shown[action.callUUID.UUIDString] ?: return action.fail()
+        val uuid = action.callUUID
+        val entry = shown[uuid.UUIDString] ?: return action.fail()
         val call = entry.call ?: return action.fail()
-        Log.i { "Mute from CallKit: callId=${call.callId}, muted=${action.muted}" }
-        scope.launch {
-            val result = call.microphone.setMuted(action.muted)
+        val muted = action.muted
+        // At once: CallKit gives up on an action that waits for the provider.
+        action.fulfill()
+        entry.callKitMuted = muted
+        entry.mutePending = true
+        val inFront = inForeground()
+        entry.muting?.cancel()
+        entry.muting = scope.launch {
+            delay(MUTE_SETTLE_MILLIS)
+            if (shown[uuid.UUIDString] !== entry) return@launch
+            entry.mutePending = false
+            if (call.state.value.microphoneMuted == muted) return@launch
+            if (inFront) {
+                Log.i { "Mute from CallKit left out, the app is in front: callId=${call.callId}, muted=$muted" }
+                return@launch tellMute(uuid, entry, call)
+            }
+            Log.i { "Mute from CallKit: callId=${call.callId}, muted=$muted" }
+            val result = call.microphone.setMuted(muted)
             Log.d { "CallKit mute: callId=${call.callId}, result=$result" }
-            if (result is CommandResult.Accepted) action.fulfill() else action.fail()
+            // A refused mute changes nothing in the call, so nothing else would correct CallKit's button.
+            if (result !is CommandResult.Accepted) tellMute(uuid, entry, call)
+        }
+    }
+
+    /**
+     * Tells CallKit the call's mute when it isn't what CallKit last heard, so its Mute button shows the truth. Not
+     * while a mute from CallKit waits to settle: the call isn't muted yet, and telling CallKit so would undo the mute.
+     */
+    private fun tellMute(uuid: NSUUID, entry: Shown, call: CallHandle) {
+        val state = call.state.value
+        if (entry.mutePending || !entry.kept || state.status !is CallStatus.Ongoing || state.microphoneMuted == entry.callKitMuted) return
+        val muted = state.microphoneMuted
+        entry.callKitMuted = muted
+        presentation.mute(uuid, muted) { error ->
+            Log.d { "Told CallKit the call's mute: callId=${call.callId}, muted=$muted, error=${error?.localizedDescription}" }
+            // CallKit didn't take it, so the next change of the call's state tells it again.
+            if (error != null && shown[uuid.UUIDString] === entry && !entry.mutePending && entry.callKitMuted == muted) entry.callKitMuted = !muted
         }
     }
 
     private companion object {
         /** The longest a pushed call waits for its call to ring: the SDK's longest invitation timeout. */
         const val MAX_PUSH_WAIT_MILLIS = 60_000L
+        /** How long CallKit's mute actions get to settle. iOS sends them in bursts a few milliseconds apart. */
+        const val MUTE_SETTLE_MILLIS = 500L
+        /** How long a resume waits for CallKit to give the audio session back. It took about half a second on an iPhone. */
+        const val AUDIO_SESSION_WAIT_MILLIS = 3_000L
     }
 }
 
@@ -474,21 +691,28 @@ private inline fun onMain(crossinline block: () -> Unit) {
 /** CallKit's callbacks, on the main queue. Each hands over to [IosIncomingCallAlerts]. */
 private class CallKitDelegate(private val alerts: IosCallAlerts) : NSObject(), CXProviderDelegateProtocol {
     override fun providerDidReset(provider: CXProvider) = alerts.reset()
-    override fun provider(provider: CXProvider, performAnswerCallAction: CXAnswerCallAction) = alerts.answer(performAnswerCallAction)
-    override fun provider(provider: CXProvider, performEndCallAction: CXEndCallAction) = alerts.end(performEndCallAction)
-    override fun provider(provider: CXProvider, performSetMutedCallAction: CXSetMutedCallAction) = alerts.mute(performSetMutedCallAction)
-    override fun provider(provider: CXProvider, performSetHeldCallAction: CXSetHeldCallAction) = alerts.hold(performSetHeldCallAction)
+    override fun provider(provider: CXProvider, performStartCallAction: CXStartCallAction) { arrived(performStartCallAction); alerts.started(performStartCallAction) }
+    override fun provider(provider: CXProvider, performAnswerCallAction: CXAnswerCallAction) { arrived(performAnswerCallAction); alerts.answer(performAnswerCallAction) }
+    override fun provider(provider: CXProvider, performEndCallAction: CXEndCallAction) { arrived(performEndCallAction); alerts.end(performEndCallAction) }
+    override fun provider(provider: CXProvider, performSetMutedCallAction: CXSetMutedCallAction) { arrived(performSetMutedCallAction); alerts.mute(performSetMutedCallAction) }
+    override fun provider(provider: CXProvider, performSetHeldCallAction: CXSetHeldCallAction) { arrived(performSetHeldCallAction); alerts.hold(performSetHeldCallAction) }
+
+    /** Each action CallKit sends is logged as it arrives, by its own ID: one CallKit gives up on is then found here, or wasn't sent. */
+    private fun arrived(action: CXCallAction) =
+        Log.d { "CallKit action arrived: action=${action::class.simpleName}, actionId=${action.UUID.UUIDString}, uuid=${action.callUUID.UUIDString}" }
     override fun provider(provider: CXProvider, timedOutPerformingAction: CXAction) = alerts.timedOut(timedOutPerformingAction)
 
-    // The SDK leaves the audio session to Agora; these only show when CallKit hands it over.
+    // The SDK leaves the audio session to the provider. A resume waits for CallKit to hand it back.
     @ObjCSignatureOverride
     override fun provider(provider: CXProvider, didActivateAudioSession: AVAudioSession) {
         Log.i { "CallKit activated the audio session" }
+        alerts.audioSession(active = true)
     }
 
     @ObjCSignatureOverride
     override fun provider(provider: CXProvider, didDeactivateAudioSession: AVAudioSession) {
         Log.i { "CallKit deactivated the audio session" }
+        alerts.audioSession(active = false)
     }
 }
 
@@ -507,6 +731,16 @@ internal interface CallKitPresentation {
     fun incoming(uuid: NSUUID, update: CXCallUpdate, completion: (NSError?) -> Unit)
     fun ended(uuid: NSUUID, reason: CXCallEndedReason)
     fun update(uuid: NSUUID, update: CXCallUpdate)
+    /** Asks CallKit to start an outgoing call. Its delegate then gets the start action. */
+    fun start(uuid: NSUUID, handle: CXHandle, completion: (NSError?) -> Unit)
+    /** The other phone answered the outgoing call. */
+    fun connecting(uuid: NSUUID)
+    /** The two phones are in the outgoing call. */
+    fun connected(uuid: NSUUID)
+    /** Asks CallKit to show the call as muted or not. Its delegate then gets the mute action. */
+    fun mute(uuid: NSUUID, muted: Boolean, completion: (NSError?) -> Unit)
+    /** Asks CallKit to hold the call or end its hold. Its delegate then gets the hold action. */
+    fun hold(uuid: NSUUID, onHold: Boolean, completion: (NSError?) -> Unit)
 }
 
 private class NativeCallKitPresentation(private val delegate: CXProviderDelegateProtocol) : CallKitPresentation {
@@ -520,6 +754,19 @@ private class NativeCallKitPresentation(private val delegate: CXProviderDelegate
         }
     override fun ended(uuid: NSUUID, reason: CXCallEndedReason) = provider.reportCallWithUUID(uuid, endedAtDate = null, reason = reason)
     override fun update(uuid: NSUUID, update: CXCallUpdate) = provider.reportCallWithUUID(uuid, updated = update)
+    private val controller by lazy { CXCallController() }
+    override fun start(uuid: NSUUID, handle: CXHandle, completion: (NSError?) -> Unit) =
+        request(CXStartCallAction(callUUID = uuid, handle = handle), completion)
+    override fun mute(uuid: NSUUID, muted: Boolean, completion: (NSError?) -> Unit) =
+        request(CXSetMutedCallAction(callUUID = uuid, muted = muted), completion)
+    override fun hold(uuid: NSUUID, onHold: Boolean, completion: (NSError?) -> Unit) =
+        request(CXSetHeldCallAction(callUUID = uuid, onHold = onHold), completion)
+    private fun request(action: CXAction, completion: (NSError?) -> Unit) =
+        controller.requestTransaction(CXTransaction(action = action)) { error ->
+            if (NSThread.isMainThread) completion(error) else dispatch_async(dispatch_get_main_queue()) { completion(error) }
+        }
+    override fun connecting(uuid: NSUUID) = provider.reportOutgoingCallWithUUID(uuid, startedConnectingAtDate = null)
+    override fun connected(uuid: NSUUID) = provider.reportOutgoingCallWithUUID(uuid, connectedAtDate = null)
     private fun configuration(look: CallKitLook) = CXProviderConfiguration().apply {
         maximumCallGroups = 1u
         maximumCallsPerCallGroup = 1u
