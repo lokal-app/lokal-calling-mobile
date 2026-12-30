@@ -9,12 +9,6 @@ import com.lokalapps.sdk.calling.agora.nativertc.*
 import com.lokalapps.sdk.core.logging.Log
 import kotlinx.cinterop.*
 import platform.AVFAudio.AVAudioSession
-import platform.AVFAudio.AVAudioSessionCategoryOptionAllowBluetooth
-import platform.AVFAudio.AVAudioSessionCategoryOptionAllowBluetoothA2DP
-import platform.AVFAudio.AVAudioSessionCategoryPlayAndRecord
-import platform.AVFAudio.AVAudioSessionModeVoiceChat
-import platform.AVFAudio.AVAudioSessionPortOverrideNone
-import platform.AVFAudio.AVAudioSessionPortOverrideSpeaker
 import platform.AVFAudio.setActive
 import platform.CoreTelephony.CTTelephonyNetworkInfo
 import platform.darwin.*
@@ -80,7 +74,8 @@ internal class IosAgoraAudioEngine(private val appId: () -> String, private val 
             }
         }
         engine.setDefaultAudioRouteToSpeakerphone(onSpeaker)
-        if (sessionRestricted && onSpeaker) overrideSpeaker(true)
+        // On the session itself: Agora can't while it is kept from it.
+        if (sessionRestricted && onSpeaker) CallKitAudioSession.setSpeaker(true)
         val options = AgoraRtcChannelMediaOptions().apply {
             channelProfile = AgoraChannelProfileCommunication
             publishMicrophoneTrack = true
@@ -91,11 +86,7 @@ internal class IosAgoraAudioEngine(private val appId: () -> String, private val 
         check(engine.joinChannelByToken(selected.rtcToken, channelId = channel, uid = uid.toULong(), mediaOptions = options, joinSuccess = null), "Join audio")
     }
     private fun restrictSession(engine: AgoraRtcEngineKit, callId: String) {
-        val set = AVAudioSession.sharedInstance().setCategory(
-            AVAudioSessionCategoryPlayAndRecord, mode = AVAudioSessionModeVoiceChat,
-            // Both kinds of Bluetooth, as Stream's library sets for a call.
-            options = AVAudioSessionCategoryOptionAllowBluetooth or AVAudioSessionCategoryOptionAllowBluetoothA2DP, error = null,
-        )
+        val set = CallKitAudioSession.prepare()
         engine.setAudioSessionOperationRestriction(AgoraAudioSessionOperationRestrictionAll)
         Log.i { "CallKit has the call; Agora leaves the audio session alone: callId=$callId, categorySet=$set" }
         recheckCallKit(engine, callId, generation)
@@ -113,14 +104,6 @@ internal class IosAgoraAudioEngine(private val appId: () -> String, private val 
             val active = AVAudioSession.sharedInstance().setActive(true, error = null)
             Log.w { "CallKit let the call go; Agora has the audio session again: callId=$callId, active=$active" }
         }
-    }
-    /** The speaker, set on the session itself: Agora can't while it is restricted. */
-    private fun overrideSpeaker(on: Boolean): Boolean {
-        val set = AVAudioSession.sharedInstance().overrideOutputAudioPort(
-            if (on) AVAudioSessionPortOverrideSpeaker else AVAudioSessionPortOverrideNone, error = null,
-        )
-        Log.d { "Speaker set on the audio session: on=$on, set=$set" }
-        return set
     }
     fun leaveAudio() {
         generation++
@@ -151,7 +134,7 @@ internal class IosAgoraAudioEngine(private val appId: () -> String, private val 
     fun setAudioRoute(route: AudioRoute): CommandResult {
         val engine = rtc ?: return CommandResult.Rejected(CallingError(CallingErrorCode.INVALID_STATE, "No audio engine."))
         val result = engine.setEnableSpeakerphone(route == AudioRoute.SPEAKER)
-        if (sessionRestricted && !overrideSpeaker(route == AudioRoute.SPEAKER)) {
+        if (sessionRestricted && !CallKitAudioSession.setSpeaker(route == AudioRoute.SPEAKER)) {
             return CommandResult.Rejected(CallingError(CallingErrorCode.PROVIDER_FAILURE, "The audio session didn't take the speaker change."))
         }
         return audioControlResult(result, "Set speakerphone")
