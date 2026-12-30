@@ -332,12 +332,28 @@ internal class AndroidStreamTransport(private val context: Context) : StreamTran
                     "Stream's ring state: ${stream.state.ringingState.value}. Stream's ring time for this call: ${ringTime ?: "unknown"} ms.",
             )
         }
-        stream.speaker.setSpeakerPhone(route == AudioRoute.SPEAKER)
+        routeAtJoin(stream, route)
         // The other phone may have joined first, before this one was listening.
         if (stream.state.remoteParticipants.value.isNotEmpty()) events?.onRemoteJoined(call.id)
         // A join that ends after its call was left must not take the next call's watchers.
         if (joined?.cid == stream.cid) { watch(stream); watchStats(stream); watchDevices(stream); watchSound(stream) }
         return null
+    }
+
+    /**
+     * Plays the call on [route] as it joins. With a headset connected the sound stays on the headset, and Stream
+     * keeps a phone device to go back to when the headset leaves. It takes that device from its call type, which
+     * may name the speaker, so a call that asked for the earpiece would go to the speaker. Picking the earpiece
+     * makes it that device, and the headset is picked again right after.
+     */
+    private fun routeAtJoin(stream: Call, route: AudioRoute) {
+        if (route == AudioRoute.SPEAKER) return stream.speaker.setSpeakerPhone(true)
+        val listed = stream.speaker.devices.value
+        val headset = listed.firstOrNull { it is StreamAudioDevice.BluetoothHeadset } ?: listed.firstOrNull { it is StreamAudioDevice.WiredHeadset }
+        val earpiece = listed.firstOrNull { it is StreamAudioDevice.Earpiece }
+        if (headset == null || earpiece == null) return stream.speaker.setSpeakerPhone(false)
+        stream.speaker.setSpeakerPhone(false, earpiece)
+        stream.microphone.select(headset)
     }
 
     /**
