@@ -182,6 +182,8 @@ Reconnect with new connect data to change settings. Existing operations retain t
 
 Read `state.systemIncomingCallVisible` from `useCallState(call)`. When true, CallKit owns the incoming call; hide the app's incoming-call screen. The flag is included in the first incoming snapshot and clears on answer, end, or failed native presentation. After answer, show the normal in-call controls. The RN demo follows this rule; disabling foreground ringing leaves its incoming screen visible instead. Android's foreground incoming UI continues to use the app screen.
 
+On iOS, every outgoing call and an incoming call answered on CallKit's screen is a CallKit call: it shows on the lock screen with End, Mute and Speaker, and a mobile call can hold it. Keep showing your own call screen. [The Calls guide](https://github.com/lokal-app/lokal-calling-mobile/blob/main/kmp/sdk/docs/calls.md#calls-in-callkit-on-ios) has the details.
+
 ## App options
 
 The app's own choices for calls: `LokalCalling.options` reads them, and `LokalCalling.configure` changes the keys you pass. The SDK saves them on the phone, so a call that wakes a closed app uses them too; set them at the top level of `index.ts`, and again when the user changes one.

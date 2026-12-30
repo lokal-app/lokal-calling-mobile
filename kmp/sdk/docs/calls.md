@@ -185,6 +185,18 @@ Normal outcomes use `Ended(reason)` and `CallEnded`; technical failures use `Fai
 
 `DISPOSED` only describes this phone: its app called `shutdown()`. When the other phone does that, this side sees `REMOTE_HANGUP`.
 
+## Calls in CallKit on iOS
+
+On an iPhone, a call is one of the phone's own calls, shown by CallKit:
+
+- **Which calls:** every outgoing call, from the moment the provider takes it, and an incoming call answered on CallKit's screen. An incoming call answered in your app leaves CallKit. The simulator has no CallKit, so no call is shown there.
+- **What the user gets:** the call on the lock screen and in the green bar, with End, Mute and Speaker. Your app still shows its own call screen. If CallKit refuses a call, the call goes on without it and `callkit_start_failed` is reported.
+- **Mute goes both ways.** A mute in your app shows on CallKit's button. CallKit's button mutes the call when your app isn't in front; while it is in front, your app's own button decides.
+- **Another call holds it.** When a mobile call rings, iOS offers "Hold & Accept", and the call goes on hold as described in [Receiving calls](receiving-calls.md#background). It resumes when the other call ends. The user can also swap between the two calls on iOS's screen.
+- **The side button ends a call on the earpiece.** iOS does this for every call, a mobile call too, and an app can't change it. On the speaker or a headset the button only locks the screen.
+
+One case has no sound, on Agora and on Stream: after a swap back from a mobile call that is still on hold, the call is silent. iOS interrupts the app's audio there and doesn't end the interruption. The sound comes back when the mobile call ends on the iPhone. When the other person ends the mobile call, iOS says nothing: an Agora call still gets its sound back within about two seconds, because the SDK has CallKit hold and resume it, and a Stream call stays silent until it ends. [The Agora guide](agora.md) has how an Agora call reports it.
+
 ## Speaker or earpiece
 
 Calls start on the earpiece, like a phone call. To start them on the speaker instead, set `configure { startOnSpeaker = true }`, for example at startup. It's saved, like every option.
