@@ -23,6 +23,12 @@ internal class CallHolds(
     private enum class HoldCause { PHONE_CALL, MICROPHONE }
     /** True for a moment after a microphone hold was lifted without Agora's word. A microphone failure that ends the call is then reported. */
     private var microphoneSettling = false
+    /** The microphone is the only cause now, and [TimerKind.MICROPHONE_HELD] is running or has fired. */
+    private var microphoneOnly = false
+    /** Agora's last reason for a failed microphone on this call. */
+    private var lastMicrophoneReason: Int? = null
+    /** Core lifted a hold for another call at least once on this call. */
+    private var resumedAfterOtherCall = false
 
     /** Core's hold of [call] for another call, a phone call or another app's. */
     fun setOnHold(call: AgoraActiveCall, onHold: Boolean): CommandResult {
@@ -30,6 +36,7 @@ internal class CallHolds(
         // On first, so the call sends sound as soon as it resumes. Agora may not start it again by itself.
         // Each resume starts its own wait, so an earlier one can't lift a hold that a later refusal set.
         timers.cancel(TimerKind.MICROPHONE_BACK)
+        if (!onHold) resumedAfterOtherCall = true
         if (onHold) {
             // Held again: nothing to turn on.
         } else if (!setMicrophoneOn(call.callId, true)) {
@@ -50,6 +57,7 @@ internal class CallHolds(
      * [reason] this returns the error the call ends with.
      */
     fun microphoneFailed(callId: String, reason: Int): CallingError? {
+        lastMicrophoneReason = reason
         // A phone call takes the microphone, and Android may report that as any reason, not only busy.
         if (AgoraErrors.microphoneRecovers(reason) || HoldCause.PHONE_CALL in holds) {
             Log.i { "The microphone is busy or interrupted ($reason): callId=$callId" }
@@ -89,8 +97,27 @@ internal class CallHolds(
     /** The time in which a microphone failure is reported is over. */
     fun settled() { microphoneSettling = false }
 
+    /**
+     * The active call has been held for the microphone alone for a long time: no other call holds it, and it has no
+     * sound. Seen on iPhones under CallKit, after the user swaps back from a held phone call.
+     */
+    fun microphoneHeldLong(callId: String) {
+        if (holds != setOf(HoldCause.MICROPHONE)) return
+        val keys = mapOf(
+            "call_id" to callId, "code" to lastMicrophoneReason?.toString().orEmpty(),
+            "after_other_call" to resumedAfterOtherCall.toString(),
+        )
+        reportUnexpected("microphone_hold_stuck", keys) {
+            "The call is still held for the microphone alone: callId=$callId, reason=$lastMicrophoneReason, " +
+                "afterOtherCall=$resumedAfterOtherCall"
+        }
+    }
+
     /** The call is over. */
-    fun reset() { holds.clear(); microphoneSettling = false }
+    fun reset() {
+        holds.clear(); microphoneSettling = false; microphoneOnly = false
+        lastMicrophoneReason = null; resumedAfterOtherCall = false
+    }
 
     /** Turns the microphone on or off once the audio has joined. Returns false if Agora refused. */
     private fun setMicrophoneOn(callId: String, on: Boolean): Boolean {
@@ -111,6 +138,18 @@ internal class CallHolds(
      */
     private fun hold(cause: HoldCause, on: Boolean): CommandResult {
         val call = active() ?: return CommandResult.Accepted
+        val result = change(call, cause, on)
+        // Each time the microphone becomes the only cause, the wait starts once. More failures don't restart it.
+        val only = holds == setOf(HoldCause.MICROPHONE)
+        if (only != microphoneOnly) {
+            microphoneOnly = only
+            if (only) timers.start(TimerKind.MICROPHONE_HELD, MICROPHONE_HELD_REPORT_MILLIS, call.callId)
+            else timers.cancel(TimerKind.MICROPHONE_HELD)
+        }
+        return result
+    }
+
+    private fun change(call: AgoraActiveCall, cause: HoldCause, on: Boolean): CommandResult {
         if (on) holds += cause else holds -= cause
         val held = holds.isNotEmpty()
         if (held == call.onHold) return CommandResult.Accepted
@@ -128,5 +167,7 @@ internal class CallHolds(
         const val MICROPHONE_BACK_WAIT_MILLIS = 6_000L
         /** How long after that a microphone failure that ends the call is reported as a non-fatal. */
         const val MICROPHONE_SETTLING_MILLIS = 10_000L
+        /** How long a call is held for the microphone alone before that is reported. Longer than the wait above. */
+        const val MICROPHONE_HELD_REPORT_MILLIS = 8_000L
     }
 }

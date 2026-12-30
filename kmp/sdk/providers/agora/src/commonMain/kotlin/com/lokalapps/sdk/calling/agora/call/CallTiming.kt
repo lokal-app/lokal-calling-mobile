@@ -54,10 +54,12 @@ internal class CallTiming(private val clock: CallClock) {
 /**
  * [PENDING_PUSHES] isn't a call's timer: it drops ring pushes that expired while waiting for the connection.
  * [MICROPHONE_BACK] waits for Agora to say the microphone is back after another call, and [MICROPHONE_SETTLING]
- * is the time after that wait ran out.
+ * is the time after that wait ran out. [MICROPHONE_HELD] is how long a call may be held for the microphone alone
+ * before that is reported.
  */
 internal enum class TimerKind {
-    CONNECTION, INVITATION, MEDIA, PEER_LEFT, RECONNECT, RINGING_RETRY, PENDING_PUSHES, MICROPHONE_BACK, MICROPHONE_SETTLING
+    CONNECTION, INVITATION, MEDIA, PEER_LEFT, RECONNECT, RINGING_RETRY, PENDING_PUSHES, MICROPHONE_BACK, MICROPHONE_SETTLING,
+    MICROPHONE_HELD
 }
 /** Generations fence timer notifications that were already queued when cancellation occurred. */
 internal class CallTimers(private val scope: CoroutineScope, private val fire: (TimerKind, String?, Long) -> Unit) {
@@ -72,7 +74,7 @@ internal class CallTimers(private val scope: CoroutineScope, private val fire: (
     fun cancel(kind: TimerKind) { jobs.remove(kind)?.cancel(); versions[kind] = (versions[kind] ?: 0) + 1 }
     fun cancelCall() {
         listOf(TimerKind.INVITATION, TimerKind.MEDIA, TimerKind.PEER_LEFT, TimerKind.RECONNECT, TimerKind.RINGING_RETRY,
-            TimerKind.MICROPHONE_BACK, TimerKind.MICROPHONE_SETTLING).forEach(::cancel)
+            TimerKind.MICROPHONE_BACK, TimerKind.MICROPHONE_SETTLING, TimerKind.MICROPHONE_HELD).forEach(::cancel)
     }
     fun cancelAll() { TimerKind.entries.forEach(::cancel) }
 }
