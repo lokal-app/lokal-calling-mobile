@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { withDangerousMod, type ConfigPlugin } from 'expo/config-plugins.js';
+import { withDangerousMod, type ConfigPlugin } from 'expo/config-plugins';
 
 const MARK = '# Lokal pod tests:';
 

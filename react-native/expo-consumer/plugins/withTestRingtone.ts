@@ -1,6 +1,6 @@
 import { copyFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { IOSConfig, withXcodeProject, type ConfigPlugin } from 'expo/config-plugins.js';
+import { IOSConfig, withXcodeProject, type ConfigPlugin } from 'expo/config-plugins';
 
 const withTestRingtone: ConfigPlugin = (config) => withXcodeProject(config, (config) => {
   const root = config.modRequest.projectRoot;
