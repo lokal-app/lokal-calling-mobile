@@ -8,5 +8,18 @@
   ],
   "scripts": {
     "prebuild": "npm --workspace lokal-calling-expo-consumer run prebuild"
+  },
+  "//": [
+    "The overrides below close security alerts in tools this folder builds and tests with. README.md, Overrides, has the reasons.",
+    "Remove css-select once react-native-svg asks for css-select 7 or later.",
+    "Remove minimatch once @expo/fingerprint asks for minimatch 11 or later."
+  ],
+  "overrides": {
+    "react-native-svg": {
+      "css-select": "^7.0.0"
+    },
+    "@expo/fingerprint": {
+      "minimatch": "^11.0.8"
+    }
   }
 }

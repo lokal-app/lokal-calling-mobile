@@ -1,8 +1,13 @@
 # The workflows' actions are pinned to a commit. This keeps those pins up to date: a pull request for each new release
 # of an action, which CI must pass like any other.
+#
+# "/" covers the workflows. The second entry covers this repository's own actions, in .github/actions, which pin
+# actions too.
 version: 2
 updates:
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /.github/actions/*
     schedule:
       interval: monthly

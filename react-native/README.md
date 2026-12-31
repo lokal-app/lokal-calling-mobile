@@ -17,3 +17,12 @@ npm --workspace @lokal-dev/react-native-calling test
 That builds the config plugin, checks the JS API file (`lokal-calling-expo-sdk/api/react-native-calling.api`, rewritten with `npm --workspace @lokal-dev/react-native-calling run api:update`) and runs the Node tests.
 
 The test app takes the Kotlin SDK from Maven by version. To try a change to the SDK, publish it to Maven Local first: `./gradlew publishToMavenLocal` from `kmp/sdk/`.
+
+## Overrides
+
+`package.json` here pins two packages above what their users ask for, to close security alerts in tools this folder only uses to build and test. Neither reaches an app that installs the package. npm reads overrides from this file only, never from the package's or the test app's.
+
+- `css-select` 7 under `react-native-svg`, which asks for 5. It brings the fixed `css-what` and `domutils`. Remove it once `react-native-svg` asks for `css-select` 7 or later.
+- `minimatch` 11 under `@expo/fingerprint`, which asks for 10. Remove it once `@expo/fingerprint` asks for `minimatch` 11 or later.
+
+After a change to either, run `npm audit`, the checks above, and a call in the test app: its icons and graphs draw with `react-native-svg`.

@@ -13,7 +13,7 @@ export default function App() {
     void demoReady.then(() => { if (mounted) setReady(true); });
     return () => { mounted = false; };
   }, []);
-  return <SafeAreaProvider><StatusBar barStyle="light-content" backgroundColor={colors.navy} />
+  return <SafeAreaProvider><StatusBar barStyle="light-content" />
     {ready ? <CallingDemoProvider><CallingNavigator /></CallingDemoProvider>
       : <View style={{ flex: 1, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center', gap: 16 }}>
         <ActivityIndicator color={colors.white} /><Text style={{ color: colors.onNavy }}>Loading RN demo…</Text></View>}
